@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
@@ -67,10 +68,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
@@ -80,7 +83,6 @@ import com.example.core.security.BiometricHardwareStatus
 import com.example.ui.components.HighwayCurveBackdrop
 import com.example.ui.components.RodaNorteTowersEmblem
 import com.example.ui.components.RodaNorteWordmark
-import com.example.ui.components.StatusPill
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertAmberContainer
 import com.example.ui.theme.AlertRed
@@ -138,17 +140,31 @@ fun LoginScreen(
             .fillMaxSize()
             .background(MidnightBg)
     ) {
-        // Telas baixas (ex.: 360x640dp) usam layout compacto e fixo, sem depender
-        // de rolagem para o formulário de ativação.
+        // Telas de celular usam layout compacto. Com o formulário aberto, o
+        // letreiro vira uma faixa mínima para o conteúdo caber sem rolagem.
         val compact = maxHeight < 1000.dp
-        val hideHero = compact && (uiState.isLicenseVerified || uiState.deviceConflict)
+        val tight = maxHeight < 700.dp
+        // Formulários altos (cadastro/conflito) usam a faixa mínima. No login
+        // normal a foto continua grande; em telas muito baixas ela encolhe.
+        val tallForm = uiState.licenseNeedsRegistration || uiState.deviceConflict
+        val mini = compact && (tallForm || tight)
+        // Com o formulário fechado, a foto das torres aparece quase inteira,
+        // mantendo a proporção original (3:2) com um corte mínimo.
         val heroHeight = when {
-            hideHero -> 0.dp
-            compact -> 130.dp
-            else -> 270.dp
+            mini -> if (tight) 72.dp else 92.dp
+            else -> (maxWidth / 1.5f * 0.90f).coerceIn(200.dp, 340.dp)
         }
+        val horizontalPadding = if (compact) 16.dp else 24.dp
+        val fieldGap = when {
+            tight -> 4.dp
+            compact -> 6.dp
+            else -> 12.dp
+        }
+        // Em telas muito baixas, o cadastro completo ocupa quase tudo; o
+        // rodapé sai de cena para o botão de criar conta não ficar escondido.
+        val showFooter = !(tight && uiState.licenseNeedsRegistration)
 
-        // Top photography of Ji-Paraná towers with dark twilight atmospheric treatment
+        // Foto das torres no topo, com o letreiro da marca por cima.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -167,13 +183,18 @@ fun LoginScreen(
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.0f to Color(0x880B0D2B),
-                                0.45f to Color(0x7516143D),
-                                0.80f to Color(0xDD07081A),
+                                0.0f to Color(0x330B0D2B),
+                                0.45f to Color(0x2616143D),
+                                0.72f to Color(0xA607081A),
                                 1.0f to MidnightBg
                             )
                         )
                     )
+            )
+            LoginBrandHeader(
+                mini = mini,
+                compact = compact,
+                modifier = Modifier.matchParentSize()
             )
         }
 
@@ -187,50 +208,37 @@ fun LoginScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
                 .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = if (compact) 12.dp else 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(if (hideHero) 6.dp else if (compact) 10.dp else 16.dp))
+            // Reserva o espaço do letreiro. O formulário é centralizado no
+            // restante da tela, então sobra o mesmo respiro em cima e embaixo.
+            Spacer(modifier = Modifier.height(heroHeight))
 
-            AnimatedVisibility(visible = !uiState.isOnline) {
-                Box(modifier = Modifier.padding(bottom = 10.dp)) {
-                    StatusPill(
-                        text = "Sem conexão",
-                        dotColor = AlertRed,
-                        containerColor = AlertRedContainer,
-                        textColor = AlertRed
-                    )
+            BoxWithConstraints(
+                modifier = if (showFooter) {
+                    Modifier.weight(1f).fillMaxWidth()
+                } else {
+                    Modifier.weight(1f).fillMaxWidth().navigationBarsPadding()
                 }
-            }
-
-            // Hero Logo & Brand Identity (compacto e oculto quando o formulário abre)
-            if (!hideHero) {
-                RodaNorteTowersEmblem(size = if (compact) 48.dp else 82.dp)
-                Spacer(modifier = Modifier.height(if (compact) 4.dp else 10.dp))
-                RodaNorteWordmark(fontSize = if (compact) 24.sp else 32.sp)
-                if (!compact) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.brand_tagline),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.widthIn(max = 300.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(if (compact) 10.dp else 20.dp))
-            } else {
-                Spacer(modifier = Modifier.height(2.dp))
-            }
-
-            Column(
-                modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                val viewportHeight = maxHeight
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = viewportHeight)
+                            .padding(horizontal = horizontalPadding, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Column(
+                            modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
                 // Offline / Lockout / Error / Info alerts
                 AnimatedVisibility(visible = !uiState.isOnline) {
                     Surface(
@@ -305,7 +313,7 @@ fun LoginScreen(
                     }
                 }
 
-                AnimatedVisibility(visible = !hideHero && !uiState.infoMessage.isNullOrBlank()) {
+                AnimatedVisibility(visible = !uiState.isLicenseVerified && !uiState.infoMessage.isNullOrBlank()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                         shape = RoundedCornerShape(14.dp),
@@ -336,62 +344,96 @@ fun LoginScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(24.dp),
-                    color = CardNavy.copy(alpha = 0.90f),
+                    color = if (tight) CardNavy else CardNavy.copy(alpha = 0.90f),
                     border = BorderStroke(1.dp, RodaPurpleBorder.copy(alpha = 0.48f)),
                     tonalElevation = 6.dp
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(if (compact) 12.dp else 18.dp),
+                            .padding(if (compact) 16.dp else 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        if (!hideHero) {
+                        if (!uiState.isLicenseVerified) {
                             Text(
-                                text = "Ative seu aparelho com a chave gerada no painel",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                text = "Ative seu aparelho",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
                                 color = TextPrimary,
                                 textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(bottom = 14.dp)
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Digite a chave de licença gerada pelo administrador no painel.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(if (compact) 10.dp else 14.dp))
+
+                            // 1) Chave de licença (RA-...): primeiro passo do login.
+                            // Etiqueta flutuante + fonte menor para a chave inteira
+                            // caber sem encostar nas bordas em telas estreitas.
+                            OutlinedTextField(
+                                value = uiState.licenseKey,
+                                onValueChange = onLicenseKeyChanged,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("login_license_key_input"),
+                                singleLine = true,
+                                enabled = !uiState.isLoading && !isLockedOut,
+                                label = { Text("Chave de licença") },
+                                placeholder = {
+                                    Text("RA-XXXXX-XXXXX-XXXXX-XXXXX", color = TextSecondary)
+                                },
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = if (tight) 12.sp else 14.sp,
+                                    letterSpacing = 0.sp
+                                ),
+                                leadingIcon = if (tight) {
+                                    null
+                                } else {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Filled.VpnKey,
+                                            contentDescription = "Chave de licença",
+                                            tint = RodaYellow.copy(alpha = 0.9f)
+                                        )
+                                    }
+                                },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Ascii,
+                                    capitalization = KeyboardCapitalization.Characters,
+                                    autoCorrectEnabled = false,
+                                    imeAction = ImeAction.Next
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = InputSurfaceNavy,
+                                    unfocusedContainerColor = InputSurfaceNavy,
+                                    disabledContainerColor = InputSurfaceNavy.copy(alpha = 0.6f),
+                                    focusedBorderColor = RodaYellow,
+                                    unfocusedBorderColor = BorderNavy,
+                                    focusedTextColor = TextPrimary,
+                                    unfocusedTextColor = TextPrimary,
+                                    cursorColor = RodaYellow
+                                )
+                            )
+                        } else {
+                            VerifiedKeyBanner(
+                                keyPrefix = uiState.verifiedKeyPrefix,
+                                subtitle = when {
+                                    uiState.deviceConflict -> "Aparelho vinculado a outra conta"
+                                    uiState.licenseNeedsRegistration -> "Agora crie seu usuário e senha"
+                                    else -> "Aparelho ativado neste celular"
+                                },
+                                enabled = !uiState.isLoading && !uiState.isRegistering,
+                                onChange = { onLicenseKeyChanged("") }
                             )
                         }
-
-                        // 1) Chave de licença (RA-...): primeiro passo do login
-                        OutlinedTextField(
-                            value = uiState.licenseKey,
-                            onValueChange = onLicenseKeyChanged,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("login_license_key_input"),
-                            singleLine = true,
-                            enabled = !uiState.isLoading && !isLockedOut,
-                            placeholder = {
-                                Text("Chave de licença (RA-XXXXX-XXXXX-...)", color = TextSecondary)
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Filled.VpnKey,
-                                    contentDescription = "Chave de licença",
-                                    tint = RodaYellow.copy(alpha = 0.9f)
-                                )
-                            },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Ascii,
-                                autoCorrectEnabled = false,
-                                imeAction = ImeAction.Next
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = InputSurfaceNavy,
-                                unfocusedContainerColor = InputSurfaceNavy,
-                                disabledContainerColor = InputSurfaceNavy.copy(alpha = 0.6f),
-                                focusedBorderColor = RodaYellow,
-                                unfocusedBorderColor = BorderNavy,
-                                focusedTextColor = TextPrimary,
-                                unfocusedTextColor = TextPrimary,
-                                cursorColor = RodaYellow
-                            )
-                        )
 
                         if (uiState.deviceConflict) {
                             Spacer(modifier = Modifier.height(10.dp))
@@ -425,18 +467,7 @@ fun LoginScreen(
                         }
 
                         if (uiState.isLicenseVerified && uiState.licenseNeedsRegistration && !uiState.deviceConflict) {
-                            if (!compact) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "Chave ${uiState.verifiedKeyPrefix} validada. Crie seu usuário e senha.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ProfitGreen,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
-                            }
-
+                            Spacer(modifier = Modifier.height(10.dp))
                             OutlinedTextField(
                                 value = uiState.registrationFullName,
                                 onValueChange = onRegistrationFullNameChanged,
@@ -470,7 +501,7 @@ fun LoginScreen(
                                 )
                             )
 
-                            Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
+                            Spacer(modifier = Modifier.height(fieldGap))
 
                             OutlinedTextField(
                                 value = uiState.registrationEmail,
@@ -505,7 +536,7 @@ fun LoginScreen(
                                 )
                             )
 
-                            Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
+                            Spacer(modifier = Modifier.height(fieldGap))
 
                             OutlinedTextField(
                                 value = uiState.registrationPhone,
@@ -540,7 +571,7 @@ fun LoginScreen(
                                 )
                             )
 
-                            Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
+                            Spacer(modifier = Modifier.height(fieldGap))
 
                             OutlinedTextField(
                                 value = uiState.registrationUsername,
@@ -576,7 +607,7 @@ fun LoginScreen(
                                 )
                             )
 
-                            Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
+                            Spacer(modifier = Modifier.height(fieldGap))
 
                             OutlinedTextField(
                                 value = uiState.registrationPassword,
@@ -612,7 +643,7 @@ fun LoginScreen(
                                 )
                             )
 
-                            Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
+                            Spacer(modifier = Modifier.height(fieldGap))
 
                             OutlinedTextField(
                                 value = uiState.registrationPasswordConfirm,
@@ -664,7 +695,14 @@ fun LoginScreen(
                             }
                         } else if (uiState.isLicenseVerified && !uiState.deviceConflict) {
                             // 2) Conta já criada: entra com usuário + senha
-                            Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "Acesse sua conta",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = TextPrimary,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
 
                             OutlinedTextField(
                                 value = uiState.identifier,
@@ -699,7 +737,7 @@ fun LoginScreen(
                                 )
                             )
 
-                            Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
+                            Spacer(modifier = Modifier.height(fieldGap))
 
                             OutlinedTextField(
                                 value = uiState.password,
@@ -770,7 +808,7 @@ fun LoginScreen(
 
                         // Botão principal: muda conforme a etapa do resgate da chave
                         val primaryLabel = when {
-                            uiState.deviceConflict -> "JÁ DESVINCULOU? VALIDAR NOVAMENTE"
+                            uiState.deviceConflict -> "VALIDAR NOVAMENTE"
                             !uiState.isLicenseVerified -> "VERIFICAR CHAVE"
                             uiState.licenseNeedsRegistration -> "CRIAR CONTA E ENTRAR"
                             else -> "ENTRAR"
@@ -827,10 +865,15 @@ fun LoginScreen(
                             }
                         }
 
-                        if (!compact) {
+                        if (
+                            !compact &&
+                            uiState.isLicenseVerified &&
+                            !uiState.licenseNeedsRegistration &&
+                            !uiState.deviceConflict
+                        ) {
                             Spacer(modifier = Modifier.height(10.dp))
 
-                        // Biometric prompt button
+                            // Biometric prompt button
                         OutlinedButton(
                             onClick = {
                                 val canUseBiometrics = uiState.isBiometricEnabled &&
@@ -881,12 +924,17 @@ fun LoginScreen(
 
                         Spacer(modifier = Modifier.height(4.dp))
 
+                        // Em telas baixas o link do servidor sai do cadastro para
+                        // preservar a altura do formulário. A configuração continua
+                        // acessível na tela inicial e na tela de login.
+                        if (!tight || !uiState.isLicenseVerified) {
                         // Endereço do backend: precisa estar acessível antes do
                         // primeiro acesso, então fica na própria tela de login.
                         TextButton(
                             onClick = onOpenServerConfig,
                             modifier = Modifier
-                                .heightIn(min = 40.dp)
+                                .fillMaxWidth()
+                                .heightIn(min = 36.dp)
                                 .testTag("login_server_config")
                         ) {
                             Text(
@@ -896,108 +944,68 @@ fun LoginScreen(
                                     "Servidor: " +
                                         uiState.configuredBaseUrl.removePrefix("https://").trimEnd('/')
                                 },
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 11.sp,
+                                    letterSpacing = 0.sp
+                                ),
                                 color = TextMuted,
-                                textAlign = TextAlign.Center
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp)
                             )
                         }
-
-                        if (!hideHero) {
-                        // Botão WhatsApp do administrador para suporte direto
-                        Button(
-                            onClick = {
-                                val phone = "69993177676"
-                                val url = "https://wa.me/55$phone?text=Ol%C3%A1%20RodaNorte%2C%20preciso%20de%20suporte%20com%20minha%20conta."
-                                try {
-                                    context.startActivity(
-                                        android.content.Intent(
-                                            android.content.Intent.ACTION_VIEW,
-                                            android.net.Uri.parse(url)
-                                        )
-                                    )
-                                } catch (e: Exception) {
-                                    // Ignora se não houver app capaz de abrir a URL
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("login_whatsapp_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF25D366),
-                                contentColor = Color.White,
-                                disabledContainerColor = Color(0xFF25D366).copy(alpha = 0.5f),
-                                disabledContentColor = Color.White.copy(alpha = 0.5f)
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Phone,
-                                    contentDescription = "WhatsApp",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Fale com o ADM pelo WhatsApp",
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                )
-                            }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Text(
-                            text = "(69) 99317-7676",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = FontWeight.Medium
-                            ),
-                            color = TextSecondary,
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        Text(
-                            text = "Desenvolvido por Eliezer Nardi",
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextMuted
-                            ),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-
-                        Spacer(modifier = Modifier.height(if (compact) 8.dp else 84.dp))
-                        }
                     }
                 }
 
-                if (!hideHero) {
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Política de acesso: a chave é criada pelo administrador RodaNorte
-                Text(
-                    text = "A chave de licença é gerada pelo administrador RodaNorte. Ao validá-la você define seu usuário e senha e vincula este aparelho à sua conta.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextMuted,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
-
-                Spacer(modifier = Modifier.height(if (compact) 8.dp else 84.dp))
+                if (!tight && !uiState.licenseNeedsRegistration) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    WhatsAppSupportLink(
+                        onClick = {
+                            val phone = "69993177676"
+                            val url = "https://wa.me/55$phone?text=Ol%C3%A1%20RodaNorte%2C%20preciso%20de%20suporte%20com%20minha%20conta."
+                            try {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(url)
+                                    )
+                                )
+                            } catch (e: Exception) {
+                                // Ignora se não houver app capaz de abrir a URL
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("login_whatsapp_button")
+                    )
                 }
             }
         }
     }
+    }
+
+    // Rodapé fixo: sempre logo acima da curva da rodovia.
+    if (showFooter) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(top = 4.dp, bottom = 92.dp)
+        ) {
+            Text(
+                text = "Desenvolvido por Eliezer Nardi",
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.5.sp),
+                color = TextMuted.copy(alpha = 0.8f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+}
 
     if (uiState.isResetDialogOpen) {
         ResetAccessDialog(
@@ -1023,6 +1031,145 @@ fun LoginScreen(
             onSave = onSaveServerUrl,
             onDismiss = onCloseServerConfig
         )
+    }
+}
+
+@Composable
+private fun LoginBrandHeader(
+    mini: Boolean,
+    compact: Boolean,
+    modifier: Modifier = Modifier
+) {
+    if (mini) {
+        Box(
+            modifier = modifier
+                .statusBarsPadding()
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RodaNorteTowersEmblem(size = if (compact) 34.dp else 40.dp)
+                Spacer(modifier = Modifier.width(10.dp))
+                RodaNorteWordmark(fontSize = if (compact) 20.sp else 24.sp)
+            }
+        }
+    } else {
+        Box(
+            modifier = modifier,
+            contentAlignment = Alignment.BottomStart
+        ) {
+            Row(
+                modifier = Modifier.padding(
+                    start = if (compact) 20.dp else 28.dp,
+                    end = 20.dp,
+                    bottom = 16.dp
+                ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RodaNorteTowersEmblem(size = if (compact) 46.dp else 56.dp)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    RodaNorteWordmark(fontSize = if (compact) 25.sp else 30.sp)
+                    Text(
+                        text = "TELEMETRIA & SEMÁFORO • RONDÔNIA",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.1.sp
+                        ),
+                        color = TextSecondary.copy(alpha = 0.9f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VerifiedKeyBanner(
+    keyPrefix: String,
+    subtitle: String,
+    enabled: Boolean,
+    onChange: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = ProfitGreenContainer.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, ProfitGreen.copy(alpha = 0.35f))
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Filled.CheckCircle,
+                contentDescription = null,
+                tint = ProfitGreen,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (keyPrefix.isBlank()) "Chave validada" else "Chave $keyPrefix validada",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = ProfitGreen,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            TextButton(onClick = onChange, enabled = enabled) {
+                Text(
+                    text = "Alterar",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WhatsAppSupportLink(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 44.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF25D366).copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, Color(0xFF25D366).copy(alpha = 0.35f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Phone,
+                contentDescription = "WhatsApp",
+                tint = Color(0xFF25D366),
+                modifier = Modifier.size(17.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Fale com o ADM • (69) 99317-7676",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = Color(0xFF25D366),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
