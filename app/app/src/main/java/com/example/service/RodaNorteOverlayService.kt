@@ -560,7 +560,7 @@ class RodaNorteOverlayService : Service() {
             MeasureSpec.makeMeasureSpec(naturalWidthPx, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         )
-        val contentHeight = content.measuredHeight.takeIf { it > 0 } ?: dp(320)
+        val contentHeight = (content.measuredHeight.takeIf { it > 0 } ?: dp(320)) + dp(10)
         content.pivotX = 0f
         content.pivotY = 0f
         content.scaleX = scale

@@ -31,6 +31,7 @@ class OverlayRobotConfigStore(private val context: Context) {
         val OVERLAY_OPACITY_PERCENT = intPreferencesKey("overlay_opacity_percent")
         val OVERLAY_POS_X = intPreferencesKey("overlay_pos_x_percent")
         val OVERLAY_POS_Y = intPreferencesKey("overlay_pos_y_percent")
+        val OVERLAY_SCALE_PERCENT = intPreferencesKey("overlay_scale_percent")
         val REGISTRATION_MODE = stringPreferencesKey("registration_mode")
         val PROFIT_DISPLAY_MODE = stringPreferencesKey("profit_display_mode")
         val EVALUATION_CRITERION = stringPreferencesKey("evaluation_criterion")
@@ -68,6 +69,7 @@ class OverlayRobotConfigStore(private val context: Context) {
             overlayOpacityPercent = (p[Keys.OVERLAY_OPACITY_PERCENT] ?: 94).coerceIn(65, 100),
             overlayPositionXPercent = (p[Keys.OVERLAY_POS_X] ?: 50).coerceIn(0, 100),
             overlayPositionYPercent = (p[Keys.OVERLAY_POS_Y] ?: 14).coerceIn(0, 100),
+            overlayScalePercent = (p[Keys.OVERLAY_SCALE_PERCENT] ?: 100).coerceIn(75, 110),
             registrationMode = p[Keys.REGISTRATION_MODE]
                 ?.let { runCatching { OverlayRegistrationMode.valueOf(it) }.getOrNull() }
                 ?: OverlayRegistrationMode.AUTO_REGISTER,
@@ -114,6 +116,7 @@ class OverlayRobotConfigStore(private val context: Context) {
             p[Keys.OVERLAY_OPACITY_PERCENT] = next.overlayOpacityPercent.coerceIn(65, 100)
             p[Keys.OVERLAY_POS_X] = next.overlayPositionXPercent.coerceIn(0, 100)
             p[Keys.OVERLAY_POS_Y] = next.overlayPositionYPercent.coerceIn(0, 100)
+            p[Keys.OVERLAY_SCALE_PERCENT] = next.overlayScalePercent.coerceIn(75, 110)
             p[Keys.REGISTRATION_MODE] = next.registrationMode.name
             p[Keys.PROFIT_DISPLAY_MODE] = next.profitDisplayMode.name
             p[Keys.EVALUATION_CRITERION] = next.evaluationCriterion.name
