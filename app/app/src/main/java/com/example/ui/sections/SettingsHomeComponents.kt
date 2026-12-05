@@ -191,6 +191,50 @@ fun SettingsHomeSections(
 }
 
 @Composable
+private fun SettingsLabeledNumberField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    keyboardType: KeyboardType,
+    modifier: Modifier = Modifier,
+    prefix: String? = null,
+    testTag: String
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            color = TextMuted,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextMuted
+                )
+            },
+            prefix = prefix?.let { { Text(it) } },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            shape = RoundedCornerShape(12.dp),
+            colors = settingsFinanceFieldColors(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .testTag(testTag)
+        )
+    }
+}
+
+@Composable
 private fun SettingsPerformanceFloorsCard(
     config: RideEvaluationConfig,
     onSave: (Double, Int, Boolean, Double, Double) -> Unit
@@ -234,47 +278,25 @@ private fun SettingsPerformanceFloorsCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(
+                SettingsLabeledNumberField(
+                    label = "Meta R$/km",
                     value = perKm,
                     onValueChange = { perKm = it.filter { ch -> ch.isDigit() || ch == ',' || ch == '.' } },
-                    label = {
-                        Text(
-                            text = "Meta R$/km",
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    prefix = { Text("R$ ") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = settingsFinanceFieldColors(),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp)
-                        .testTag("settings_target_per_km_input")
+                    placeholder = "1,80",
+                    keyboardType = KeyboardType.Decimal,
+                    prefix = "R$ ",
+                    testTag = "settings_target_per_km_input",
+                    modifier = Modifier.weight(1f)
                 )
-                OutlinedTextField(
+                SettingsLabeledNumberField(
+                    label = "Meta R$/hora",
                     value = perHour,
                     onValueChange = { perHour = it.filter { ch -> ch.isDigit() || ch == ',' || ch == '.' } },
-                    label = {
-                        Text(
-                            text = "Meta R$/hora",
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    prefix = { Text("R$ ") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = settingsFinanceFieldColors(),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp)
-                        .testTag("settings_target_per_hour_input")
+                    placeholder = "45,00",
+                    keyboardType = KeyboardType.Decimal,
+                    prefix = "R$ ",
+                    testTag = "settings_target_per_hour_input",
+                    modifier = Modifier.weight(1f)
                 )
             }
             Button(
@@ -344,69 +366,47 @@ private fun SettingsPaceAndDilutionCard(
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
+            SettingsLabeledNumberField(
+                label = "Dias ativos/mês",
+                value = days,
+                onValueChange = { next -> days = next.filter { it.isDigit() }.take(2) },
+                placeholder = "26",
+                keyboardType = KeyboardType.Number,
+                testTag = "settings_work_days_input",
+                modifier = Modifier.fillMaxWidth()
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedTextField(
-                    value = days,
-                    onValueChange = { next -> days = next.filter { it.isDigit() }.take(2) },
-                    label = {
-                        Text(
-                            text = "Dias ativos/mês",
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = settingsFinanceFieldColors(),
-                    modifier = Modifier
-                        .weight(0.9f)
-                        .height(56.dp)
-                        .testTag("settings_work_days_input")
+                Text(
+                    text = "Diluição Automática de Metas",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Column(
-                    modifier = Modifier.weight(1.1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Diluição Automática de Metas",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TextPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Switch(
-                            checked = carryover,
-                            onCheckedChange = { carryover = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MidnightBg,
-                                checkedTrackColor = RodaYellow
-                            ),
-                            modifier = Modifier.testTag("settings_goal_carryover_switch")
-                        )
-                    }
-                    Text(
-                        text = "Recalcula os próximos dias conforme o saldo",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = TextMuted,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Switch(
+                    checked = carryover,
+                    onCheckedChange = { carryover = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MidnightBg,
+                        checkedTrackColor = RodaYellow
+                    ),
+                    modifier = Modifier.testTag("settings_goal_carryover_switch")
+                )
             }
+            Text(
+                text = "Recalcula os próximos dias conforme o saldo",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = TextMuted,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
             Button(
                 onClick = {
                     onSave(

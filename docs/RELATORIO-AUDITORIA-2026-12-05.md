@@ -108,7 +108,7 @@ sideload com ressalvas.
   `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
   SHA-256 e chama o instalador do Android via FileProvider.
 - Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
-- `versionCode` 248 / `versionName` 2.7.7.
+- `versionCode` 249 / `versionName` 2.7.8.
 - Teste real no BlueStacks: release temporária 999 publicada, notificação
   “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
   removida em seguida e dados do app limpos para não envenenar a próxima versão.
@@ -217,8 +217,8 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 248, 27,28 MB, SHA-256
-  `d3203dc690d5fea73f20f0acbadbea41ecf03357af8d902544b95e76424ede81`.
+- APK público: release 249, 28,45 MB, SHA-256
+  `643635cc6606579a4419dab361a984a64af33e2eba051cc60bc3706060e46b78`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Validar
   novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu `+55 69 99317-7676`.
 - BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, bolinha verde de
@@ -297,7 +297,7 @@ fluxo de licença e da trava do robô.
 
 ## 10. Próximos passos recomendados
 
-1. Instalar a versão 248 uma vez (o 240 não tem o auto-update); depois a 249 já notifica.
+1. Instalar a versão 249 uma vez (o 240 não tem o auto-update); depois a 250 já notifica.
 2. Testar o APK em celular físico, mesma versão do BlueStacks.
 3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
 4. Revisar os sub-painéis de Configurações com dados reais (bairros, plataformas e parâmetros do robô).
@@ -417,6 +417,20 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   BlueStacks gerou a notificação “Atualização RodaNorte 248 disponível”.
 - A leitura de ofertas também passou a ignorar a barra de notificações (janela ativa manda),
   evitando o segundo semáforo com dados do aviso; coberto por testes do card Urbano Norte.
+
+## 16. Correções visuais e de bairros (2026-12-05)
+
+- Agenda compactada: hero, calendário e relatório do dia cabem inteiros acima da barra inferior
+  no 720x1280; células de 36dp, cabeçalho com Ontem/Hoje na mesma linha e legenda de 3 pontos.
+- Configurações passou a esconder a barra inferior de verdade (flag de visibilidade da tela) e
+  os campos de pisos/dias usam rótulo acima da caixa, eliminando o texto flutuante cortado.
+- Bairros: a aba Mapeados explica o auto-cadastro, mostra “Não classificado” para os bairros
+  lidos nos cards e permite tocar/editar para definir Bom, Médio ou Ruim sem apagar e recriar.
+- Overlay: quando o bairro de destino não foi identificado, o card mostra “Destino não mapeado”;
+  não usa mais o bairro de embarque como se fosse destino.
+- Removido o atalho “Aceitar corrida no caminho durante a corrida (engatilhado)” das regras do
+  robô; o serviço já não executava a segunda corrida.
+- Publicado como **249 / 2.7.8**; a 248 no BlueStacks recebeu a notificação da 249.
 
 
 

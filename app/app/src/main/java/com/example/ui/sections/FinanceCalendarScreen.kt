@@ -78,6 +78,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.ExpenseCategory
@@ -358,7 +359,7 @@ private fun AgendaHeroCard(
     val goal = config.monthlyGoalBrl.coerceAtLeast(1.0)
     val progress = (monthGross / goal).toFloat().coerceIn(0f, 1f)
 
-    FinanceCard(testTag = "finance_billing_hero_card") {
+    FinanceCard(testTag = "finance_billing_hero_card", contentPadding = 10.dp, spacing = 6.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -397,7 +398,7 @@ private fun AgendaHeroCard(
         Text(
             text = RodaFormatters.brl(monthGross),
             style = MaterialTheme.typography.headlineMedium.copy(
-                fontSize = 28.sp,
+                fontSize = 24.sp,
                 fontWeight = FontWeight.ExtraBold
             ),
             color = Color.White,
@@ -409,7 +410,7 @@ private fun AgendaHeroCard(
         Text(
             text = "Saldo líquido real: ${RodaFormatters.brl(monthNet)}",
             style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold
             ),
             color = if (monthNet >= 0.0) FinGreen else FinRed,
@@ -473,22 +474,22 @@ private fun FinanceMiniKpi(
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            modifier = Modifier.padding(7.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = FinTextSecondary,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(11.dp)
                 )
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                     color = FinTextSecondary,
                     maxLines = 1,
                     softWrap = false,
@@ -497,7 +498,10 @@ private fun FinanceMiniKpi(
             }
             Text(
                 text = value,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold
+                ),
                 color = Color.White,
                 maxLines = 1,
                 softWrap = false,
@@ -518,14 +522,18 @@ private fun AgendaCalendarCard(
     onSelectYesterday: () -> Unit,
     onSelectToday: () -> Unit
 ) {
-    FinanceCard(testTag = "finance_agenda_calendar_card") {
+    FinanceCard(
+        testTag = "finance_agenda_calendar_card",
+        contentPadding = 10.dp,
+        spacing = 6.dp
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
                 onClick = onPreviousMonth,
-                modifier = Modifier.size(48.dp).testTag("finance_calendar_prev_month")
+                modifier = Modifier.size(40.dp).testTag("finance_calendar_prev_month")
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
@@ -535,7 +543,10 @@ private fun AgendaCalendarCard(
             }
             Text(
                 text = report.monthTitle,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                ),
                 color = Color.White,
                 modifier = Modifier.weight(1f),
                 textAlign = TextAlign.Center,
@@ -546,7 +557,7 @@ private fun AgendaCalendarCard(
             IconButton(
                 onClick = onNextMonth,
                 enabled = monthOffset < 0,
-                modifier = Modifier.size(48.dp).testTag("finance_calendar_next_month")
+                modifier = Modifier.size(40.dp).testTag("finance_calendar_next_month")
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -554,19 +565,13 @@ private fun AgendaCalendarCard(
                     tint = if (monthOffset < 0) FinYellow else FinTextSecondary.copy(alpha = 0.35f)
                 )
             }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+            Spacer(modifier = Modifier.width(4.dp))
             FinanceQuickPill(
                 label = "Ontem",
                 onClick = onSelectYesterday,
                 testTag = "finance_calendar_yesterday"
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             FinanceQuickPill(
                 label = "Hoje",
                 active = true,
@@ -580,7 +585,10 @@ private fun AgendaCalendarCard(
             weekLabels.forEach { label ->
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
                     color = FinTextSecondary,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f)
@@ -590,16 +598,16 @@ private fun AgendaCalendarCard(
 
         val slots: List<CalendarDaySummary?> =
             List(report.firstDaySundayOffset) { null } + report.days
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             slots.chunked(7).forEach { week ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     for (col in 0 until 7) {
                         val day = week.getOrNull(col)
                         if (day == null) {
-                            Spacer(modifier = Modifier.weight(1f).height(44.dp))
+                            Spacer(modifier = Modifier.weight(1f).height(36.dp))
                         } else {
                             AgendaDayCell(
                                 day = day,
@@ -615,7 +623,7 @@ private fun AgendaCalendarCard(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             FinanceLegendDot("Meta", FinGreen)
@@ -644,7 +652,7 @@ private fun AgendaDayCell(
         color = if (tint == Color.Transparent) FinBg else tint.copy(alpha = 0.14f),
         border = if (day.isToday) BorderStroke(1.5.dp, FinYellow) else null,
         modifier = modifier
-            .heightIn(min = 48.dp)
+            .height(36.dp)
             .clip(shape)
             .clickable(onClick = onClick)
             .testTag("finance_calendar_day_${day.dayOfMonth}")
@@ -675,18 +683,21 @@ private fun FinanceQuickPill(
         color = if (active) FinYellow else FinBg,
         border = if (active) null else BorderStroke(1.dp, FinBorder),
         modifier = Modifier
-            .height(48.dp)
+            .height(40.dp)
             .clip(RoundedCornerShape(50))
             .clickable(onClick = onClick)
             .testTag(testTag)
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 14.dp),
+            modifier = Modifier.padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                ),
                 color = if (active) FinBg else Color.White,
                 maxLines = 1,
                 softWrap = false
@@ -703,13 +714,13 @@ private fun FinanceLegendDot(label: String, color: Color) {
     ) {
         Box(
             modifier = Modifier
-                .size(7.dp)
+                .size(6.dp)
                 .clip(CircleShape)
                 .background(color)
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
             color = FinTextSecondary,
             maxLines = 1,
             softWrap = false
@@ -719,7 +730,7 @@ private fun FinanceLegendDot(label: String, color: Color) {
 
 @Composable
 private fun AgendaDayReportCard(day: CalendarDaySummary?) {
-    FinanceCard(testTag = "finance_agenda_day_report") {
+    FinanceCard(testTag = "finance_agenda_day_report", contentPadding = 12.dp, spacing = 8.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1429,7 +1440,7 @@ private fun FinanceGoalsTab(
                         text = "Base ${RodaFormatters.brl(baseDaily)}/dia " +
                             "(${if (adjustment >= 0) "+" else "-"}${RodaFormatters.brl(kotlin.math.abs(adjustment))} ajuste)",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold
                         ),
                         color = FinYellow,
@@ -1808,6 +1819,8 @@ private fun GoalAdjustSheet(
 private fun FinanceCard(
     modifier: Modifier = Modifier,
     testTag: String? = null,
+    contentPadding: Dp = 16.dp,
+    spacing: Dp = 12.dp,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
     Surface(
@@ -1819,8 +1832,8 @@ private fun FinanceCard(
             .let { base -> if (testTag != null) base.testTag(testTag) else base }
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(contentPadding),
+            verticalArrangement = Arrangement.spacedBy(spacing),
             content = content
         )
     }

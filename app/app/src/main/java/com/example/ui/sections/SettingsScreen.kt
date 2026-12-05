@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Https
@@ -166,11 +167,17 @@ fun SettingsScreen(
         targetPerKmBrl: Double,
         targetPerHourBrl: Double
     ) -> Unit = { _, _, _, _, _ -> },
-    appUpdateManager: AppUpdateManager
+    appUpdateManager: AppUpdateManager,
+    onVisibilityChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val config = uiState.overlayRobotConfig
+
+    DisposableEffect(Unit) {
+        onVisibilityChanged(true)
+        onDispose { onVisibilityChanged(false) }
+    }
 
     var selectedPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     var permissionsSnapshot by remember { mutableStateOf(SystemPermissionsHelper.checkAll(context)) }
@@ -283,6 +290,7 @@ fun SettingsScreen(
 
     var robotTab by rememberSaveable { mutableStateOf(0) }
     var neighborhoodTab by rememberSaveable { mutableStateOf(0) }
+    var editingNeighborhoodId by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(uiState.feedbackMessage) {
         val msg = uiState.feedbackMessage
@@ -620,14 +628,6 @@ fun SettingsScreen(
                                     onUpdateOverlayConfig { it.copy(robotBlockBadNeighborhood = checked) }
                                 }
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            CostToggleRow(
-                                title = "Aceitar corrida no caminho durante a corrida (engatilhado)",
-                                checked = config.enrouteEnabled,
-                                onCheckedChange = { checked ->
-                                    onUpdateOverlayConfig { cfg -> cfg.copy(enrouteEnabled = checked) }
-                                }
-                            )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
                                 "SEMÁFORO: O QUE É CORRIDA BOA",
@@ -785,10 +785,40 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.height(12.dp))
 
                         if (neighborhoodTab == 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (editingNeighborhoodId != null) {
+                                        "Classificar bairro"
+                                    } else {
+                                        "Cadastrar novo bairro"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (editingNeighborhoodId != null) {
+                                    TextButton(
+                                        onClick = {
+                                            editingNeighborhoodId = null
+                                            newNeighborhoodName = ""
+                                            newNeighborhoodNote = ""
+                                            newNeighborhoodRisk = NeighborhoodRisk.RUIM
+                                        }
+                                    ) {
+                                        Text("Cancelar", color = TextMuted)
+                                    }
+                                }
+                            }
                             OutlinedTextField(
                                 value = newNeighborhoodName,
                                 onValueChange = { newNeighborhoodName = it },
-                                label = { Text("Nome do bairro (ex: Nova Brasília)") },
+                                label = { Text("Nome do bairro (ex: Nova Brasília)", maxLines = 1) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("settings_neighborhood_name_input"),
                                 colors = settingsFieldColors()
@@ -823,9 +853,15 @@ fun SettingsScreen(
                             Button(
                                 onClick = {
                                     if (newNeighborhoodName.isNotBlank()) {
-                                        onUpsertNeighborhoodRule(0L, newNeighborhoodName, newNeighborhoodRisk, newNeighborhoodNote)
+                                        onUpsertNeighborhoodRule(
+                                            editingNeighborhoodId ?: 0L,
+                                            newNeighborhoodName,
+                                            newNeighborhoodRisk,
+                                            newNeighborhoodNote
+                                        )
                                         newNeighborhoodName = ""
                                         newNeighborhoodNote = ""
+                                        editingNeighborhoodId = null
                                         neighborhoodTab = 0
                                     }
                                 },
@@ -835,9 +871,17 @@ fun SettingsScreen(
                             ) {
                                 Icon(Icons.Filled.AddLocationAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Adicionar Bairro")
+                                Text(
+                                    text = if (editingNeighborhoodId != null) "Salvar bairro" else "Adicionar Bairro",
+                                    maxLines = 1
+                                )
                             }
                         } else {
+                            Text(
+                                text = "Bairros lidos nos cards entram aqui automaticamente. Toque em um bairro para classificar como Bom, Médio ou Ruim.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted
+                            )
                             if (uiState.neighborhoodRules.isEmpty()) {
                                 Text(
                                     text = "Nenhum bairro mapeado ainda. Use a aba Novo bairro para cadastrar.",
@@ -846,25 +890,65 @@ fun SettingsScreen(
                                 )
                             }
                             uiState.neighborhoodRules.forEach { rule ->
-                                val risk = runCatching { NeighborhoodRisk.valueOf(rule.riskLevel) }.getOrDefault(NeighborhoodRisk.MEDIO)
+                                val risk = runCatching { NeighborhoodRisk.valueOf(rule.riskLevel) }
+                                    .getOrDefault(NeighborhoodRisk.DESCONHECIDO)
+                                val isUnknown = risk == NeighborhoodRisk.DESCONHECIDO
                                 val rColor = neighborhoodRiskColor(risk)
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = MidnightBg,
                                     border = BorderStroke(1.dp, rColor.copy(alpha = 0.55f)),
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            editingNeighborhoodId = rule.id
+                                            newNeighborhoodName = rule.name
+                                            newNeighborhoodRisk = if (isUnknown) NeighborhoodRisk.MEDIO else risk
+                                            newNeighborhoodNote = rule.notes
+                                            neighborhoodTab = 1
+                                        }
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 2.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(rule.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                                             Text(
-                                                text = if (rule.notes.isNotBlank()) "${risk.label} • ${rule.notes}" else risk.label,
+                                                rule.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = when {
+                                                    isUnknown -> "Não classificado • toque para definir"
+                                                    rule.notes.isNotBlank() -> "${risk.label} • ${rule.notes}"
+                                                    else -> risk.label
+                                                },
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = rColor
+                                                color = if (isUnknown) AlertAmber else rColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                editingNeighborhoodId = rule.id
+                                                newNeighborhoodName = rule.name
+                                                newNeighborhoodRisk = if (isUnknown) NeighborhoodRisk.MEDIO else risk
+                                                newNeighborhoodNote = rule.notes
+                                                neighborhoodTab = 1
+                                            },
+                                            modifier = Modifier.testTag("settings_edit_neighborhood_${rule.id}")
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Edit,
+                                                contentDescription = "Classificar bairro",
+                                                tint = RodaYellow
                                             )
                                         }
                                         IconButton(onClick = { onDeleteNeighborhoodRule(rule.id) }) {

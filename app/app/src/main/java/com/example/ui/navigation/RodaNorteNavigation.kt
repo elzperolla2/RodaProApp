@@ -475,6 +475,7 @@ fun RodaNorteMainShell(container: AppContainer) {
     val sectionsState by sectionsViewModel.uiState.collectAsStateWithLifecycle()
 
     var fabExpanded by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
     var showFabExpenseDialog by remember { mutableStateOf(false) }
     var showFabFuelingDialog by remember { mutableStateOf(false) }
     fun navigateToTopLevel(route: RodaNorteDestination) {
@@ -519,21 +520,15 @@ fun RodaNorteMainShell(container: AppContainer) {
             // propria (acesso rapido duplicava a barra inferior e os atalhos).
             floatingActionButton = {},
             bottomBar = {
-                if (!useRail) {
-                    // Barra inferior oculta em toda a Configurações (home e sub-telas)
-                    // para maximizar o espaco util das telas de ajuste.
-                    val hideForSettings =
-                        currentDestination?.hasRoute(RodaNorteDestination.Settings::class) == true
-                    if (!hideForSettings) {
-                        val maintenanceAlerts = sectionsState.maintenanceSummary.overdueCount +
-                            sectionsState.maintenanceSummary.warningCount
-                        MenuInteligenteBottomBar(
-                            destinations = rodaNorteBottomBarDestinations,
-                            currentDestination = currentDestination,
-                            maintenanceAlertCount = maintenanceAlerts,
-                            onNavigate = ::navigateToTopLevel
-                        )
-                    }
+                if (!useRail && !settingsOpen) {
+                    val maintenanceAlerts = sectionsState.maintenanceSummary.overdueCount +
+                        sectionsState.maintenanceSummary.warningCount
+                    MenuInteligenteBottomBar(
+                        destinations = rodaNorteBottomBarDestinations,
+                        currentDestination = currentDestination,
+                        maintenanceAlertCount = maintenanceAlerts,
+                        onNavigate = ::navigateToTopLevel
+                    )
                 }
             }
         ) { innerPadding ->
@@ -779,7 +774,8 @@ fun RodaNorteMainShell(container: AppContainer) {
                                     }
                                 },
                                 onUpdateFullGoalConfig = sectionsViewModel::updateFullGoalConfig,
-                                appUpdateManager = container.appUpdateManager
+                                appUpdateManager = container.appUpdateManager,
+                                onVisibilityChanged = { settingsOpen = it }
                             )
                         }
 

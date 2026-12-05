@@ -518,7 +518,6 @@ class RodaNorteOverlayService : Service() {
                 return false
             }
             val destNeigh = outcome.evaluation.destinationNeighborhood
-            val originNeigh = outcome.evaluation.originNeighborhood
             val routeSummary = buildString {
                 if (outcome.offer.originText.isNotBlank()) append(outcome.offer.originText)
                 if (outcome.offer.destinationText.isNotBlank()) {
@@ -526,7 +525,9 @@ class RodaNorteOverlayService : Service() {
                     append(outcome.offer.destinationText)
                 }
             }
-            val neighborhoodSummary = destNeigh.name.ifBlank { originNeigh.name }
+            // Nunca usar o bairro de embarque como se fosse o destino: quando o
+            // destino nao foi identificado, o card mostra que falta mapear.
+            val neighborhoodSummary = destNeigh.name.ifBlank { "Destino não mapeado" }
             val intent = Intent(context, RodaNorteOverlayService::class.java).apply {
                 action = ACTION_SHOW_OFFER
                 putExtra(EXTRA_RIDE_ID, outcome.rideId)
