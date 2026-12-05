@@ -173,8 +173,8 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 241, download pelo túnel validado, 25,97 MB, SHA-256
-  `2a0d3cb383fdebeb6f0bb39c280f44151fce65374cba167e251c4d436ee3e5fc`.
+- APK público: release 241, download pelo túnel validado, 26,19 MB, SHA-256
+  `ed52fb89a69c4c2794587d5732cc70976f860f8e26e969cc607a628fb21c044a`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Já
   desvinculou? Validar novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu
   `+55 69 99317-7676`.
