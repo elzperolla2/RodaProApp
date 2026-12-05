@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -772,7 +773,7 @@ fun LoginScreen(
                             enabled = !uiState.isLoading && !isLockedOut,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
+                                .heightIn(min = 52.dp)
                                 .testTag("login_submit_button"),
                             shape = RoundedCornerShape(14.dp),
                             elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
@@ -827,7 +828,7 @@ fun LoginScreen(
                             enabled = !uiState.isLoading,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("login_biometric_button"),
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(
@@ -863,7 +864,7 @@ fun LoginScreen(
                         TextButton(
                             onClick = onOpenServerConfig,
                             modifier = Modifier
-                                .height(40.dp)
+                                .heightIn(min = 40.dp)
                                 .testTag("login_server_config")
                         ) {
                             Text(
@@ -897,7 +898,7 @@ fun LoginScreen(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("login_whatsapp_button"),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -1122,7 +1123,7 @@ private fun HttpsServerConfigDialog(
                 OutlinedButton(
                     onClick = onTestConnection,
                     enabled = !isTesting && urlDraft.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("server_url_test_button"),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("server_url_test_button"),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     if (isTesting) {
