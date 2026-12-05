@@ -743,7 +743,7 @@ fun RegisterFuelingDialog(
     onConfirm: (Double, Double, Double?, String, String, Long, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var litersInput by remember { mutableStateOf("") }
+    var pricePerUnitInput by remember { mutableStateOf("") }
     var totalPaidInput by remember { mutableStateOf("") }
     var odometerInput by remember {
         mutableStateOf(defaultOdometerKm?.let { "%.1f".format(it).replace(',', '.') } ?: "")
@@ -765,12 +765,12 @@ fun RegisterFuelingDialog(
 
     val isElectricCharge = selectedFuel.contains("kWh", ignoreCase = true) ||
         selectedFuel.contains("EV", ignoreCase = true)
-    val litersVal = litersInput.replace(',', '.').toDoubleOrNull()
+    val pricePerUnitVal = pricePerUnitInput.replace(',', '.').toDoubleOrNull()
     val paidVal = totalPaidInput.replace(',', '.').toDoubleOrNull()
-    val computedLiters = if (litersVal != null && litersVal > 0.0 && paidVal != null && paidVal > 0.0) paidVal / litersVal else null
-    val pricePerUnitPreview = if (litersVal != null && litersVal > 0.0 && paidVal != null && paidVal > 0.0) {
-        paidVal / litersVal
-    } else null
+    val computedAmount = com.example.domain.financial.FuelingMath.amountFromTotalAndUnitPrice(
+        totalPaidBrl = paidVal ?: 0.0,
+        unitPriceBrl = pricePerUnitVal ?: 0.0
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -820,8 +820,8 @@ fun RegisterFuelingDialog(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = litersInput,
-                        onValueChange = { litersInput = it; error = null },
+                        value = pricePerUnitInput,
+                        onValueChange = { pricePerUnitInput = it; error = null },
                         label = { Text(if (isElectricCharge) "Preco por kWh (R$)" else "Preco por litro (R$)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -849,10 +849,10 @@ fun RegisterFuelingDialog(
                     )
                 }
 
-                if (pricePerUnitPreview != null) {
-                    val unit = if (isElectricCharge) "/kWh" else "/L"
+                if (computedAmount != null) {
+                    val unit = if (isElectricCharge) "kWh" else "L"
                     Text(
-                        text = "Custo calculado: ${RodaFormatters.brl(pricePerUnitPreview)}$unit",
+                        text = "Quantidade estimada: ${"%.2f".format(computedAmount).replace('.', ',')} $unit (calculado automático)",
                         style = MaterialTheme.typography.labelMedium,
                         color = ProfitGreen
                     )
@@ -895,12 +895,16 @@ fun RegisterFuelingDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val amount = computedLiters
+                    val amount = computedAmount
                     val paid = totalPaidInput.replace(',', '.').toDoubleOrNull()
                     val odo = odometerInput.replace(',', '.').toDoubleOrNull()
                     when {
                         amount == null || amount <= 0.0 ->
-                            error = if (isElectricCharge) "Informe os kWh válidos." else "Informe a litragem válida."
+                            error = if (isElectricCharge) {
+                                "Informe o preço por kWh válido."
+                            } else {
+                                "Informe o preço por litro válido."
+                            }
                         paid == null || paid <= 0.0 -> error = "Informe o valor pago válido."
                         else -> onConfirm(
                             amount,
@@ -916,7 +920,7 @@ fun RegisterFuelingDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = RodaYellow, contentColor = MidnightBg),
                 modifier = Modifier.testTag("fueling_save_button")
             ) {
-                Text("Salvar")
+                Text("Confirmar e lançar em Gastos")
             }
         },
         dismissButton = {

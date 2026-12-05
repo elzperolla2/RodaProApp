@@ -81,6 +81,23 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
+    fun `abastecimento calcula litros pelo total pago e preco unitario`() {
+        assertEquals(
+            20.0,
+            com.example.domain.financial.FuelingMath.amountFromTotalAndUnitPrice(100.0, 5.0)!!,
+            0.001
+        )
+        assertEquals(
+            50.0,
+            com.example.domain.financial.FuelingMath.amountFromTotalAndUnitPrice(150.0, 3.0)!!,
+            0.001
+        )
+        assertNull(com.example.domain.financial.FuelingMath.amountFromTotalAndUnitPrice(0.0, 5.0))
+        assertNull(com.example.domain.financial.FuelingMath.amountFromTotalAndUnitPrice(100.0, 0.0))
+        assertNull(com.example.domain.financial.FuelingMath.amountFromTotalAndUnitPrice(Double.NaN, 5.0))
+    }
+
+    @Test
     fun `trava do robo sobrevive a fotografia e restauracao`() {
         RobotRuntimeController.forceUnlock("limpeza inicial")
         RobotRuntimeController.beginRide(

@@ -234,8 +234,11 @@ internal fun FinanceFuelingFormContent(
         // Preview calculado de litros/kWh
         val calcTotal = totalPaidInput.replace(',', '.').toDoubleOrNull() ?: 0.0
         val calcPrice = volumeOrPriceInput.replace(',', '.').toDoubleOrNull() ?: 0.0
-        if (calcTotal > 0.0 && calcPrice > 0.0) {
-            val computedLiters = calcTotal / calcPrice
+        val computedLiters = com.example.domain.financial.FuelingMath.amountFromTotalAndUnitPrice(
+            totalPaidBrl = calcTotal,
+            unitPriceBrl = calcPrice
+        )
+        if (computedLiters != null) {
             val unitLabel = if (isElectricSelected) "kWh" else "L"
             Text(
                 text = "Quantidade estimada: ${"%.2f".format(computedLiters).replace('.', ',')} $unitLabel (calculado automático)",
@@ -335,7 +338,7 @@ internal fun FinanceFuelingFormContent(
             )
             Spacer(Modifier.width(6.dp))
             Text(
-                text = if (isElectricSelected) "Salvar Recarga EV" else "Salvar Abastecimento",
+                text = "Confirmar e lançar em Gastos",
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold)
             )
         }
