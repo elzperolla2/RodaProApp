@@ -84,6 +84,7 @@ Skills nativas do projeto:
 | `sentry` | global | conectado |
 | `exa` | global | desabilitado até definir `EXA_API_KEY` |
 | `render` | global | desabilitado até definir `RENDER_API_KEY` |
+| `tailscale` | global | conectado (nodes locais; CLI em `C:\Program Files\Tailscale`; toolsets `local-status` e `local-serve`) |
 
 Para autenticar OAuth, rode `/mcps` no OpenCode e escolha o servidor. Para habilitar Exa/Render,
 defina a variável de ambiente e remova `"disabled": true` do servidor correspondente em
