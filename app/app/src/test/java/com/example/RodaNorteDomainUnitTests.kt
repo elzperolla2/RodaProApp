@@ -1242,19 +1242,36 @@ class RodaNorteDomainUnitTests {
         assertFalse(jitter.shouldPersistPoint)
         assertEquals(0.0, jitter.deltaKm, 0.0001)
 
-        // Valid real street movement (~1.11 km north)
+        // Valid real street movement (~50 m in 4 s)
         val validMove = com.example.core.location.LiveJourneyGpsTracker.evaluateGpsStepDeltaKm(
-            prevLat = -10.8853, prevLon = -61.9517, newLat = -10.8753, newLon = -61.9517, accuracyMeters = 15f
+            prevLat = -10.8853, prevLon = -61.9517, newLat = -10.88485, newLon = -61.9517, accuracyMeters = 15f
         )
         assertTrue(validMove.shouldPersistPoint)
-        assertTrue("Expected ~1.11 km movement, got ${validMove.deltaKm}", validMove.deltaKm in 1.0..1.2)
+        assertTrue("Expected ~50 m movement, got ${validMove.deltaKm}", validMove.deltaKm in 0.04..0.06)
 
-        // Implausible GPS teleport (> 2.5 km in one tick): rejected
+        // Implausible GPS teleport (> 2 km in one 4 s tick): rejected
         val teleport = com.example.core.location.LiveJourneyGpsTracker.evaluateGpsStepDeltaKm(
             prevLat = -10.8853, prevLon = -61.9517, newLat = -10.8000, newLon = -61.9517, accuracyMeters = 15f
         )
         assertFalse(teleport.shouldPersistPoint)
         assertEquals(0.0, teleport.deltaKm, 0.0001)
+
+        // A 1.1 km gap is plausible after 60 s between fixes, but not after 4 s.
+        val longGap = com.example.core.location.LiveJourneyGpsTracker.evaluateGpsStepDeltaKm(
+            prevLat = -10.8853, prevLon = -61.9517, newLat = -10.8753, newLon = -61.9517,
+            accuracyMeters = 15f, elapsedSeconds = 60.0
+        )
+        assertTrue(longGap.shouldPersistPoint)
+
+        // With ±60 m accuracy, a 30 m move is drift; 60 m is a real move.
+        val noisyShort = com.example.core.location.LiveJourneyGpsTracker.evaluateGpsStepDeltaKm(
+            prevLat = -10.8853, prevLon = -61.9517, newLat = -10.88503, newLon = -61.9517, accuracyMeters = 60f
+        )
+        assertFalse(noisyShort.shouldPersistPoint)
+        val noisyReal = com.example.core.location.LiveJourneyGpsTracker.evaluateGpsStepDeltaKm(
+            prevLat = -10.8853, prevLon = -61.9517, newLat = -10.88476, newLon = -61.9517, accuracyMeters = 60f
+        )
+        assertTrue(noisyReal.shouldPersistPoint)
     }
 
     @Test

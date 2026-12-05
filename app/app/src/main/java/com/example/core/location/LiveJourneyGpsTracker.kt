@@ -5,6 +5,7 @@ import android.content.Context
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Build
 import android.os.Looper
 import android.util.Log
 import com.example.data.local.GpsTrackPointEntity
@@ -23,6 +24,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.pow
@@ -67,6 +70,9 @@ class LiveJourneyGpsTracker(
 
     @Volatile
     private var lastValidLocation: Location? = null
+
+    /** Serializa o processamento: fixes muito próximos não podem contar o mesmo trecho duas vezes. */
+    private val processMutex = Mutex()
 
     @Volatile
     private var isStarted: Boolean = false
@@ -203,6 +209,31 @@ class LiveJourneyGpsTracker(
     }
 
     private fun processIncomingLocation(location: Location) {
+        // Localização simulada não pode entrar no km real.
+        val mocked = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            location.isMock
+        } else {
+            @Suppress("DEPRECATION")
+            location.isFromMockProvider
+        }
+        if (mocked) {
+            _telemetry.value = _telemetry.value.copy(
+                isTracking = isStarted,
+                statusMessage = "Localização simulada ignorada"
+            )
+            return
+        }
+
+        // Fix antigo (ex.: lastLocation de horas atrás) não pode virar âncora/km.
+        val ageMs = System.currentTimeMillis() - location.time
+        if (ageMs > MAX_LOCATION_AGE_MS) {
+            _telemetry.value = _telemetry.value.copy(
+                isTracking = isStarted,
+                statusMessage = "Aguardando GPS atual (último fix antigo)"
+            )
+            return
+        }
+
         if (location.hasAccuracy() && location.accuracy > MAX_ALLOWED_ACCURACY_METERS) {
             _telemetry.value = _telemetry.value.copy(
                 isTracking = true,
@@ -219,6 +250,7 @@ class LiveJourneyGpsTracker(
         }
 
         scope.launch {
+            processMutex.withLock {
             runCatching {
                 val activeJourney = database.journeyDao().getAnyActiveJourney()
                 if (activeJourney == null) {
@@ -237,13 +269,21 @@ class LiveJourneyGpsTracker(
 
                 val prevLat = lastValidLocation?.latitude ?: activeJourney.lastGpsLatitude
                 val prevLon = lastValidLocation?.longitude ?: activeJourney.lastGpsLongitude
+                val elapsedSeconds = lastValidLocation?.let { previous ->
+                    if (location.elapsedRealtimeNanos > previous.elapsedRealtimeNanos) {
+                        (location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos) / 1_000_000_000.0
+                    } else {
+                        4.0
+                    }
+                } ?: 4.0
 
                 val stepDecision = evaluateGpsStepDeltaKm(
                     prevLat = prevLat,
                     prevLon = prevLon,
                     newLat = location.latitude,
                     newLon = location.longitude,
-                    accuracyMeters = location.accuracy
+                    accuracyMeters = location.accuracy,
+                    elapsedSeconds = elapsedSeconds
                 )
 
                 if (!stepDecision.shouldPersistPoint) {
@@ -305,6 +345,7 @@ class LiveJourneyGpsTracker(
                     statusMessage = "Gravando rota GPS (±${location.accuracy.toInt()}m)"
                 )
             }
+            }
         }
     }
 
@@ -316,15 +357,18 @@ class LiveJourneyGpsTracker(
     companion object {
         private const val TAG = "LiveJourneyGpsTracker"
         const val MAX_ALLOWED_ACCURACY_METERS = 85f
-        const val MIN_MOVEMENT_KM = 0.008 // 8 metros — captura quarteirões sem acumular drift parado
-        const val MAX_SINGLE_STEP_KM = 2.5
+        const val MIN_MOVEMENT_KM = 0.008 // piso de 8 metros
+        const val MAX_SINGLE_STEP_KM = 2.5 // teto absoluto de segurança
+        const val MAX_SPEED_MPS = 50.0 // 180 km/h: nenhum salto acima disso é plausível
+        const val MAX_LOCATION_AGE_MS = 90_000L
 
         fun evaluateGpsStepDeltaKm(
             prevLat: Double?,
             prevLon: Double?,
             newLat: Double,
             newLon: Double,
-            accuracyMeters: Float
+            accuracyMeters: Float,
+            elapsedSeconds: Double = 4.0
         ): GpsStepDecision {
             if (accuracyMeters > MAX_ALLOWED_ACCURACY_METERS) {
                 return GpsStepDecision(shouldPersistPoint = false, deltaKm = 0.0)
@@ -334,9 +378,14 @@ class LiveJourneyGpsTracker(
                 return GpsStepDecision(shouldPersistPoint = true, deltaKm = 0.0)
             }
             val distKm = haversineKm(prevLat, prevLon, newLat, newLon)
+            // Com precisão pior, exigimos deslocamento maior para não somar drift parado.
+            val minMovementKm = maxOf(MIN_MOVEMENT_KM, accuracyMeters / 1000.0 * 0.75)
+            // O salto máximo acompanha o tempo real entre fixes (até 180 km/h).
+            val maxStepKm = (elapsedSeconds.coerceIn(1.0, 120.0) * MAX_SPEED_MPS / 1000.0)
+                .coerceIn(0.05, MAX_SINGLE_STEP_KM)
             return when {
-                distKm < MIN_MOVEMENT_KM -> GpsStepDecision(shouldPersistPoint = false, deltaKm = 0.0)
-                distKm > MAX_SINGLE_STEP_KM -> GpsStepDecision(shouldPersistPoint = false, deltaKm = 0.0)
+                distKm < minMovementKm -> GpsStepDecision(shouldPersistPoint = false, deltaKm = 0.0)
+                distKm > maxStepKm -> GpsStepDecision(shouldPersistPoint = false, deltaKm = 0.0)
                 else -> GpsStepDecision(shouldPersistPoint = true, deltaKm = distKm)
             }
         }
