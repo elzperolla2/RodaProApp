@@ -859,7 +859,7 @@ fun LoginScreen(
                         // Botão WhatsApp do administrador para suporte direto
                         Button(
                             onClick = {
-                                val phone = "6999317676"
+                                val phone = "69993177676"
                                 val url = "https://wa.me/55$phone?text=Ol%C3%A1%20RodaNorte%2C%20preciso%20de%20suporte%20com%20minha%20conta."
                                 try {
                                     context.startActivity(
@@ -909,7 +909,7 @@ fun LoginScreen(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         Text(
-                            text = "(69) 9931-7676",
+                            text = "(69) 99317-7676",
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontWeight = FontWeight.Medium
                             ),
