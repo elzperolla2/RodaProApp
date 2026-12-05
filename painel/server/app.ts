@@ -1919,9 +1919,7 @@ export function createApp(db: RodaDb) {
                               status, bound_devices, bound_at, expiry_ts, revoked, revoked_reason,
                               client_name, client_phone, client_email, price_brl, discounted_price_brl,
                               notes, affiliate_id, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'active', '[]', NULL, ?, 0, NULL,
-                 ?, ?, ?, ?, NULL,
-                 'Gerada via teste de licenca (trial)', NULL, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         id,
         keyHash,
@@ -1930,11 +1928,20 @@ export function createApp(db: RodaDb) {
         plan,
         durationDays,
         seats,
+        'active',
+        '[]',
+        null,
         expiryTs,
+        0,
+        null,
         clientName,
         clientPhone,
         clientEmail,
         priceBrl,
+        null,
+        'Gerada via teste de licenca (trial)',
+        null,
+        createdBy,
         nowIso,
         nowIso
       );
