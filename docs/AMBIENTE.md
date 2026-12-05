@@ -113,6 +113,14 @@ no terminal; cole em **Configurações → Conexão Backend** no app e valide co
 - O túnel é para desenvolvimento/teste, sem SLA. O painel e os dados continuam na sua máquina;
   o Supabase recebe apenas os snapshots de backup.
 
+### Cloudflare MCP (OpenCode)
+
+O MCP oficial da Cloudflare está configurado em `opencode.json`
+(`https://mcp.cloudflare.com/mcp`, OAuth) e autenticado. Ele permite criar e gerenciar túneis, DNS e
+zonas. A conta ainda **não tem domínio/zona**, então não há hostname fixo: o túnel rápido
+`trycloudflare.com` é a opção atual. Quando um domínio for adicionado à Cloudflare, o túnel nomeado
+pode ser criado pelo MCP e usado no lugar do túnel rápido.
+
 ## Serviço de rotas (`painel/geo`)
 
 ```powershell
