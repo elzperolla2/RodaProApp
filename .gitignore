@@ -36,3 +36,6 @@ desktop.ini
 
 # Estado local de ferramentas (não versionar)
 .freebuff/project-id
+
+# Artefatos de sessão do OpenCode (capturas, imagens)
+.opencode/
