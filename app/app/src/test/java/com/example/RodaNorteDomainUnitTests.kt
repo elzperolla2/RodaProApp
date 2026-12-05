@@ -48,6 +48,7 @@ import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RideEvaluationEngine
 import com.example.domain.rides.RideTextAndRouteParser
+import com.example.domain.rides.RobotRuntimeController
 import com.example.domain.rides.SemaphoreGrade
 import com.example.domain.rides.TextNormalizer
 import com.example.ui.components.computeEffectiveDayPerKmWithNegativeZone
@@ -77,6 +78,31 @@ class RodaNorteDomainUnitTests {
         assertEquals("Motorista RodaNorte", request.fullName)
         assertEquals("motorista@example.com", request.email)
         assertEquals("69999990000", request.phone)
+    }
+
+    @Test
+    fun `trava do robo sobrevive a fotografia e restauracao`() {
+        RobotRuntimeController.forceUnlock("limpeza inicial")
+        RobotRuntimeController.beginRide(
+            platformId = "uber",
+            platformName = "Uber",
+            fareBrl = 12.0,
+            originText = "Origem",
+            destinationText = "Destino",
+            nowMillis = 1_000L
+        )
+        val snapshot = RobotRuntimeController.snapshotLock()
+        assertNotNull(snapshot)
+        assertTrue(RobotRuntimeController.isBlockedByHardLock())
+
+        RobotRuntimeController.forceUnlock("teste")
+        assertFalse(RobotRuntimeController.isBlockedByHardLock())
+
+        RobotRuntimeController.restoreLock(snapshot)
+        assertTrue(RobotRuntimeController.isBlockedByHardLock())
+        assertEquals("uber", snapshot?.platformId)
+
+        RobotRuntimeController.forceUnlock("limpeza final")
     }
 
     @Test
@@ -1328,7 +1354,8 @@ class RodaNorteDomainUnitTests {
 
     @Test
     fun `robot runtime controller enforces hard-lock invariant where endRide is no-op until forceUnlock`() {
-        val controller = com.example.domain.rides.RobotRuntimeController()
+        val controller = com.example.domain.rides.RobotRuntimeController
+        controller.forceUnlock("limpeza do teste")
         assertFalse(controller.isBlockedByHardLock())
 
         controller.beginRide("rapidocar", "RápidoCar", 17.02, nowMillis = 1_000L)

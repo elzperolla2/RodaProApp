@@ -90,7 +90,7 @@ class HomeViewModel(
     private val biometricAuthHelper: BiometricAuthHelper,
     private val routeCalculatorService: FreeRouteCalculatorService = FreeRouteCalculatorService(),
     private val liveGpsTelemetryFlow: StateFlow<LiveGpsTelemetry> = MutableStateFlow(LiveGpsTelemetry()),
-    private val robotRuntimeController: RobotRuntimeController = RobotRuntimeController()
+    private val robotRuntimeController: RobotRuntimeController = RobotRuntimeController
 ) : ViewModel() {
 
     private val _feedback = MutableStateFlow<Pair<String, Boolean>?>(null)
@@ -618,7 +618,7 @@ class HomeViewModel(
         private val biometricAuthHelper: BiometricAuthHelper,
         private val routeCalculatorService: FreeRouteCalculatorService = FreeRouteCalculatorService(),
         private val liveGpsTelemetryFlow: StateFlow<LiveGpsTelemetry> = MutableStateFlow(LiveGpsTelemetry()),
-        private val robotRuntimeController: RobotRuntimeController = RobotRuntimeController()
+        private val robotRuntimeController: RobotRuntimeController = RobotRuntimeController
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {

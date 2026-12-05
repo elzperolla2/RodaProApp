@@ -42,7 +42,15 @@ data class RobotRuntimeState(
  * - [endRide] é propositalmente um NO-OP: trocas de tela jamais destravam o robô sozinhas.
  * - Somente [forceUnlock] (ação explícita do motorista no botão flutuante vermelho ou UI) destrava.
  */
-class RobotRuntimeController {
+data class RobotLockSnapshot(
+    val platformId: String,
+    val platformName: String,
+    val originText: String,
+    val destinationText: String,
+    val lockedAtMillis: Long
+)
+
+object RobotRuntimeController {
 
     private val eventIdSeq = AtomicLong(1L)
     private val _state = MutableStateFlow(RobotRuntimeState())
@@ -125,6 +133,52 @@ class RobotRuntimeController {
 
     fun isBlockedByHardLock(): Boolean = _state.value.isHardLocked
 
+    /** Fotografia persistível da trava, para sobreviver a reinício do serviço/app. */
+    fun snapshotLock(): RobotLockSnapshot? {
+        val current = _state.value
+        if (!current.isHardLocked) return null
+        return RobotLockSnapshot(
+            platformId = current.lockedPlatformId.orEmpty(),
+            platformName = current.lockedPlatformName.orEmpty(),
+            originText = current.lockedOriginText,
+            destinationText = current.lockedDestinationText,
+            lockedAtMillis = current.lockedAtMillis ?: System.currentTimeMillis()
+        )
+    }
+
+    /** Restaura a trava salva antes de o serviço começar a processar ofertas. */
+    fun restoreLock(snapshot: RobotLockSnapshot?) {
+        if (snapshot == null) return
+        _state.update { curr ->
+            if (curr.isHardLocked) {
+                curr
+            } else {
+                val restored = RobotCaptureEvent(
+                    id = eventIdSeq.getAndIncrement(),
+                    timestampMillis = System.currentTimeMillis(),
+                    platformName = snapshot.platformName.ifBlank { "Robô" },
+                    fareBrl = 0.0,
+                    totalKm = 0.0,
+                    durationMinutes = 0,
+                    etaEstimated = false,
+                    action = "TRAVADO_RESTAURADO",
+                    reason = "Trava restaurada após reinício (${snapshot.lockedAtMillis})."
+                )
+                curr.copy(
+                    isHardLocked = true,
+                    lockedPlatformId = snapshot.platformId,
+                    lockedPlatformName = snapshot.platformName,
+                    lockedAtMillis = snapshot.lockedAtMillis,
+                    lockedOriginText = snapshot.originText,
+                    lockedDestinationText = snapshot.destinationText,
+                    pendingOfferRideId = null,
+                    pendingOfferSummary = null,
+                    captureEvents = (listOf(restored) + curr.captureEvents).take(MAX_RING_EVENTS)
+                )
+            }
+        }
+    }
+
     fun setFloatingBubbleAttached(attached: Boolean) {
         _state.update { it.copy(floatingBubbleAttached = attached) }
     }
@@ -169,7 +223,5 @@ class RobotRuntimeController {
         }
     }
 
-    companion object {
-        const val MAX_RING_EVENTS = 50
-    }
+    const val MAX_RING_EVENTS = 50
 }

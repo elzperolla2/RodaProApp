@@ -137,7 +137,7 @@ class AppSectionsViewModel(
     private val routeCalculatorService: FreeRouteCalculatorService = FreeRouteCalculatorService(),
     private val weatherAndEventsService: WeatherAndEventsService = WeatherAndEventsService(routeCalculatorService),
     private val geminiAiService: RodaNorteGeminiAiService = RodaNorteGeminiAiService(),
-    private val robotRuntimeController: RobotRuntimeController = RobotRuntimeController()
+    private val robotRuntimeController: RobotRuntimeController = RobotRuntimeController
 ) : ViewModel() {
 
     init {
@@ -1529,7 +1529,7 @@ class AppSectionsViewModel(
         private val routeCalculatorService: FreeRouteCalculatorService = FreeRouteCalculatorService(),
         private val weatherAndEventsService: WeatherAndEventsService = WeatherAndEventsService(routeCalculatorService),
         private val geminiAiService: RodaNorteGeminiAiService = RodaNorteGeminiAiService(),
-        private val robotRuntimeController: RobotRuntimeController = RobotRuntimeController()
+        private val robotRuntimeController: RobotRuntimeController = RobotRuntimeController
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {

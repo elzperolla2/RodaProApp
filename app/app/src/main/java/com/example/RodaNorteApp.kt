@@ -16,11 +16,17 @@ import com.example.core.security.SecureSessionStore
 import com.example.core.update.AppUpdateManager
 import com.example.data.local.DaySessionStore
 import com.example.data.local.OverlayRobotConfigStore
+import com.example.data.local.RobotLockStore
 import com.example.data.local.RodaNorteDatabase
 import com.example.data.repository.AuthRepository
 import com.example.data.repository.DriverOperationsRepository
 import com.example.domain.rides.RobotRuntimeController
 import com.example.service.RodaNorteOverlayService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
 class AppContainer(application: Application) {
     val cryptoManager = KeystoreCryptoManager()
@@ -41,7 +47,8 @@ class AppContainer(application: Application) {
     val routeCalculatorService = FreeRouteCalculatorService()
     val weatherAndEventsService = WeatherAndEventsService(routeCalculatorService)
     val geminiAiService = RodaNorteGeminiAiService()
-    val robotRuntimeController = RobotRuntimeController()
+    val robotRuntimeController = RobotRuntimeController
+    val robotLockStore = RobotLockStore(application)
 
     val database = RodaNorteDatabase.build(application)
     val liveJourneyGpsTracker = LiveJourneyGpsTracker(application, database)
@@ -77,9 +84,19 @@ class RodaNorteApp : Application() {
     lateinit var container: AppContainer
         private set
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // Restaura a trava antes de qualquer oferta ser processada e mantém o
+        // arquivo sincronizado com o estado real do robô.
+        RobotRuntimeController.restoreLock(container.robotLockStore.load())
+        appScope.launch {
+            RobotRuntimeController.state.collect {
+                container.robotLockStore.save(RobotRuntimeController.snapshotLock())
+            }
+        }
         // Aquece o servico do overlay em background: o primeiro card da
         // plataforma aparece sem pagar a criacao do servico na hora.
         runCatching {
