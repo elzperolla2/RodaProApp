@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -132,16 +133,26 @@ fun LoginScreen(
     val focusManager = LocalFocusManager.current
     val isLockedOut = uiState.lockoutRemainingSeconds > 0L
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MidnightBg)
     ) {
+        // Telas baixas (ex.: 360x640dp) usam layout compacto e fixo, sem depender
+        // de rolagem para o formulário de ativação.
+        val compact = maxHeight < 1000.dp
+        val hideHero = compact && (uiState.isLicenseVerified || uiState.deviceConflict)
+        val heroHeight = when {
+            hideHero -> 0.dp
+            compact -> 130.dp
+            else -> 270.dp
+        }
+
         // Top photography of Ji-Paraná towers with dark twilight atmospheric treatment
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(270.dp)
+                .height(heroHeight)
                 .align(Alignment.TopCenter)
         ) {
             Image(
@@ -180,10 +191,10 @@ fun LoginScreen(
                 .navigationBarsPadding()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = if (compact) 12.dp else 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(if (hideHero) 6.dp else if (compact) 10.dp else 16.dp))
 
             AnimatedVisibility(visible = !uiState.isOnline) {
                 Box(modifier = Modifier.padding(bottom = 10.dp)) {
@@ -196,20 +207,25 @@ fun LoginScreen(
                 }
             }
 
-            // Hero Logo & Brand Identity
-            RodaNorteTowersEmblem(size = 82.dp)
-            Spacer(modifier = Modifier.height(10.dp))
-            RodaNorteWordmark(fontSize = 32.sp)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = stringResource(R.string.brand_tagline),
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(max = 300.dp)
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
+            // Hero Logo & Brand Identity (compacto e oculto quando o formulário abre)
+            if (!hideHero) {
+                RodaNorteTowersEmblem(size = if (compact) 48.dp else 82.dp)
+                Spacer(modifier = Modifier.height(if (compact) 4.dp else 10.dp))
+                RodaNorteWordmark(fontSize = if (compact) 24.sp else 32.sp)
+                if (!compact) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.brand_tagline),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(max = 300.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(if (compact) 10.dp else 20.dp))
+            } else {
+                Spacer(modifier = Modifier.height(2.dp))
+            }
 
             Column(
                 modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
@@ -289,7 +305,7 @@ fun LoginScreen(
                     }
                 }
 
-                AnimatedVisibility(visible = !uiState.infoMessage.isNullOrBlank()) {
+                AnimatedVisibility(visible = !hideHero && !uiState.infoMessage.isNullOrBlank()) {
                     Surface(
                         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                         shape = RoundedCornerShape(14.dp),
@@ -327,16 +343,18 @@ fun LoginScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
+                            .padding(if (compact) 12.dp else 18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            text = "Ative seu aparelho com a chave gerada no painel",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = TextPrimary,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(bottom = 14.dp)
-                        )
+                        if (!hideHero) {
+                            Text(
+                                text = "Ative seu aparelho com a chave gerada no painel",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = TextPrimary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(bottom = 14.dp)
+                            )
+                        }
 
                         // 1) Chave de licença (RA-...): primeiro passo do login
                         OutlinedTextField(
@@ -407,15 +425,17 @@ fun LoginScreen(
                         }
 
                         if (uiState.isLicenseVerified && uiState.licenseNeedsRegistration && !uiState.deviceConflict) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "Chave ${uiState.verifiedKeyPrefix} validada. Crie seu usuário e senha.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ProfitGreen,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
+                            if (!compact) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "Chave ${uiState.verifiedKeyPrefix} validada. Crie seu usuário e senha.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ProfitGreen,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
+                            }
 
                             OutlinedTextField(
                                 value = uiState.registrationFullName,
@@ -450,7 +470,7 @@ fun LoginScreen(
                                 )
                             )
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
 
                             OutlinedTextField(
                                 value = uiState.registrationEmail,
@@ -485,7 +505,7 @@ fun LoginScreen(
                                 )
                             )
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
 
                             OutlinedTextField(
                                 value = uiState.registrationPhone,
@@ -520,7 +540,7 @@ fun LoginScreen(
                                 )
                             )
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
 
                             OutlinedTextField(
                                 value = uiState.registrationUsername,
@@ -556,7 +576,7 @@ fun LoginScreen(
                                 )
                             )
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
 
                             OutlinedTextField(
                                 value = uiState.registrationPassword,
@@ -592,7 +612,7 @@ fun LoginScreen(
                                 )
                             )
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
 
                             OutlinedTextField(
                                 value = uiState.registrationPasswordConfirm,
@@ -644,7 +664,7 @@ fun LoginScreen(
                             }
                         } else if (uiState.isLicenseVerified && !uiState.deviceConflict) {
                             // 2) Conta já criada: entra com usuário + senha
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
 
                             OutlinedTextField(
                                 value = uiState.identifier,
@@ -679,7 +699,7 @@ fun LoginScreen(
                                 )
                             )
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(if (compact) 6.dp else 12.dp))
 
                             OutlinedTextField(
                                 value = uiState.password,
@@ -746,7 +766,7 @@ fun LoginScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(18.dp))
+                        Spacer(modifier = Modifier.height(if (compact) 10.dp else 18.dp))
 
                         // Botão principal: muda conforme a etapa do resgate da chave
                         val primaryLabel = when {
@@ -773,7 +793,7 @@ fun LoginScreen(
                             enabled = !uiState.isLoading && !isLockedOut,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 52.dp)
+                                .heightIn(min = if (compact) 48.dp else 52.dp)
                                 .testTag("login_submit_button"),
                             shape = RoundedCornerShape(14.dp),
                             elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
@@ -807,7 +827,8 @@ fun LoginScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        if (!compact) {
+                            Spacer(modifier = Modifier.height(10.dp))
 
                         // Biometric prompt button
                         OutlinedButton(
@@ -856,6 +877,7 @@ fun LoginScreen(
                                 color = if (uiState.isBiometricEnabled) TextPrimary else TextSecondary
                             )
                         }
+                        }
 
                         Spacer(modifier = Modifier.height(4.dp))
 
@@ -880,6 +902,7 @@ fun LoginScreen(
                             )
                         }
 
+                        if (!hideHero) {
                         // Botão WhatsApp do administrador para suporte direto
                         Button(
                             onClick = {
@@ -953,10 +976,12 @@ fun LoginScreen(
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
 
-                        Spacer(modifier = Modifier.height(84.dp))
+                        Spacer(modifier = Modifier.height(if (compact) 8.dp else 84.dp))
+                        }
                     }
                 }
 
+                if (!hideHero) {
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Política de acesso: a chave é criada pelo administrador RodaNorte
@@ -968,7 +993,8 @@ fun LoginScreen(
                     modifier = Modifier.padding(horizontal = 8.dp)
                 )
 
-                Spacer(modifier = Modifier.height(84.dp))
+                Spacer(modifier = Modifier.height(if (compact) 8.dp else 84.dp))
+                }
             }
         }
     }
