@@ -108,7 +108,7 @@ sideload com ressalvas.
   `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
   SHA-256 e chama o instalador do Android via FileProvider.
 - Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
-- `versionCode` 247 / `versionName` 2.7.6.
+- `versionCode` 248 / `versionName` 2.7.7.
 - Teste real no BlueStacks: release temporária 999 publicada, notificação
   “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
   removida em seguida e dados do app limpos para não envenenar a próxima versão.
@@ -217,8 +217,8 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 247, 27,31 MB, SHA-256
-  `79c3ad08f56fc8a5015e8de2aac33d4c81f646d99252a8391e851e731106a9d0`.
+- APK público: release 248, 27,28 MB, SHA-256
+  `d3203dc690d5fea73f20f0acbadbea41ecf03357af8d902544b95e76424ede81`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Validar
   novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu `+55 69 99317-7676`.
 - BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, bolinha verde de
@@ -297,7 +297,7 @@ fluxo de licença e da trava do robô.
 
 ## 10. Próximos passos recomendados
 
-1. Instalar a versão 247 uma vez (o 240 não tem o auto-update); depois a 248 já notifica.
+1. Instalar a versão 248 uma vez (o 240 não tem o auto-update); depois a 249 já notifica.
 2. Testar o APK em celular físico, mesma versão do BlueStacks.
 3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
 4. Revisar os sub-painéis de Configurações com dados reais (bairros, plataformas e parâmetros do robô).
@@ -413,6 +413,10 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 - Validado no BlueStacks 720x1280: Agenda, Gastos (lançamento e exclusão de R$ 50), Metas, bottom
   sheet e navegação para Configurações; dias 25→26 e diluição ligada/desligada refletiram na meta
   do Home (R$ 208,00 e R$ 226,09). `gradlew test :app:assembleDebug` passou.
+- Publicado como **248 / 2.7.7** no túnel; `/api/v1/app/latest` responde 248 e o app 247 no
+  BlueStacks gerou a notificação “Atualização RodaNorte 248 disponível”.
+- A leitura de ofertas também passou a ignorar a barra de notificações (janela ativa manda),
+  evitando o segundo semáforo com dados do aviso; coberto por testes do card Urbano Norte.
 
 
 
