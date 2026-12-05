@@ -41,6 +41,7 @@ import {
 } from './db.ts';
 import { backupNow, loadReleaseApk, saveReleaseApk } from './backup.ts';
 import { evaluateEnroute, routeBetween, searchAddress } from './geo.ts';
+import { extractOfferWithAi, NVIDIA_MODEL } from './nvidiaAi.ts';
 
 interface AdminRequest extends Request {
   admin?: AdminSessionPayload;
@@ -294,6 +295,21 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
   const loginLimiter = createRateLimiter(20, 5 * 60_000);
   const v1Limiter = createRateLimiter(240, 60_000);
   const authLimiter = createRateLimiter(20, 5 * 60_000);
+
+  // Cota propria da IA: a chave NVIDIA e gratuita e compartilhada; limita por
+  // motorista para uma falha/abuso do app nao derrubar o servico para todos.
+  const aiUsage = new Map<string, { count: number; windowStart: number }>();
+  function canUseAi(driverId: string): boolean {
+    const now = Date.now();
+    const entry = aiUsage.get(driverId);
+    if (!entry || now - entry.windowStart >= 60 * 60_000) {
+      aiUsage.set(driverId, { count: 1, windowStart: now });
+      return true;
+    }
+    if (entry.count >= 40) return false;
+    entry.count += 1;
+    return true;
+  }
 
   // -------------------------------------------------------------------------
   // Força bruta: além do limite por IP, bloqueia a conta após 5 falhas em
@@ -4972,6 +4988,33 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
 
     enforceOfferRetention(db, hwid);
     res.status(201).json({ ok: true, id: offerId, calc });
+  });
+
+  // IA de leitura (NVIDIA NIM). A resposta e somente extracao/classificacao:
+  // nunca devolve "aceitar"; os gates do app continuam decidindo.
+  app.post('/api/v1/ai/offer-extract', v1Limiter, requireAppToken, denyIfBlocked, async (req: AppRequest, res) => {
+    const driverId = req.appUser!.sub;
+    if (!canUseAi(driverId)) {
+      return res.status(429).json({
+        error: 'AI_QUOTA_EXCEDIDA',
+        message: 'Limite de 40 leituras de IA por hora. Use o leitor local.',
+      });
+    }
+    const text = String(req.body?.text || '').trim();
+    const result = await extractOfferWithAi(text);
+    if (!result.ok) {
+      return res.status(503).json({
+        error: 'AI_INDISPONIVEL',
+        message: result.error,
+        model: NVIDIA_MODEL,
+      });
+    }
+    res.json({
+      ok: true,
+      model: result.model,
+      latencyMs: result.latencyMs,
+      extraction: result.data,
+    });
   });
 
   app.get('/api/v1/platforms', v1Limiter, (_req, res) => {

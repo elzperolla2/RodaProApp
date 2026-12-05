@@ -143,17 +143,15 @@ fun RidesScreen(
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(RidesHistoryTab.REGISTRADAS) }
-    var showFullHistory by remember { mutableStateOf(false) }
     var showAddRideDialog by remember { mutableStateOf(false) }
     var showOfferReaderDialog by remember { mutableStateOf(false) }
     var selectedRideDetail by remember { mutableStateOf<RideEntity?>(null) }
 
-    // A visao padrao e o dia/turno atual. Ao fechar o turno a marca avanca e a
-    // lista zera; o historico completo continua no banco e pode ser aberto aqui.
+    // A visao padrao e o dia/turno atual. O historico por dia fica no
+    // calendario/metricas; aqui nao existe mais o seletor de escopo.
     val dayStart = uiState.dayViewStartMillis
     fun List<RideEntity>.scopedToDay(): List<RideEntity> =
-        if (showFullHistory || dayStart <= 0L) this
-        else filter { it.timestampMillis >= dayStart }
+        if (dayStart <= 0L) this else filter { it.timestampMillis >= dayStart }
 
     val registeredRides = uiState.registeredRides.scopedToDay()
     val touchedRides = uiState.touchedRides.scopedToDay()
@@ -195,11 +193,9 @@ fun RidesScreen(
                     }
                     Text(
                         text = if (selectedTab == RidesHistoryTab.REGISTRADAS) {
-                            "${registeredRides.size} corridas aceitas" +
-                                if (showFullHistory) " (histórico)" else " desde o último turno"
+                            "${registeredRides.size} corridas aceitas desde o último turno"
                         } else {
-                            "${touchedRides.size} ofertas detectadas" +
-                                if (showFullHistory) " (histórico)" else " no turno"
+                            "${touchedRides.size} ofertas detectadas no turno"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted
@@ -219,39 +215,6 @@ fun RidesScreen(
                 RobotHardLockBanner(
                     runtime = uiState.robotRuntime,
                     onUnlockClick = onUnlockRobot
-                )
-            }
-        }
-
-        // Escopo: turno atual (zera ao fechar) ou historico completo
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = !showFullHistory,
-                    onClick = { showFullHistory = false },
-                    label = { Text("Turno atual", fontSize = 11.sp, maxLines = 1) },
-                    modifier = Modifier.weight(1f).testTag("rides_scope_current"),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = ProfitGreen,
-                        selectedLabelColor = MidnightBg,
-                        containerColor = CardNavy,
-                        labelColor = TextSecondary
-                    )
-                )
-                FilterChip(
-                    selected = showFullHistory,
-                    onClick = { showFullHistory = true },
-                    label = { Text("Histórico completo", fontSize = 11.sp, maxLines = 1) },
-                    modifier = Modifier.weight(1f).testTag("rides_scope_history"),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = RodaYellow,
-                        selectedLabelColor = MidnightBg,
-                        containerColor = CardNavy,
-                        labelColor = TextSecondary
-                    )
                 )
             }
         }

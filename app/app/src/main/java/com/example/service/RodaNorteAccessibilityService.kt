@@ -1005,11 +1005,11 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     }
 
     companion object {
-        const val SETTLE_MS = 200L
+        const val SETTLE_MS = 150L
         const val RETRY_MS = 300L
         const val MIN_INTERVAL_MS = 900L
         const val DEDUPE_WINDOW_MS = 60_000L
-        const val PENDING_PROBE_MS = 1000L
+        const val PENDING_PROBE_MS = 600L
         const val PENDING_TIMEOUT_MS = 150_000L
         const val AUTO_CONFIRM_TIMEOUT_MS = 6_000L
         const val RIDE_WATCH_MS = 5_000L

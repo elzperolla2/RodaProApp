@@ -108,7 +108,7 @@ sideload com ressalvas.
   `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
   SHA-256 e chama o instalador do Android via FileProvider.
 - Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
-- `versionCode` 252 / `versionName` 2.8.1.
+- `versionCode` 253 / `versionName` 2.8.2.
 - Teste real no BlueStacks: release temporária 999 publicada, notificação
   “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
   removida em seguida e dados do app limpos para não envenenar a próxima versão.
@@ -217,8 +217,8 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 252, 27,28 MB, SHA-256
-  `efd2619b4745ab3b29c46c61645f1297e3c114bcdcb85546143844e9df1b6dc6`.
+- APK público: release 253, 27,28 MB, SHA-256
+  `cfbc035f56de9a9972779c57156bd7926f074b1ba19af50a5abb96ccfd34a8fc`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Validar
   novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu `+55 69 99317-7676`.
 - BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, bolinha verde de
@@ -297,7 +297,7 @@ fluxo de licença e da trava do robô.
 
 ## 10. Próximos passos recomendados
 
-1. Instalar a versão 252 uma vez (o 240 não tem o auto-update); depois a 253 já notifica.
+1. Instalar a versão 253 uma vez (o 240 não tem o auto-update); depois a 254 já notifica.
 2. Testar o APK em celular físico, mesma versão do BlueStacks.
 3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
 4. Revisar os sub-painéis de Configurações com dados reais (bairros, plataformas e parâmetros do robô).
@@ -456,6 +456,34 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   tamanho (75–110%) passou a ser salvo no DataStore e a janela ganhou folga para não cortar o
   rodapé do card; a vigilância da trava para sozinha após 4h, mas **não destrava** o bot.
 - Publicado como **252 / 2.8.1**.
+
+## 18. Performance e leitor NVIDIA (2026-12-05)
+
+- Medição no BlueStacks: 455 frames, 50/90/95th em 5ms e 99th em 13ms na Home/rolagem; o
+  “janky 71%” do emulador não se confirmou nos percentis. O gargalo real é trabalho de engine
+  e rede no fluxo de estado, não desenho de frame.
+- `HomeViewModel` e `AppSectionsViewModel` agora rodam `monthlyGoalEngine`, calendário, heatmap,
+  manutenção e gráficos em `Dispatchers.Default` (`flowOn`), tirando o cálculo pesado da thread
+  principal a cada corrida/gasto sincronizado.
+- Corridas: removidos os chips **Turno atual / Histórico completo**. A tela mostra sempre o dia
+  atual (desde o último fechamento); o histórico por dia fica no calendário/Financeiro.
+- O overlay é aquecido ao abrir o app (mesmo sem auto-aceite); o settle caiu para 150ms e a
+  reprova do gate para 600ms, reduzindo a latência do primeiro card sem afrouxar os gates.
+- **NVIDIA NIM:** a chave expõe 32 modelos (não os 93 do catálogo). Testamos 13 candidatos de
+  texto/chat com um card real e prompt de extração + injeção. Vencedor: **Nemotron 3.5 Bolt E4B**
+  (`nvidia/nemotron-3.5-bolt-e4b`), 1,0–1,7s, JSON válido, extração correta e `injecao=true` no
+  card malicioso. Laguna XS foi rápido (1,0–1,5s), mas trocou minutos e deu falso positivo de
+  injeção; MiniMax/GLM/Mistral/Step/Kimi ficaram entre 5s e 45s ou não devolveram JSON; Gemma e
+  Perplexity responderam 404 nessa conta.
+- A IA **não decide aceitar/recusar**: o prompt só extrai valor, pickup, viagem, minutos,
+  endereços, bairro e injeção. Os gates de R$/km, R$/h, embarque e risco continuam no Kotlin,
+  porque os modelos pequenos erraram contas (1,83 em vez de 1,77 R$/km; bairro RUIM inventado).
+- Infra de guarda no painel: `POST /api/v1/ai/offer-extract` autenticado por token, limite de
+  40 leituras/hora/motorista, texto até 4000 caracteres, timeout de 4,5s, validação de schema e
+  nenhuma decisão de aceite na resposta. A chave fica só em `painel/.env` (ignorado); o APK não
+  carrega segredo. A chamada ainda não foi ligada ao overlay para não somar 1,6s em toda oferta;
+  o uso previsto é fallback quando o parser local falhar/ficar ambíguo.
+- Publicado como **253 / 2.8.2**; a 252 recebeu a notificação da 253.
 
 
 
