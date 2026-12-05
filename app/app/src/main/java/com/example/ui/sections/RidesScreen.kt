@@ -196,10 +196,10 @@ fun RidesScreen(
                     Text(
                         text = if (selectedTab == RidesHistoryTab.REGISTRADAS) {
                             "${registeredRides.size} corridas aceitas" +
-                                if (showFullHistory) " (histÃ³rico)" else " desde o Ãºltimo turno"
+                                if (showFullHistory) " (histórico)" else " desde o último turno"
                         } else {
                             "${touchedRides.size} ofertas detectadas" +
-                                if (showFullHistory) " (histÃ³rico)" else " no turno"
+                                if (showFullHistory) " (histórico)" else " no turno"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted
@@ -244,7 +244,7 @@ fun RidesScreen(
                 FilterChip(
                     selected = showFullHistory,
                     onClick = { showFullHistory = true },
-                    label = { Text("HistÃ³rico completo", fontSize = 11.sp, maxLines = 1) },
+                    label = { Text("Histórico completo", fontSize = 11.sp, maxLines = 1) },
                     modifier = Modifier.weight(1f).testTag("rides_scope_history"),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = RodaYellow,
@@ -279,7 +279,7 @@ fun RidesScreen(
             }
         }
 
-        // Action bar: Registrar + Testar Leitor/SemÃ¡foro
+        // Action bar: Registrar + Testar Leitor/Semáforo
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -415,9 +415,9 @@ fun RidesScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = if (selectedTab == RidesHistoryTab.REGISTRADAS) {
-                                "Use \"Registrar\" para lanÃ§ar uma corrida ou aceite ofertas detectadas pelo leitor."
+                                "Use \"Registrar\" para lançar uma corrida ou aceite ofertas detectadas pelo leitor."
                             } else {
-                                "Quando o leitor de Acessibilidade ou o simulador capturar uma oferta, ela aparecerÃ¡ aqui com semÃ¡foro, R$/km, R$/h e risco do bairro."
+                                "Quando o leitor de Acessibilidade ou o simulador capturar uma oferta, ela aparecerá aqui com semáforo, R$/km, R$/h e risco do bairro."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = TextMuted
@@ -450,7 +450,7 @@ fun RidesScreen(
                                 text = if (selectedTab == RidesHistoryTab.REGISTRADAS) {
                                     "Registrar Primeira Corrida"
                                 } else {
-                                    "Testar Leitor / SemÃ¡foro"
+                                    "Testar Leitor / Semáforo"
                                 },
                                 fontWeight = FontWeight.Bold
                             )
@@ -622,7 +622,7 @@ private fun RideHistorySemaphoreCard(
                 }
             }
 
-            // Metrics strip: R$/km â€¢ R$/h â€¢ R$/min â€¢ distÃ¢ncia/tempo
+            // Metrics strip: R$/km • R$/h • R$/min • distância/tempo
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -652,7 +652,7 @@ private fun RideHistorySemaphoreCard(
                     }
                 }
                 Text(
-                    text = "${RodaFormatters.km(totalKm)} â€¢ ${RodaFormatters.durationMinutes(ride.durationMinutes)}",
+                    text = "${RodaFormatters.km(totalKm)} • ${RodaFormatters.durationMinutes(ride.durationMinutes)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMuted
                 )
@@ -682,7 +682,7 @@ private fun RideHistorySemaphoreCard(
                         if (ride.destinationNeighborhood.isNotBlank() || risk != NeighborhoodRisk.DESCONHECIDO) {
                             val rColor = neighborhoodRiskColor(risk)
                             Text(
-                                text = "Bairro: ${ride.destinationNeighborhood.ifBlank { "Identificado" }} â€¢ ${risk.label}",
+                                text = "Bairro: ${ride.destinationNeighborhood.ifBlank { "Identificado" }} • ${risk.label}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = rColor
                             )
@@ -706,7 +706,7 @@ private fun RideHistorySemaphoreCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.SmartToy, contentDescription = null, tint = RodaYellow, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(3.dp))
-                            Text("RobÃ´", style = MaterialTheme.typography.labelSmall, color = RodaYellow)
+                            Text("Robô", style = MaterialTheme.typography.labelSmall, color = RodaYellow)
                         }
                     }
                 }

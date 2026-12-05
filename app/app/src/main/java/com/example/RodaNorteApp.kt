@@ -11,7 +11,7 @@ import com.example.core.network.WeatherAndEventsService
 import com.example.core.security.AuthAttemptLimiter
 import com.example.core.security.BiometricAuthHelper
 import com.example.core.security.DeviceIdentity
-import com.example.core.security.KeystoreCryptoManager
+import com.example.core.security.ResilientCryptoManager
 import com.example.core.security.SecureSessionStore
 import com.example.core.update.AppUpdateManager
 import com.example.core.update.AppUpdateStatus
@@ -33,7 +33,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 class AppContainer(application: Application) {
-    val cryptoManager = KeystoreCryptoManager()
+    val cryptoManager = ResilientCryptoManager(application)
     val sessionStore = SecureSessionStore(application, cryptoManager)
     val networkMonitor = NetworkMonitor(application)
     val biometricAuthHelper = BiometricAuthHelper(application)

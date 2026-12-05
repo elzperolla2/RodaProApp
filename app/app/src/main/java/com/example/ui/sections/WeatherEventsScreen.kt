@@ -568,8 +568,16 @@ fun WeatherEventsScreen(
                             }
 
                             radarState.aiEventsFilterError?.takeIf { it.isNotBlank() }?.let { err ->
+                                val friendly = if (
+                                    err.contains("app check", ignoreCase = true) ||
+                                    err.contains("token", ignoreCase = true)
+                                ) {
+                                    "Curadoria IA indisponível neste aparelho. Eventos exibidos sem o filtro de IA."
+                                } else {
+                                    "Curadoria IA indisponível no momento. Eventos exibidos sem o filtro de IA."
+                                }
                                 Text(
-                                    text = "Aviso IA: $err",
+                                    text = friendly,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = AlertAmber
                                 )

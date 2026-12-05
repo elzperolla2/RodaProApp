@@ -211,7 +211,7 @@ fun ProfileScreen(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    "Tokens protegidos localmente por criptografia AES-256-GCM vinculada ao Android Keystore. Tráfego exclusivamente via HTTPS.",
+                    "Tokens protegidos localmente por criptografia AES-256-GCM no armazenamento privado do app. Tráfego exclusivamente via HTTPS.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )

@@ -3,6 +3,7 @@ package com.example.core.security
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import java.nio.ByteBuffer
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -19,11 +20,25 @@ class KeystoreCryptoManager(
     private val keyAlias: String = "rodanorte_session_aes256_v1"
 ) : CryptoProvider {
 
+    @Volatile
+    private var cachedKey: SecretKey? = null
+
+    @Synchronized
     private fun getOrCreateSecretKey(): SecretKey {
+        cachedKey?.let { return it }
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
         val existingKey = keyStore.getEntry(keyAlias, null) as? KeyStore.SecretKeyEntry
         if (existingKey != null) {
-            return existingKey.secretKey
+            val usable = canEncryptAndDecrypt(existingKey.secretKey)
+            if (usable) {
+                cachedKey = existingKey.secretKey
+                return existingKey.secretKey
+            }
+            // Chaves antigas podem ter sido criadas só para criptografar e
+            // quebram a leitura da sessão ("Incompatible purpose"). Recria.
+            Log.w(TAG, "Chave existente incompatível; recriando alias $keyAlias")
+            runCatching { keyStore.deleteEntry(keyAlias) }
+                .onFailure { Log.w(TAG, "deleteEntry failed", it) }
         }
         val keyGenerator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         val spec = KeyGenParameterSpec.Builder(
@@ -36,8 +51,21 @@ class KeystoreCryptoManager(
             .setRandomizedEncryptionRequired(true)
             .build()
         keyGenerator.init(spec)
-        return keyGenerator.generateKey()
+        val generated = keyGenerator.generateKey()
+        cachedKey = generated
+        return generated
     }
+
+    private fun canEncryptAndDecrypt(key: SecretKey): Boolean = runCatching {
+        val probe = "rodanorte-probe".toByteArray(Charsets.UTF_8)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(probe)
+        val readable = Cipher.getInstance(TRANSFORMATION)
+        readable.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        readable.doFinal(encrypted).contentEquals(probe)
+    }.getOrDefault(false)
 
     override fun encrypt(plaintext: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -64,10 +92,13 @@ class KeystoreCryptoManager(
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
             String(cipher.doFinal(cipherText), Charsets.UTF_8)
+        }.onFailure {
+            Log.w(TAG, "decrypt failed: ${it.javaClass.simpleName}: ${it.message}")
         }.getOrNull()
     }
 
     companion object {
+        private const val TAG = "KeystoreCrypto"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val GCM_TAG_BITS = 128

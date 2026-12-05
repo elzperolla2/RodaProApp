@@ -365,7 +365,7 @@ fun HomeScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Ativar biometria?", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                                 Text(
-                                    "Desbloqueie prÃ³ximos acessos com digital ou face.",
+                                    "Desbloqueie próximos acessos com digital ou face.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -489,7 +489,7 @@ fun HomeScreen(
                             )
                             Column {
                                 Text(
-                                    text = "Ãšltimo: ${latest.fuelType} â€¢ ${RodaFormatters.brl(latest.totalPaid)}",
+                                    text = "Último: ${latest.fuelType} • ${RodaFormatters.brl(latest.totalPaid)}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = TextPrimary,
                                     maxLines = 1,
@@ -502,7 +502,7 @@ fun HomeScreen(
                                 )
                             }
                         }
-                        Text("HistÃ³rico", style = MaterialTheme.typography.labelSmall, color = RodaPurple)
+                        Text("Histórico", style = MaterialTheme.typography.labelSmall, color = RodaPurple)
                     }
                 }
             }
