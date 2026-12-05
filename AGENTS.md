@@ -27,6 +27,7 @@ fora dela. A única exceção é `~/.secrets/github-token`, usado apenas pelo Op
 | `app/docs/` | Mapeamento funcional e integração |
 | `painel/server/app.ts` | Todas as rotas HTTP |
 | `painel/server/crypto.ts` | Licenças, tokens Ed25519, hashing |
+| `painel/shared/rodapro.ts` | Tipos, RBAC e cálculos compartilhados (front, back e testes) |
 | `painel/src/` | Frontend React |
 | `painel/scripts/tunnel.ps1` | Painel local + túnel Cloudflare |
 | `painel/db/` | Schema Postgres futuro (não usado em runtime) |

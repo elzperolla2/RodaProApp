@@ -14,7 +14,7 @@ import {
   canResetDriverPassword,
   normalizeAndValidateLicense,
   ownsPackage,
-} from '../src/shared/rodapro.ts';
+} from '../shared/rodapro.ts';
 import {
   AdminSessionPayload,
   AppTokenPayload,

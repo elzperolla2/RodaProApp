@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Ban, CheckCircle2, Plus } from 'lucide-react';
 import { ApiError, apiFetch } from '../lib/api';
-import { AdminRole, ROLE_LABELS, formatDateTimeRO } from '../shared/rodapro';
+import { AdminRole, ROLE_LABELS, formatDateTimeRO } from '../../shared/rodapro';
 import { Modal, StatusLabel, TableSkeleton } from '../components/ui';
 
 interface AdminRow {

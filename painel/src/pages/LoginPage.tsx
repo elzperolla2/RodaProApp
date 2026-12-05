@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Download, Lock, ShieldCheck, UserCheck } from 'lucide-react';
-import { AdminRole } from '../shared/rodapro';
+import { AdminRole } from '../../shared/rodapro';
 import { ApiError, apiFetch } from '../lib/api';
 import { apkDownloadHref, formatAppVersion, useLatestRelease } from '../lib/useLatestRelease';
 

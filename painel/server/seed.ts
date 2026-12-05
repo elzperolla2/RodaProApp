@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { calculateProfitability } from '../src/shared/rodapro.ts';
+import { calculateProfitability } from '../shared/rodapro.ts';
 import { generateLicenseKey } from './crypto.ts';
 import { RodaDb, saveOfferImageFile } from './db.ts';
 

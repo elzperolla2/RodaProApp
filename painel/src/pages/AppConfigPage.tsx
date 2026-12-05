@@ -8,7 +8,7 @@ import {
   formatBRL,
   formatDateTimeRO,
   formatNumberBR,
-} from '../shared/rodapro';
+} from '../../shared/rodapro';
 import { StatusLabel } from '../components/ui';
 
 interface ReleaseRow {

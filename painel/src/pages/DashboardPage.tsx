@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { formatBRL, formatDateTimeRO, formatNumberBR } from '../shared/rodapro';
+import { formatBRL, formatDateTimeRO, formatNumberBR } from '../../shared/rodapro';
 import { SvgBarChart, SvgLineChart } from '../components/ui';
 
 interface StatsData {

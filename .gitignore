@@ -26,6 +26,7 @@ painel/build/
 painel/coverage/
 painel/data/
 painel/.tools/
+painel/geo/ultimo-simulado.json
 **/*.log
 
 # Sistema operacional

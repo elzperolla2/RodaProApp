@@ -76,12 +76,16 @@ npm test         # tsx --test tests/rodapro.test.ts
 npm run lint     # tsc --noEmit
 npm run build    # vite build -> dist/
 npm start        # produção
+npm run db:reset # apaga o SQLite local (pede confirmação)
 ```
 
 ### Banco de dados
 
 - **Runtime:** SQLite (`node:sqlite`) em `painel/data/rodapro.db`; uploads em
   `painel/data/uploads/`. O painel **não** usa Postgres como banco principal.
+- **Reset local:** `npm run db:reset` apaga `rodapro.db*`; com `-IncludeUploads`, apaga também
+  `uploads/`. O script pede confirmação e **não** toca no Supabase. Se `RESTORE_ON_BOOT=true`,
+  desative o restore antes, senão o snapshot remoto é restaurado no próximo boot.
 - **Supabase (backup):** projeto `rodapro` (ref `grtmwrlmyjstnpptsgjm`, região `sa-east-1`).
   `painel/server/backup.ts` envia snapshots do SQLite para `rodapro_private.backups` e os APKs
   para `rodapro_private.apk_releases`, usando o usuário dedicado `rodapro_backup` (sem acesso ao

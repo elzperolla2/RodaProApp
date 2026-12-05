@@ -17,6 +17,7 @@ RodaProApp/
 ├── painel/              # Painel web (React 19) + API (Express) + SQLite/Postgres
 │   ├── src/             # Frontend React (páginas, componentes, tema)
 │   ├── server/          # Backend Express (db, crypto, geo, backup)
+│   ├── shared/          # Tipos, RBAC, formatadores e cálculos usados por front, back e testes
 │   ├── db/              # Schema PostgreSQL e seed
 │   └── geo/             # Serviço de rotas próprio (OSM + OSRM, Docker)
 ├── docs/                # Documentação do projeto (este diretório)
@@ -66,6 +67,8 @@ npm run tunnel                       # painel + URL temporária para testar no c
 npm test                             # testes da API
 npm run lint                         # tsc --noEmit
 npm run build                        # build de produção em dist/
+npm start                            # produção (cross-platform)
+npm run db:reset                     # apaga o SQLite local (pede confirmação)
 ```
 
 Sem `BACKUP_DATABASE_URL`, o painel funciona normalmente e não envia backup. Com a variável
@@ -99,5 +102,6 @@ Para testar no celular fora da rede local, `npm run tunnel` abre uma URL
 | [docs/API.md](docs/API.md) | Contrato entre app e painel, rotas, licenças e bloqueios |
 | [docs/AMBIENTE.md](docs/AMBIENTE.md) | Pré-requisitos, variáveis, portas, túnel local e backup |
 | [docs/CONVENCOES.md](docs/CONVENCOES.md) | Git, commits, versionamento, estilo e definição de pronto |
+| [docs/OPENCODE.md](docs/OPENCODE.md) | Agentes, skills, modelos e MCPs do ambiente de IA |
 | [app/docs/mapeamento-app-2.0.md](app/docs/mapeamento-app-2.0.md) | Mapa funcional das telas do app |
 | [app/docs/integracao-painel-app-2.0.md](app/docs/integracao-painel-app-2.0.md) | Notas da integração 2.0 |

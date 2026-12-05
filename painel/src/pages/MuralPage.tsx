@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Megaphone, Send } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { formatDateTimeRO } from '../shared/rodapro';
+import { formatDateTimeRO } from '../../shared/rodapro';
 import { StatusLabel } from '../components/ui';
 
 interface MuralPost {

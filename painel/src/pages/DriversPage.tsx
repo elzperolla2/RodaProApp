@@ -13,7 +13,7 @@ import {
   formatDateRO,
   formatDateTimeRO,
   formatNumberBR,
-} from '../shared/rodapro';
+} from '../../shared/rodapro';
 import {
   EmptyState,
   Modal,

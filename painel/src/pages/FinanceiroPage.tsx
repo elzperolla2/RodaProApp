@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { LICENSE_PLANS, formatBRL, formatDateTimeRO, formatNumberBR } from '../shared/rodapro';
+import { LICENSE_PLANS, formatBRL, formatDateTimeRO, formatNumberBR } from '../../shared/rodapro';
 import { StatusLabel } from '../components/ui';
 
 interface FinanceResponse {

@@ -3,7 +3,7 @@ import {
   AdminRole,
   CROCKFORD_ALPHABET,
   normalizeAndValidateLicense,
-} from '../src/shared/rodapro.ts';
+} from '../shared/rodapro.ts';
 
 // Chaves efêmeras em memória caso variáveis de ambiente não estejam definidas.
 // Nunca há segredos hardcoded no código-fonte.

@@ -18,7 +18,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { AdminRole, formatBRL, formatDateTimeRO, formatNumberBR } from '../shared/rodapro';
+import { AdminRole, formatBRL, formatDateTimeRO, formatNumberBR } from '../../shared/rodapro';
 import { EmptyState, Modal, StatusLabel, TableSkeleton } from '../components/ui';
 
 interface DeviceRow {

@@ -10,7 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { AdminRole, formatBRL, formatDateTimeRO, formatNumberBR } from '../shared/rodapro';
+import { AdminRole, formatBRL, formatDateTimeRO, formatNumberBR } from '../../shared/rodapro';
 import { EmptyState, Modal, StatusLabel } from '../components/ui';
 import type { PlatformDraftPrefill } from './PlatformsPage';
 

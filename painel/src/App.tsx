@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from './lib/api';
-import { NavSection, canAccessSection } from './shared/rodapro';
+import { NavSection, canAccessSection } from '../shared/rodapro';
 import { AuthUser, LoginPage } from './pages/LoginPage';
 import { ShellLayout } from './components/ShellLayout';
 import { ToastContainer, ToastMessage } from './components/ui';

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { formatDateTimeRO } from '../shared/rodapro';
+import { formatDateTimeRO } from '../../shared/rodapro';
 import { EmptyState, Pagination, TableSkeleton } from '../components/ui';
 
 interface LogRow {

@@ -16,7 +16,7 @@ import {
   Smartphone,
   X,
 } from 'lucide-react';
-import { NavSection, ROLE_LABELS, canAccessSection } from '../shared/rodapro';
+import { NavSection, ROLE_LABELS, canAccessSection } from '../../shared/rodapro';
 import { AuthUser } from '../pages/LoginPage';
 import { apkDownloadHref, formatAppVersion, useLatestRelease } from '../lib/useLatestRelease';
 

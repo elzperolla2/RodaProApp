@@ -20,7 +20,7 @@ import {
   canDeleteLicense,
   formatBRL,
   formatDateRO,
-} from '../shared/rodapro';
+} from '../../shared/rodapro';
 import {
   EmptyState,
   Modal,

@@ -15,7 +15,7 @@ import {
   evaluateOfferGates,
   normalizeAndValidateLicense,
   ownsPackage,
-} from '../src/shared/rodapro.ts';
+} from '../shared/rodapro.ts';
 
 test('Chave Crockford Base32: geração, normalização, substituição e transposição', () => {
   const { rawKey, keyPrefix, keySealed } = generateLicenseKey();

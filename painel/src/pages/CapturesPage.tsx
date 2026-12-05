@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Camera, RefreshCw, Trash2, X } from 'lucide-react';
 import { ApiError, apiFetch } from '../lib/api';
-import { formatBRL } from '../shared/rodapro';
+import { formatBRL } from '../../shared/rodapro';
 
 interface CaptureRow {
   id: string;

@@ -11,6 +11,7 @@ Centro de administração web e API REST para operação da frota de motoristas 
   - Migração PostgreSQL futura em `/db/migrations/001_initial_schema.sql` e `/db/seed.sql`
     (modelo multi-tenant em base única com `driver_id`), ainda não usada pelo runtime.
   - Backup automático do SQLite e dos APKs no Supabase (Postgres), via `BACKUP_DATABASE_URL`.
+  - Reset local: `npm run db:reset` apaga `data/rodapro.db*` (e `uploads/` com `-IncludeUploads`), sem tocar no Supabase.
 - **Criptografia & Segurança**:
   - Chaves de licença `RA-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX` em Crockford Base32 (115 bits de entropia + checksum mod 1024); apenas `key_hash` (SHA-256) e `key_sealed` (AES-256-GCM) são persistidos.
   - Tokens rolantes Ed25519 para o App Android (`/api/v1/public-key`, `/api/v1/report`, `/api/v1/auth/refresh`).
@@ -38,6 +39,8 @@ npm run tunnel    # Painel + túnel Cloudflare para testar no celular
 npm test          # Testes unitários e de integração (checksum, rentabilidade, RBAC, sync/isolamento)
 npm run lint      # Verificação TypeScript (tsc --noEmit)
 npm run build     # Build de produção em dist/
+npm start         # Produção
+npm run db:reset  # Apaga o SQLite local (pede confirmação)
 ```
 
 ## Túnel local

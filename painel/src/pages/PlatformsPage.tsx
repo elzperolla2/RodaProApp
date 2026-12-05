@@ -11,7 +11,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { AdminRole, formatBRL, formatDateTimeRO, ownsPackage } from '../shared/rodapro';
+import { AdminRole, formatBRL, formatDateTimeRO, ownsPackage } from '../../shared/rodapro';
 import { EmptyState, Modal, StatusLabel, TableSkeleton } from '../components/ui';
 
 export interface PlatformDraftPrefill {

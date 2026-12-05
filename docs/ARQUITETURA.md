@@ -59,6 +59,12 @@ React 19 + TypeScript + Tailwind v4, tema escuro. Páginas em `src/pages/` (Dash
 Licenses, Devices, Offers, Captures, Financeiro, Mural, Platforms, Logs, AppConfig, Admins, Login),
 layout em `src/components/ShellLayout.tsx` e cliente HTTP em `src/lib/api.ts`.
 
+### Código compartilhado (`painel/shared`)
+
+`rodapro.ts` concentra tipos, RBAC, formatadores e o cálculo de rentabilidade usados pelo
+frontend (`src/`), pelo backend (`server/`) e pelos testes. Não importe de `server/` nem de `src/`
+dentro desse arquivo.
+
 ### Backend (`painel/server`)
 
 | Módulo | Responsabilidade |
