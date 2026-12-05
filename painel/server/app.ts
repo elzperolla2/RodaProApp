@@ -193,7 +193,11 @@ function createRateLimiter(maxRequests: number, windowMs: number) {
   };
 }
 
-export function createApp(db: RodaDb) {
+export const notFoundHandler = (_req: Request, res: Response) => {
+  res.status(404).json({ error: 'NOT_FOUND', message: 'Rota não encontrada.' });
+};
+
+export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -5388,10 +5392,11 @@ export function createApp(db: RodaDb) {
     });
   });
 
-  // 404 para rotas nao mapeadas
-  app.use((_req, res) => {
-    res.status(404).json({ error: 'NOT_FOUND', message: 'Rota não encontrada.' });
-  });
+  // 404 para rotas nao mapeadas. O servidor pode desligar este handler para
+  // registrar o frontend (Vite/estatico) antes do fallback.
+  if (options.notFound !== false) {
+    app.use(notFoundHandler);
+  }
 
   return app;
 }

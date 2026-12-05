@@ -112,6 +112,10 @@ no terminal; cole em **Configurações → Conexão Backend** no app e valide co
 - Primeira execução: baixe o binário oficial do `cloudflared` para
   `painel/.tools/cloudflared.exe` (pasta ignorada pelo Git):
   `https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe`.
+- A porta vem de `PORT` no `painel/.env` (ou da variável de ambiente); sem ela, usa 3000. O script
+  checa o health e aponta o túnel para a mesma porta. Útil quando a 3000 já está ocupada.
+- Em desenvolvimento o Vite só aceita hosts conhecidos; `vite.config.ts` libera
+  `.trycloudflare.com` para o túnel rápido. Em produção o frontend é servido de `dist/`.
 - A URL muda a cada execução. Para uma URL fixa é preciso um túnel nomeado (conta Cloudflare +
   domínio) ou o servidor definitivo.
 - O túnel é para desenvolvimento/teste, sem SLA. O painel e os dados continuam na sua máquina;

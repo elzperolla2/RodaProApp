@@ -43,6 +43,7 @@ export default defineConfig(() => {
       host: true,
       allowedHosts: [
         'heritage-gluten-dinginess.ngrok-free.dev',
+        '.trycloudflare.com',
       ],
     },
   };

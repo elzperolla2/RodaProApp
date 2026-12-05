@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
-import { createApp } from './server/app.ts';
+import { createApp, notFoundHandler } from './server/app.ts';
 import { restoreDatabaseIfNeeded, startAutoBackup } from './server/backup.ts';
 import { createDatabase, ensureServerSecrets, getDatabasePath } from './server/db.ts';
 import { seedDatabaseIfEmpty } from './server/seed.ts';
@@ -23,9 +23,19 @@ async function startServer() {
     Math.max(15, Number(process.env.BACKUP_INTERVAL_SECONDS || 60)) * 1000
   );
 
-  const app = createApp(db);
+  const app = createApp(db, { notFound: false });
   const port = Number(process.env.PORT || 3000);
   const isProd = process.env.NODE_ENV === 'production';
+
+  // Atalho legado de download: precisa vir antes do frontend para não ser
+  // capturado pelo fallback do SPA. A rota oficial resolve o APK em
+  // painel/data/uploads/releases (ou no Postgres) sem caminhos externos.
+  app.get('/download/apk', (_req, res) => {
+    res.redirect(302, '/api/v1/app/latest.apk');
+  });
+
+  // Rotas /api não mapeadas continuam em JSON, mesmo com o SPA no comando.
+  app.use('/api', notFoundHandler);
 
   if (!isProd) {
     const vite = await createViteServer({
@@ -44,11 +54,8 @@ async function startServer() {
     }
   }
 
-  // Atalho legado de download: redireciona para a rota oficial, que resolve o
-  // APK em painel/data/uploads/releases (ou no Postgres) sem caminhos externos.
-  app.get('/download/apk', (_req, res) => {
-    res.redirect(302, '/api/v1/app/latest.apk');
-  });
+  // Último middleware: 404 JSON para o que não for API nem arquivo do frontend.
+  app.use(notFoundHandler);
 
   app.listen(port, '0.0.0.0', () => {
     console.log(`RodaPro 2.0 (RodaNorte) servidor ativo na porta ${port}`);
