@@ -46,6 +46,9 @@ data class LoginUiState(
     val verifiedKeyPrefix: String = "",
     val verifiedDriverUsername: String = "",
     val verifiedDriverName: String = "",
+    val registrationFullName: String = "",
+    val registrationEmail: String = "",
+    val registrationPhone: String = "",
     val registrationUsername: String = "",
     val registrationPassword: String = "",
     val registrationPasswordConfirm: String = "",
@@ -258,6 +261,7 @@ class LoginViewModel(
                             verifiedKeyPrefix = result.keyPrefix,
                             verifiedDriverUsername = result.driverUsername.orEmpty(),
                             verifiedDriverName = result.driverFullName.orEmpty(),
+                            registrationFullName = result.driverFullName.orEmpty(),
                             identifier = result.driverUsername ?: it.identifier,
                             registrationUsername = result.driverUsername.orEmpty(),
                             password = "",
@@ -305,6 +309,24 @@ class LoginViewModel(
         }
     }
 
+    fun onRegistrationFullNameChanged(value: String) {
+        _localState.update {
+            it.copy(registrationFullName = value, registrationError = null)
+        }
+    }
+
+    fun onRegistrationEmailChanged(value: String) {
+        _localState.update {
+            it.copy(registrationEmail = value, registrationError = null)
+        }
+    }
+
+    fun onRegistrationPhoneChanged(value: String) {
+        _localState.update {
+            it.copy(registrationPhone = value, registrationError = null)
+        }
+    }
+
     fun onRegistrationPasswordChanged(value: String) {
         _localState.update {
             it.copy(registrationPassword = value, registrationError = null)
@@ -326,6 +348,27 @@ class LoginViewModel(
         }
 
         val username = snapshot.registrationUsername.trim().lowercase()
+        val fullName = snapshot.registrationFullName.trim()
+        val email = snapshot.registrationEmail.trim().lowercase()
+        val phone = snapshot.registrationPhone.trim()
+        if (fullName.length < 3) {
+            _localState.update {
+                it.copy(registrationError = "Informe seu nome completo.")
+            }
+            return
+        }
+        if (!Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(email)) {
+            _localState.update {
+                it.copy(registrationError = "Informe um e-mail válido.")
+            }
+            return
+        }
+        if (phone.filter(Char::isDigit).length < 10) {
+            _localState.update {
+                it.copy(registrationError = "Informe um telefone com DDD.")
+            }
+            return
+        }
         if (!Regex("^[a-z0-9._-]{3,32}$").matches(username)) {
             _localState.update {
                 it.copy(
@@ -362,7 +405,9 @@ class LoginViewModel(
                     licenseKey = snapshot.licenseKey,
                     username = username,
                     password = snapshot.registrationPassword,
-                    fullName = snapshot.verifiedDriverName.ifBlank { null }
+                    fullName = fullName,
+                    email = email,
+                    phone = phone
                 )
             ) {
                 is AuthResult.Success -> {
@@ -373,6 +418,9 @@ class LoginViewModel(
                             password = "",
                             registrationPassword = "",
                             registrationPasswordConfirm = "",
+                            registrationFullName = "",
+                            registrationEmail = "",
+                            registrationPhone = "",
                             registrationError = null
                         )
                     }
@@ -487,6 +535,9 @@ class LoginViewModel(
                             registrationUsername = "",
                             registrationPassword = "",
                             registrationPasswordConfirm = "",
+                            registrationFullName = "",
+                            registrationEmail = "",
+                            registrationPhone = "",
                             registrationError = null,
                             resetFeedback = null,
                             errorMessage = null,

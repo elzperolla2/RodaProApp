@@ -438,7 +438,9 @@ class AuthRepository(
         licenseKey: String,
         username: String,
         password: String,
-        fullName: String? = null
+        fullName: String,
+        email: String,
+        phone: String
     ): AuthResult {
         val trimmedKey = licenseKey.trim()
         val trimmedUser = username.trim().lowercase()
@@ -466,7 +468,9 @@ class AuthRepository(
                     hwid = deviceHwidProvider(),
                     username = trimmedUser,
                     password = password,
-                    fullName = fullName?.trim()?.ifBlank { null }
+                    fullName = fullName.trim(),
+                    email = email.trim().lowercase(),
+                    phone = phone.trim()
                 )
             )
             if (response.isSuccessful) {

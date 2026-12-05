@@ -129,7 +129,9 @@ data class RegisterRequestDto(
     @Json(name = "deviceCode") val deviceCode: String? = null,
     @Json(name = "username") val username: String,
     @Json(name = "password") val password: String,
-    @Json(name = "fullName") val fullName: String? = null
+    @Json(name = "fullName") val fullName: String,
+    @Json(name = "email") val email: String,
+    @Json(name = "phone") val phone: String
 )
 
 @JsonClass(generateAdapter = true)

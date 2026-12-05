@@ -107,6 +107,9 @@ fun LoginScreen(
     onLicenseKeyChanged: (String) -> Unit = {},
     onTogglePasswordVisibility: () -> Unit,
     onSubmitLogin: () -> Unit,
+    onRegistrationFullNameChanged: (String) -> Unit = {},
+    onRegistrationEmailChanged: (String) -> Unit = {},
+    onRegistrationPhoneChanged: (String) -> Unit = {},
     onRegistrationUsernameChanged: (String) -> Unit = {},
     onRegistrationPasswordChanged: (String) -> Unit = {},
     onRegistrationPasswordConfirmChanged: (String) -> Unit = {},
@@ -379,6 +382,111 @@ fun LoginScreen(
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            OutlinedTextField(
+                                value = uiState.registrationFullName,
+                                onValueChange = onRegistrationFullNameChanged,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("login_register_full_name"),
+                                singleLine = true,
+                                enabled = !uiState.isRegistering && !isLockedOut,
+                                placeholder = { Text("Nome completo", color = TextSecondary) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.Person,
+                                        contentDescription = "Nome completo",
+                                        tint = RodaYellow.copy(alpha = 0.9f)
+                                    )
+                                },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Text,
+                                    imeAction = ImeAction.Next
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = InputSurfaceNavy,
+                                    unfocusedContainerColor = InputSurfaceNavy,
+                                    disabledContainerColor = InputSurfaceNavy.copy(alpha = 0.6f),
+                                    focusedBorderColor = RodaYellow,
+                                    unfocusedBorderColor = BorderNavy,
+                                    focusedTextColor = TextPrimary,
+                                    unfocusedTextColor = TextPrimary,
+                                    cursorColor = RodaYellow
+                                )
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            OutlinedTextField(
+                                value = uiState.registrationEmail,
+                                onValueChange = onRegistrationEmailChanged,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("login_register_email"),
+                                singleLine = true,
+                                enabled = !uiState.isRegistering && !isLockedOut,
+                                placeholder = { Text("E-mail", color = TextSecondary) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.Person,
+                                        contentDescription = "E-mail",
+                                        tint = RodaYellow.copy(alpha = 0.9f)
+                                    )
+                                },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Email,
+                                    imeAction = ImeAction.Next
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = InputSurfaceNavy,
+                                    unfocusedContainerColor = InputSurfaceNavy,
+                                    disabledContainerColor = InputSurfaceNavy.copy(alpha = 0.6f),
+                                    focusedBorderColor = RodaYellow,
+                                    unfocusedBorderColor = BorderNavy,
+                                    focusedTextColor = TextPrimary,
+                                    unfocusedTextColor = TextPrimary,
+                                    cursorColor = RodaYellow
+                                )
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            OutlinedTextField(
+                                value = uiState.registrationPhone,
+                                onValueChange = onRegistrationPhoneChanged,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("login_register_phone"),
+                                singleLine = true,
+                                enabled = !uiState.isRegistering && !isLockedOut,
+                                placeholder = { Text("Telefone com DDD", color = TextSecondary) },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Filled.Phone,
+                                        contentDescription = "Telefone",
+                                        tint = RodaYellow.copy(alpha = 0.9f)
+                                    )
+                                },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Phone,
+                                    imeAction = ImeAction.Next
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = InputSurfaceNavy,
+                                    unfocusedContainerColor = InputSurfaceNavy,
+                                    disabledContainerColor = InputSurfaceNavy.copy(alpha = 0.6f),
+                                    focusedBorderColor = RodaYellow,
+                                    unfocusedBorderColor = BorderNavy,
+                                    focusedTextColor = TextPrimary,
+                                    unfocusedTextColor = TextPrimary,
+                                    cursorColor = RodaYellow
+                                )
+                            )
+
                             Spacer(modifier = Modifier.height(12.dp))
 
                             OutlinedTextField(

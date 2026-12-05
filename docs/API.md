@@ -17,7 +17,7 @@ chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `h
 | POST | `/auth/login` | Login com `user`/`password`, `licenseKey` (opcional) e `hwid` |
 | POST | `/auth/refresh` | Renova tokens Ed25519 |
 | POST | `/auth/logout` | Encerra a sessão |
-| POST | `/auth/register` | Cadastro de motorista |
+| POST | `/auth/register` | Cadastro de motorista a partir de `licenseKey`, `hwid`, `fullName`, `email`, `phone`, `username` e `password`; ao concluir, vincula licença + aparelho + motorista e devolve a sessão |
 | POST | `/auth/password-recovery` | Recuperação de senha |
 | POST | `/auth/reset-access` | Reset de acesso/dispositivo |
 | POST | `/auth/license-check` | Valida licença sem autenticar |

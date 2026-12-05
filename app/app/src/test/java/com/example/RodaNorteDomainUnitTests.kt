@@ -7,6 +7,7 @@ import com.example.core.network.GeoPoint
 import com.example.core.network.HourlyWeatherSlot
 import com.example.core.network.HttpsClientFactory
 import com.example.core.network.LocalEventNewsItem
+import com.example.core.network.RegisterRequestDto
 import com.example.core.network.WeatherAndEventsService
 import com.example.core.network.WeatherConditionType
 import com.example.core.security.AttemptLimitState
@@ -58,6 +59,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RodaNorteDomainUnitTests {
+
+    @Test
+    fun `registro por licenca carrega os dados exigidos pelo painel`() {
+        val request = RegisterRequestDto(
+            licenseKey = "RA-EXAMPLE",
+            hwid = "a".repeat(64),
+            username = "motorista",
+            password = "Senha1234",
+            fullName = "Motorista RodaNorte",
+            email = "motorista@example.com",
+            phone = "69999990000"
+        )
+
+        assertEquals("Motorista RodaNorte", request.fullName)
+        assertEquals("motorista@example.com", request.email)
+        assertEquals("69999990000", request.phone)
+    }
 
     @Test
     fun `journey state machine blocks finishing directly from paused state`() {
