@@ -25,6 +25,7 @@ painel/dist/
 painel/build/
 painel/coverage/
 painel/data/
+painel/.tools/
 **/*.log
 
 # Sistema operacional

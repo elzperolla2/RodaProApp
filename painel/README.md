@@ -7,8 +7,10 @@ Centro de administração web e API REST para operação da frota de motoristas 
 - **Frontend**: React 19 + TypeScript + Tailwind CSS v4 (tema escuro *Midnight* `#0a0d14` / `#141a2a`, tipografia *Plus Jakarta Sans*, *DM Sans* e *JetBrains Mono* com `tabular-nums`).
 - **Backend**: Express + API REST completa (`/api/admin/*` para o painel e `/api/v1/*` para o App Android).
 - **Banco de Dados**:
-  - Migração PostgreSQL oficial completa em `/db/migrations/001_initial_schema.sql` e `/db/seed.sql` (modelo multi-tenant em base única com `driver_id`).
-  - Persistência embarcada em runtime via `node:sqlite` (`data/rodapro.db`) espelhando exatamente o schema PostgreSQL para execução imediata zero-configuração.
+  - Runtime: SQLite (`node:sqlite`) em `data/rodapro.db`, com uploads em `data/uploads/`.
+  - Migração PostgreSQL futura em `/db/migrations/001_initial_schema.sql` e `/db/seed.sql`
+    (modelo multi-tenant em base única com `driver_id`), ainda não usada pelo runtime.
+  - Backup automático do SQLite e dos APKs no Supabase (Postgres), via `BACKUP_DATABASE_URL`.
 - **Criptografia & Segurança**:
   - Chaves de licença `RA-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX` em Crockford Base32 (115 bits de entropia + checksum mod 1024); apenas `key_hash` (SHA-256) e `key_sealed` (AES-256-GCM) são persistidos.
   - Tokens rolantes Ed25519 para o App Android (`/api/v1/public-key`, `/api/v1/report`, `/api/v1/auth/refresh`).
@@ -23,16 +25,27 @@ Consulte `.env.example`:
 - `ADMIN_PASSCODE` *(opcional)*: senha mestra administrativa. Se vazia no primeiro acesso, a tela `/login` exibe o formulário de configuração inicial do Super Administrador.
 - `LICENSE_SEAL_KEY` *(opcional)*: chave para cifragem AES-256-GCM de `key_sealed`.
 - `ED25519_PRIVATE_KEY_PEM` *(opcional)*: chave privada Ed25519 em PEM para assinar tokens do app Android.
+- `BACKUP_DATABASE_URL` *(opcional)*: connection string do pooler do Supabase para backup/restore do SQLite e dos APKs.
+- `RESTORE_ON_BOOT` *(opcional)*: `true` restaura o snapshot mais recente do Supabase ao iniciar.
+- `BACKUP_INTERVAL_SECONDS` *(opcional)*: intervalo do snapshot automático (padrão `60`).
 
 ## Executando Localmente e Testes
 
 ```bash
 npm install
 npm run dev       # Servidor Express + Vite na porta 3000
+npm run tunnel    # Painel + túnel Cloudflare para testar no celular
 npm test          # Testes unitários e de integração (checksum, rentabilidade, RBAC, sync/isolamento)
 npm run lint      # Verificação TypeScript (tsc --noEmit)
 npm run build     # Build de produção em dist/
 ```
+
+## Túnel local
+
+`npm run tunnel` inicia o painel (se necessário) e abre uma URL temporária
+`https://*.trycloudflare.com` com o `cloudflared` em `.tools/cloudflared.exe`. Cole a URL em
+**Configurações → Conexão Backend** no app. A URL muda a cada execução; para produção, use o
+servidor definitivo. Mais detalhes em `../docs/AMBIENTE.md`.
 
 ## Decisões de Engenharia Documentadas
 

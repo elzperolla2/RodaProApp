@@ -31,9 +31,10 @@ RodaProApp/
 |---|---|
 | App | Kotlin 2.2, Jetpack Compose, Material 3, Room, Retrofit + OkHttp + Moshi, DataStore, Biometric, Firebase AI (Gemini) + App Check, AGP 9.1.1 |
 | Painel (front) | React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide, Motion |
-| Painel (back) | Node.js >= 24, Express 4, `pg` (Postgres), `node:sqlite` (fallback local), scrypt, Ed25519, AES-256-GCM |
+| Painel (back) | Node.js >= 24, Express 4, `node:sqlite` (runtime), `pg` (backup no Supabase), scrypt, Ed25519, AES-256-GCM |
 | Rotas/geo | OSRM + OpenStreetMap em Docker |
-| Hospedagem | a definir |
+| Persistência | SQLite local + backup automático no Supabase (Postgres) |
+| Hospedagem | Local + túnel Cloudflare (servidor definitivo depois) |
 
 Detalhes em [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
@@ -61,19 +62,28 @@ cd painel
 npm install
 Copy-Item .env.example .env          # preencha o que precisar
 npm run dev                          # painel em http://localhost:3000
+npm run tunnel                       # painel + URL temporária para testar no celular
 npm test                             # testes da API
 npm run lint                         # tsc --noEmit
 npm run build                        # build de produção em dist/
 ```
 
-Sem `DATABASE_URL`/Postgres configurado, o painel usa o SQLite local em `painel/data/rodapro.db`
-(ignorado pelo Git).
+Sem `BACKUP_DATABASE_URL`, o painel funciona normalmente e não envia backup. Com a variável
+configurada, o SQLite é copiado para o Supabase a cada 60s e restaurado no boot quando
+`RESTORE_ON_BOOT=true`. O Supabase é backup, não o banco principal.
+
+Para testar no celular fora da rede local, `npm run tunnel` abre uma URL
+`https://*.trycloudflare.com`; cole-a em Configurações → Conexão Backend no app. Detalhes em
+[docs/AMBIENTE.md](docs/AMBIENTE.md).
 
 ## Estado atual e pendências
 
-- **Sem remoto Git.** Os repositórios no GitHub foram apagados em 04/12/2026 e ainda não há um
-  novo `origin`. Este repositório é a fonte da verdade.
-- **Hospedagem do painel:** a definir; até lá, o painel roda localmente.
+- **Remoto Git:** `elzperolla2/RodaProApp` (privado). `main` é a linha estável; cada mudança é
+  commitada e enviada ao `origin`.
+- **Hospedagem do painel:** fase atual é local + túnel Cloudflare; o servidor definitivo será
+  escolhido quando o projeto estiver 100%.
+- **Backup:** snapshots do SQLite e APKs são enviados ao Supabase (`rodapro_private`) a cada 60s.
+  A connection string fica só em `painel/.env`, nunca no Git.
 - **Integração incompleta:** o app chama `/api/v1/admin/*` (`overview`, `drivers`, `mural`,
   `capture-policy`) e o painel só expõe `/api/admin/*`. Ver [docs/API.md](docs/API.md).
 - **Dados locais do painel:** ficam em `painel/data/` (SQLite + uploads), ignorados pelo Git.
@@ -87,7 +97,7 @@ Sem `DATABASE_URL`/Postgres configurado, o painel usa o SQLite local em `painel/
 |---|---|
 | [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | Componentes, camadas, fluxo de dados e segurança |
 | [docs/API.md](docs/API.md) | Contrato entre app e painel, rotas, licenças e bloqueios |
-| [docs/AMBIENTE.md](docs/AMBIENTE.md) | Pré-requisitos, variáveis de ambiente, portas e deploy |
+| [docs/AMBIENTE.md](docs/AMBIENTE.md) | Pré-requisitos, variáveis, portas, túnel local e backup |
 | [docs/CONVENCOES.md](docs/CONVENCOES.md) | Git, commits, versionamento, estilo e definição de pronto |
 | [app/docs/mapeamento-app-2.0.md](app/docs/mapeamento-app-2.0.md) | Mapa funcional das telas do app |
 | [app/docs/integracao-painel-app-2.0.md](app/docs/integracao-painel-app-2.0.md) | Notas da integração 2.0 |

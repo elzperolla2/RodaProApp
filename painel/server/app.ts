@@ -4814,8 +4814,8 @@ export function createApp(db: RodaDb) {
     });
   });
 
-  // APK mais recente. Primeiro tenta o arquivo local; se o disco efemero do
-  // Render tiver sido limpo, busca no Postgres (persistido no Supabase).
+  // APK mais recente. Primeiro tenta o arquivo local; se o disco local tiver
+  // sido limpo, busca no Postgres (persistido no Supabase).
   const apkCache = new Map<string, Buffer>();
 
   app.get('/api/v1/app/latest.apk', v1Limiter, async (_req, res) => {

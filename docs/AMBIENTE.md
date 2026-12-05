@@ -57,8 +57,13 @@ Copie de `painel/.env.example`. Nunca versione o `.env`.
 | `LICENSE_SEAL_KEY` | recomendada | Chave (hex de 32 bytes ou passphrase) para selar licenças com AES-256-GCM |
 | `ED25519_PRIVATE_KEY_PEM` | recomendada | Chave privada Ed25519 (PEM) para assinar tokens do app; sem ela, o servidor gera e persiste um par |
 | `RODAPRO_DATA_DIR` | não | Diretório de dados (SQLite + uploads) |
-| `DATABASE_URL` | não | Conexão Postgres; sem ela, usa SQLite local |
+| `BACKUP_DATABASE_URL` | não | Connection string do pooler do Supabase (Postgres) para backup/restore do SQLite e APKs |
+| `RESTORE_ON_BOOT` | não | `true` restaura o snapshot mais recente do Supabase ao iniciar |
+| `BACKUP_INTERVAL_SECONDS` | não | Intervalo do snapshot automático (padrão `60`) |
 | `GEMINI_API_KEY` / `APP_URL` | conforme uso | Recursos de IA e links absolutos |
+
+O runtime do painel é **SQLite**. `BACKUP_DATABASE_URL` serve apenas para o backup no Supabase;
+não é o banco principal da aplicação.
 
 ### Comandos
 
@@ -66,6 +71,7 @@ Copie de `painel/.env.example`. Nunca versione o `.env`.
 cd painel
 npm install
 npm run dev      # Express + Vite em http://localhost:3000
+npm run tunnel   # painel + túnel Cloudflare para testar no celular
 npm test         # tsx --test tests/rodapro.test.ts
 npm run lint     # tsc --noEmit
 npm run build    # vite build -> dist/
@@ -74,10 +80,38 @@ npm start        # produção
 
 ### Banco de dados
 
-- **Local:** SQLite em `painel/data/rodapro.db` (ignorado pelo Git). Uploads em `painel/data/uploads/`.
-- **Produção:** PostgreSQL; aplicar `painel/db/migrations/001_initial_schema.sql` e
-  `painel/db/seed.sql`.
-- **Backup:** `painel/server/backup.ts` cobre a base local. Para produção, use o backup do provedor.
+- **Runtime:** SQLite (`node:sqlite`) em `painel/data/rodapro.db`; uploads em
+  `painel/data/uploads/`. O painel **não** usa Postgres como banco principal.
+- **Supabase (backup):** projeto `rodapro` (ref `grtmwrlmyjstnpptsgjm`, região `sa-east-1`).
+  `painel/server/backup.ts` envia snapshots do SQLite para `rodapro_private.backups` e os APKs
+  para `rodapro_private.apk_releases`, usando o usuário dedicado `rodapro_backup` (sem acesso ao
+  resto do banco). O schema `rodapro_private` não é exposto pela API REST.
+- **Schema Postgres futuro:** `painel/db/migrations/001_initial_schema.sql` e `painel/db/seed.sql`
+  descrevem uma migração para Postgres, mas **não são aplicados pelo runtime atual**.
+- **Credenciais:** a connection string fica apenas em `painel/.env` (ignorado pelo Git). Nunca
+  commite esse arquivo. Para rotacionar, altere a senha de `rodapro_backup` no Supabase e atualize
+  o `.env`.
+
+## Túnel local (testar o app fora da rede)
+
+O painel roda na sua máquina e o Cloudflare Tunnel publica uma URL HTTPS temporária para o celular
+acessar.
+
+```powershell
+cd painel
+npm run tunnel
+```
+
+O script inicia o painel se necessário e abre o túnel. A URL `https://*.trycloudflare.com` aparece
+no terminal; cole em **Configurações → Conexão Backend** no app e valide com `GET /api/v1/health`.
+
+- Primeira execução: baixe o binário oficial do `cloudflared` para
+  `painel/.tools/cloudflared.exe` (pasta ignorada pelo Git):
+  `https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe`.
+- A URL muda a cada execução. Para uma URL fixa é preciso um túnel nomeado (conta Cloudflare +
+  domínio) ou o servidor definitivo.
+- O túnel é para desenvolvimento/teste, sem SLA. O painel e os dados continuam na sua máquina;
+  o Supabase recebe apenas os snapshots de backup.
 
 ## Serviço de rotas (`painel/geo`)
 
@@ -91,8 +125,8 @@ Cloud Run, VPS).
 
 ## Hospedagem
 
-Ainda não definida. Enquanto o novo host não for escolhido, o painel roda localmente
-(`npm run dev`).
+Fase atual: **local + túnel Cloudflare** para testes. O servidor definitivo será escolhido quando o
+projeto estiver 100%; a hospedagem anterior foi descartada.
 
 Requisitos de qualquer host escolhido:
 
@@ -108,4 +142,8 @@ Tudo fica dentro desta pasta:
 - `painel/data/rodapro.db` (+ `-shm`, `-wal`) — base SQLite local;
 - `painel/data/uploads/` — capturas de oferta e releases (APKs);
 - `painel/data/` é ignorado pelo Git — faça backup periódico em local seguro;
-- `painel/server/backup.ts` gera snapshots automáticos da base (`BACKUP_INTERVAL_SECONDS`).
+- `painel/server/backup.ts` envia snapshots automáticos ao Supabase
+  (`BACKUP_INTERVAL_SECONDS`, padrão 60s) e restaura o mais recente no boot quando
+  `RESTORE_ON_BOOT=true`;
+- os APKs também são persistidos em `rodapro_private.apk_releases`, então o download sobrevive a um
+  disco local apagado.

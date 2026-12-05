@@ -12,12 +12,13 @@
 ┌──────────────────────────────────────────────────────────────┐
 │  Painel RodaPro (Node >= 24)                                 │
 │                                                              │
-│  React 19 + Vite  ──▶  Express 4  ──▶  node:sqlite | Postgres│
-│  (src/)                (server/)       (painel/data/)        │
-│                              │                               │
-│                              ├──▶ Serviço de rotas (geo/)   │
-│                              │      OSRM + OpenStreetMap    │
-│                              └──▶ Gemini API                 │
+│  React 19 + Vite  ──▶  Express 4  ──▶  node:sqlite        │
+│  (src/)                (server/)       (painel/data/)      │
+│                              │                             │
+│                              ├──▶ Serviço de rotas (geo/) │
+│                              │      OSRM + OpenStreetMap  │
+│                              ├──▶ Gemini API               │
+│                              └──▶ Supabase (backup/APKs)   │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -63,19 +64,21 @@ layout em `src/components/ShellLayout.tsx` e cliente HTTP em `src/lib/api.ts`.
 | Módulo | Responsabilidade |
 |---|---|
 | `app.ts` | Rotas Express: `/api/admin/*` (painel) e `/api/v1/*` (app) |
-| `db.ts` | Acesso a dados; usa `pg` quando há Postgres, senão `node:sqlite` |
+| `db.ts` | Acesso a dados SQLite (`node:sqlite`); não usa Postgres |
 | `crypto.ts` | Licenças (Crockford Base32 + checksum), AES-256-GCM, Ed25519, scrypt |
 | `seed.ts` | Dados iniciais do painel |
 | `geo.ts` | Integração com o serviço de rotas |
-| `backup.ts` | Backup da base local |
+| `backup.ts` | Snapshot do SQLite + APKs no Postgres do Supabase |
 
 ### Persistência
 
-- **PostgreSQL** (produção) — schema em `painel/db/migrations/001_initial_schema.sql`, seed em
-  `painel/db/seed.sql`. Modelo multi-tenant por `driver_id`.
-- **SQLite** (`node:sqlite`) em `painel/data/rodapro.db` — fallback local, espelha o schema.
-  `painel/data/` é ignorado pelo Git.
-- Uploads (capturas de oferta e APKs de release) ficam em `painel/data/uploads/`.
+- **SQLite** (`node:sqlite`) em `painel/data/rodapro.db` — banco de runtime, com uploads em
+  `painel/data/uploads/`. `painel/data/` é ignorado pelo Git.
+- **Supabase (Postgres)** — apenas backup/recuperação: snapshots do SQLite em
+  `rodapro_private.backups` e APKs em `rodapro_private.apk_releases`, via `BACKUP_DATABASE_URL`.
+  O painel não lê nem escreve dados operacionais diretamente no Supabase.
+- **Schema Postgres futuro** — `painel/db/migrations/001_initial_schema.sql` e `painel/db/seed.sql`
+  descrevem uma migração futura; não são usados pelo runtime atual.
 
 ### Segurança do painel
 
@@ -118,5 +121,5 @@ O app envia dados locais (Room) para o painel por `POST /api/v1/journeys/sync`,
 1. `namespace = com.example` no Gradle enquanto o `applicationId` é
    `com.aistudio.rodanorte.jiparana` — pacotes Kotlin ainda em `com.example`.
 2. Endpoints `/api/v1/admin/*` chamados pelo app não existem no painel.
-3. Hospedagem do painel ainda não definida.
+3. Hospedagem definitiva ainda não definida; a fase atual é local + túnel Cloudflare.
 4. Sem suíte de testes de UI ponta a ponta; testes cobrem domínio (Kotlin) e API (Node).

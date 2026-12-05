@@ -12,6 +12,7 @@ pare e pergunte — não vá procurar em outro lugar.
 
 RodaPro/RodaNorte: app Android (motorista) + painel web/API (operação), para Ji-Paraná/RO.
 Monorepo em dois projetos independentes: `app/` (Gradle/Kotlin) e `painel/` (Node/React/Express).
+O painel roda em SQLite local; o Supabase é apenas backup (snapshots do SQLite e APKs).
 
 Este projeto é **autossuficiente**: tudo que ele usa está dentro desta pasta. Não leia nem grave
 fora dela. A única exceção é `~/.secrets/github-token`, usado apenas pelo OpenCode.
@@ -27,7 +28,8 @@ fora dela. A única exceção é `~/.secrets/github-token`, usado apenas pelo Op
 | `painel/server/app.ts` | Todas as rotas HTTP |
 | `painel/server/crypto.ts` | Licenças, tokens Ed25519, hashing |
 | `painel/src/` | Frontend React |
-| `painel/db/` | Schema e seed Postgres |
+| `painel/scripts/tunnel.ps1` | Painel local + túnel Cloudflare |
+| `painel/db/` | Schema Postgres futuro (não usado em runtime) |
 | `docs/` | Arquitetura, API, ambiente, convenções |
 
 ## Regras invioláveis
@@ -52,6 +54,7 @@ fora dela. A única exceção é `~/.secrets/github-token`, usado apenas pelo Op
 # Painel (a partir de painel/)
 npm install
 npm run dev
+npm run tunnel
 npm test
 npm run lint
 npm run build
@@ -63,14 +66,15 @@ npm run build
 - Acesso a rede só via `core/network` (Retrofit/OkHttp); nada de HTTP ad-hoc em telas.
 - Estado de tela em ViewModel + `UiState` imutável; Composable não acessa repositório direto.
 - No painel, toda rota nova do app entra em `/api/v1`, autenticada por token Ed25519.
-- Persistência: Room (app) e SQLite/Postgres (painel). Não introduza outro banco sem discussão.
+- Persistência: Room (app) e SQLite (painel). Postgres/Supabase é apenas backup; não troque o
+  banco de runtime nem introduza outro banco sem discussão.
 
 ## Lacunas conhecidas (não “conserte” sem alinhar)
 
 - App chama `/api/v1/admin/*` (overview, drivers, mural, capture-policy) e o painel não implementa.
   Ver `docs/API.md`.
 - `namespace = com.example` divergente do `applicationId`.
-- Hospedagem do painel ainda não definida.
+- Hospedagem definitiva ainda não definida; a fase atual é local + túnel Cloudflare.
 
 ## Definição de pronto
 

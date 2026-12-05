@@ -384,7 +384,7 @@ export async function searchWithOverpass(query: string, limit: number): Promise<
 
 // ---------------------------------------------------------------------------
 // Geocoder ArcGIS World (Esri) sem chave para uso leve. Responde de datacenter
-// (Photon/Nominatim publicos bloqueiam o Render). Usado como provedor principal
+// (Photon/Nominatim publicos bloqueiam IPs de datacenter). Usado como provedor principal
 // e mantido atras de variavel para trocar por instancia propria depois.
 // ---------------------------------------------------------------------------
 
