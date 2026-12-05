@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -66,6 +68,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -74,6 +78,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
@@ -194,6 +199,8 @@ fun LoginScreen(
             LoginBrandHeader(
                 mini = mini,
                 compact = compact,
+                serverReachable = uiState.serverReachable,
+                onServerStatusClick = onOpenServerConfig,
                 modifier = Modifier.matchParentSize()
             )
         }
@@ -922,41 +929,6 @@ fun LoginScreen(
                         }
                         }
 
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        // Em telas baixas o link do servidor sai do cadastro para
-                        // preservar a altura do formulário. A configuração continua
-                        // acessível na tela inicial e na tela de login.
-                        if (!tight || !uiState.isLicenseVerified) {
-                        // Endereço do backend: precisa estar acessível antes do
-                        // primeiro acesso, então fica na própria tela de login.
-                        TextButton(
-                            onClick = onOpenServerConfig,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 36.dp)
-                                .testTag("login_server_config")
-                        ) {
-                            Text(
-                                text = if (uiState.configuredBaseUrl.isBlank()) {
-                                    "Configurar servidor HTTPS"
-                                } else {
-                                    "Servidor: " +
-                                        uiState.configuredBaseUrl.removePrefix("https://").trimEnd('/')
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 11.sp,
-                                    letterSpacing = 0.sp
-                                ),
-                                color = TextMuted,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp)
-                            )
-                        }
-                        }
-
                     }
                 }
 
@@ -1038,6 +1010,8 @@ fun LoginScreen(
 private fun LoginBrandHeader(
     mini: Boolean,
     compact: Boolean,
+    serverReachable: Boolean?,
+    onServerStatusClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (mini) {
@@ -1051,36 +1025,89 @@ private fun LoginBrandHeader(
                 RodaNorteTowersEmblem(size = if (compact) 34.dp else 40.dp)
                 Spacer(modifier = Modifier.width(10.dp))
                 RodaNorteWordmark(fontSize = if (compact) 20.sp else 24.sp)
+                Spacer(modifier = Modifier.width(6.dp))
+                ServerStatusDot(
+                    reachable = serverReachable,
+                    onClick = onServerStatusClick,
+                    dotSize = 7.dp,
+                    touchSize = 24.dp
+                )
             }
         }
     } else {
         Box(
             modifier = modifier,
-            contentAlignment = Alignment.BottomStart
+            contentAlignment = Alignment.BottomCenter
         ) {
-            Row(
-                modifier = Modifier.padding(
-                    start = if (compact) 20.dp else 28.dp,
-                    end = 20.dp,
-                    bottom = 16.dp
-                ),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                RodaNorteTowersEmblem(size = if (compact) 46.dp else 56.dp)
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    RodaNorteWordmark(fontSize = if (compact) 25.sp else 30.sp)
-                    Text(
-                        text = "TELEMETRIA & SEMÁFORO • RONDÔNIA",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 1.1.sp
-                        ),
-                        color = TextSecondary.copy(alpha = 0.9f)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RodaNorteTowersEmblem(size = if (compact) 44.dp else 52.dp)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    RodaNorteWordmark(fontSize = if (compact) 28.sp else 32.sp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    ServerStatusDot(
+                        reachable = serverReachable,
+                        onClick = onServerStatusClick,
+                        dotSize = 10.dp,
+                        touchSize = 28.dp
                     )
                 }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "TELEMETRIA & SEMÁFORO • RONDÔNIA",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.2.sp
+                    ),
+                    color = TextSecondary.copy(alpha = 0.9f),
+                    textAlign = TextAlign.Center
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun ServerStatusDot(
+    reachable: Boolean?,
+    onClick: () -> Unit,
+    dotSize: Dp,
+    touchSize: Dp
+) {
+    val color = when (reachable) {
+        true -> ProfitGreen
+        false -> AlertRed
+        null -> TextMuted
+    }
+    val label = when (reachable) {
+        true -> "Servidor conectado. Toque para configurar."
+        false -> "Servidor sem conexão. Toque para configurar."
+        null -> "Verificando conexão com o servidor."
+    }
+    Box(
+        modifier = Modifier
+            .size(touchSize)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label }
+            .testTag("login_server_config"),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(dotSize * 1.7f)
+                .background(color.copy(alpha = 0.18f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(dotSize)
+                    .background(color, CircleShape)
+            )
         }
     }
 }
@@ -1163,7 +1190,7 @@ private fun WhatsAppSupportLink(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Fale com o ADM • (69) 99317-7676",
+                text = "Fale com o ADM pelo WhatsApp",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = Color(0xFF25D366),
                 maxLines = 1,

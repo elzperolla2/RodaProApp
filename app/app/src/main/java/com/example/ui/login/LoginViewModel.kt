@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -40,6 +41,8 @@ data class LoginUiState(
     val isTestingServer: Boolean = false,
     val serverTestFeedback: String? = null,
     val serverTestSuccess: Boolean = false,
+    // null = verificando; true = servidor respondeu; false = sem resposta.
+    val serverReachable: Boolean? = null,
     // Fluxo novo: chave -> valida -> cria usuário/senha -> entra.
     val isLicenseVerified: Boolean = false,
     val licenseNeedsRegistration: Boolean = false,
@@ -109,6 +112,22 @@ class LoginViewModel(
                 startCountdownIfLocked(attempts)
             }
         }
+        viewModelScope.launch {
+            // Bolinha discreta na tela de login: verifica o servidor na abertura
+            // e revalida a cada 30s para refletir queda/retorno do túnel.
+            while (true) {
+                refreshServerHealth()
+                delay(30_000L)
+            }
+        }
+    }
+
+    private suspend fun refreshServerHealth() {
+        val url = authRepository.configuredHttpsBaseUrlFlow.first()
+        val reachable = runCatching {
+            authRepository.testServerConnection(url).reachable
+        }.getOrDefault(false)
+        _localState.update { it.copy(serverReachable = reachable) }
     }
 
     private fun startCountdownIfLocked(attempts: AttemptLimitState) {
@@ -699,6 +718,7 @@ class LoginViewModel(
                             }
                         )
                     }
+                    viewModelScope.launch { refreshServerHealth() }
                 }
                 .onFailure { err ->
                     _localState.update {
