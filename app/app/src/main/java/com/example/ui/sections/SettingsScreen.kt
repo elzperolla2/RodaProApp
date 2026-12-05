@@ -159,7 +159,6 @@ fun SettingsScreen(
     onToggleFloatingBubble: (Boolean) -> Unit = {},
     onTogglePlatformMode: (String, PlatformBotMode) -> Unit = { _, _ -> },
     onNavigateBack: () -> Unit = {},
-    onDetailVisibilityChanged: (Boolean) -> Unit = {},
     onUpdateFullGoalConfig: (
         monthlyGoalBrl: Double,
         plannedWorkDays: Int,
@@ -178,10 +177,6 @@ fun SettingsScreen(
 
     BackHandler(enabled = selectedPage != null) {
         selectedPage = null
-    }
-
-    LaunchedEffect(selectedPage) {
-        onDetailVisibilityChanged(selectedPage != null)
     }
 
     val locationLauncher = rememberLauncherForActivityResult(
@@ -300,7 +295,19 @@ fun SettingsScreen(
     if (selectedPage == SettingsPage.VEHICLE) {
         SettingsVehicleCostsPage(
             profile = uiState.vehicleProfile,
+            config = config,
+            onUpdateOverlayConfig = onUpdateOverlayConfig,
             onSave = onSaveFullVehicleProfile,
+            onBack = { selectedPage = null }
+        )
+        return
+    }
+
+    if (selectedPage == SettingsPage.OVERLAY) {
+        OverlaySettingsScreen(
+            config = config,
+            overlayPermissionGranted = permissionsSnapshot.overlayGranted,
+            onUpdateOverlayConfig = onUpdateOverlayConfig,
             onBack = { selectedPage = null }
         )
         return
@@ -325,21 +332,19 @@ fun SettingsScreen(
             }
             item {
                 SettingsHomeSections(
-                    overlaySubtitle = "Modelo ${config.overlayStyle.shortLabel} • ${config.overlayOpacityPercent}%",
+                    overlaySubtitle = "${config.overlayStyle.shortLabel} • ${config.overlayOpacityPercent}% • ${config.overlayDurationSeconds}s",
                     neighborhoodCount = uiState.neighborhoodRules.size,
                     consumptionKmPerLiter = profile?.referenceConsumptionKmPerL,
-                    dailyGoalBrl = config.dailyGoalBrl,
-                    targetPerKmBrl = config.targetPerKmBrl,
+                    config = config,
                     permissionsOk = permissionsSnapshot.allCriticalGranted,
+                    onUpdateFullGoalConfig = onUpdateFullGoalConfig,
                     onSelect = { selectedPage = it }
                 )
             }
         } else {
             selectedPage?.let { page ->
-                if (page != SettingsPage.OVERLAY) {
-                    item {
-                        SettingsDetailHeader(page = page, onBack = { selectedPage = null })
-                    }
+                item {
+                    SettingsDetailHeader(page = page, onBack = { selectedPage = null })
                 }
             }
         }
@@ -347,16 +352,7 @@ fun SettingsScreen(
         when (selectedPage) {
             null -> Unit
 
-            SettingsPage.OVERLAY -> {
-                item {
-                    SettingsOverlaySubSection(
-                        config = config,
-                        overlayPermissionGranted = permissionsSnapshot.overlayGranted,
-                        onUpdateOverlayConfig = onUpdateOverlayConfig,
-                        onExit = { selectedPage = null }
-                    )
-                }
-            }
+            SettingsPage.OVERLAY -> Unit
 
             SettingsPage.ROBOT -> {
                 if (uiState.robotRuntime.isHardLocked) {
@@ -883,15 +879,6 @@ fun SettingsScreen(
             }
 
             SettingsPage.VEHICLE -> Unit
-
-            SettingsPage.GOALS -> {
-                item {
-                    SettingsGoalsContent(
-                        config = config,
-                        onSave = onUpdateFullGoalConfig
-                    )
-                }
-            }
 
             SettingsPage.PERMISSIONS -> {
                 item {

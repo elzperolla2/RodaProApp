@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,7 +21,6 @@ import androidx.compose.material.icons.filled.Https
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.LocationCity
-import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.Button
@@ -52,10 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.KeyboardOptions
 import com.example.domain.rides.RideEvaluationConfig
-import com.example.ui.components.RodaFormatters
 import com.example.ui.theme.AlertAmber
-import com.example.ui.theme.AlertRed
-import com.example.ui.theme.BorderNavy
 import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.RodaPurple
@@ -66,7 +63,7 @@ import com.example.ui.theme.TextSecondary
 
 internal val SettingsScreenBg = Color(0xFF0B1021)
 private val SettingsCardBg = Color(0xFF131A2E)
-private val SettingsCardBorder = Color(0xFF232C45)
+private val SettingsCardBorder = Color(0xFF1E293B)
 
 enum class SettingsSection(val label: String) {
     OPERATION("OPERAÇÃO & SEMÁFORO"),
@@ -103,12 +100,6 @@ enum class SettingsPage(
         "Consumo & Combustível",
         Icons.Filled.LocalGasStation,
         ProfitGreen
-    ),
-    GOALS(
-        SettingsSection.VEHICLE,
-        "Metas Financeiras",
-        Icons.Filled.Payments,
-        RodaYellow
     ),
     PERMISSIONS(
         SettingsSection.SYSTEM,
@@ -152,9 +143,15 @@ fun SettingsHomeSections(
     overlaySubtitle: String,
     neighborhoodCount: Int,
     consumptionKmPerLiter: Double?,
-    dailyGoalBrl: Double,
-    targetPerKmBrl: Double,
+    config: RideEvaluationConfig,
     permissionsOk: Boolean,
+    onUpdateFullGoalConfig: (
+        monthlyGoalBrl: Double,
+        plannedWorkDays: Int,
+        enableCarryover: Boolean,
+        targetPerKmBrl: Double,
+        targetPerHourBrl: Double
+    ) -> Unit,
     onSelect: (SettingsPage) -> Unit
 ) {
     val operationItems = listOf(
@@ -167,8 +164,7 @@ fun SettingsHomeSections(
             "${String.format("%.1f", consumptionKmPerLiter).replace('.', ',')} km/L • Custos operacionais"
         } else {
             "Média km/L e custos operacionais"
-        },
-        SettingsPage.GOALS to "${RodaFormatters.brl(dailyGoalBrl)}/dia • mín. ${RodaFormatters.brl(targetPerKmBrl)}/km"
+        }
     )
     val systemItems = listOf(
         SettingsPage.PERMISSIONS to "Acessibilidade e sobreposição de tela",
@@ -176,11 +172,286 @@ fun SettingsHomeSections(
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        SettingsSectionGroup("OPERAÇÃO & SEMÁFORO", operationItems, onSelect)
-        SettingsSectionGroup("VEÍCULO & CUSTOS", vehicleItems, onSelect)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsSectionGroup("OPERAÇÃO & SEMÁFORO", operationItems, onSelect)
+            SettingsPerformanceFloorsCard(
+                config = config,
+                onSave = onUpdateFullGoalConfig
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsSectionGroup("VEÍCULO & CUSTOS", vehicleItems, onSelect)
+            SettingsPaceAndDilutionCard(
+                config = config,
+                onSave = onUpdateFullGoalConfig
+            )
+        }
         SettingsSectionGroup("SISTEMA", systemItems, onSelect, permissionsOk = permissionsOk)
     }
 }
+
+@Composable
+private fun SettingsPerformanceFloorsCard(
+    config: RideEvaluationConfig,
+    onSave: (Double, Int, Boolean, Double, Double) -> Unit
+) {
+    var perKm by remember(config.targetPerKmBrl) {
+        mutableStateOf("%.2f".format(config.targetPerKmBrl).replace('.', ','))
+    }
+    var perHour by remember(config.targetPerHourBrl) {
+        mutableStateOf("%.2f".format(config.targetPerHourBrl).replace('.', ','))
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = SettingsCardBg,
+        border = BorderStroke(1.dp, SettingsCardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_performance_floors_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Pisos de Desempenho",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = TextPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Metas usadas pelo semáforo e pelo robô.",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = perKm,
+                    onValueChange = { perKm = it.filter { ch -> ch.isDigit() || ch == ',' || ch == '.' } },
+                    label = {
+                        Text(
+                            text = "Meta R$/km",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    prefix = { Text("R$ ") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = settingsFinanceFieldColors(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp)
+                        .testTag("settings_target_per_km_input")
+                )
+                OutlinedTextField(
+                    value = perHour,
+                    onValueChange = { perHour = it.filter { ch -> ch.isDigit() || ch == ',' || ch == '.' } },
+                    label = {
+                        Text(
+                            text = "Meta R$/hora",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    prefix = { Text("R$ ") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = settingsFinanceFieldColors(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp)
+                        .testTag("settings_target_per_hour_input")
+                )
+            }
+            Button(
+                onClick = {
+                    val km = perKm.replace(',', '.').toDoubleOrNull()
+                        ?: config.targetPerKmBrl
+                    val hour = perHour.replace(',', '.').toDoubleOrNull()
+                        ?: config.targetPerHourBrl
+                    onSave(
+                        config.monthlyGoalBrl,
+                        config.plannedWorkDaysPerMonth,
+                        config.enableGoalCarryover,
+                        km,
+                        hour
+                    )
+                },
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = RodaYellow,
+                    contentColor = MidnightBg
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("settings_save_performance_floors")
+            ) {
+                Text(
+                    text = "Salvar pisos",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPaceAndDilutionCard(
+    config: RideEvaluationConfig,
+    onSave: (Double, Int, Boolean, Double, Double) -> Unit
+) {
+    var days by remember(config.plannedWorkDaysPerMonth) {
+        mutableStateOf(config.plannedWorkDaysPerMonth.coerceIn(1, 31).toString())
+    }
+    var carryover by remember(config.enableGoalCarryover) {
+        mutableStateOf(config.enableGoalCarryover)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = SettingsCardBg,
+        border = BorderStroke(1.dp, SettingsCardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_pace_dilution_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Ritmo e Diluição",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = TextPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = days,
+                    onValueChange = { next -> days = next.filter { it.isDigit() }.take(2) },
+                    label = {
+                        Text(
+                            text = "Dias ativos/mês",
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = settingsFinanceFieldColors(),
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .height(56.dp)
+                        .testTag("settings_work_days_input")
+                )
+                Column(
+                    modifier = Modifier.weight(1.1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Diluição Automática de Metas",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = carryover,
+                            onCheckedChange = { carryover = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MidnightBg,
+                                checkedTrackColor = RodaYellow
+                            ),
+                            modifier = Modifier.testTag("settings_goal_carryover_switch")
+                        )
+                    }
+                    Text(
+                        text = "Recalcula os próximos dias conforme o saldo",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = TextMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Button(
+                onClick = {
+                    onSave(
+                        config.monthlyGoalBrl,
+                        (days.toIntOrNull() ?: config.plannedWorkDaysPerMonth).coerceIn(1, 31),
+                        carryover,
+                        config.targetPerKmBrl,
+                        config.targetPerHourBrl
+                    )
+                },
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = RodaYellow,
+                    contentColor = MidnightBg
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("settings_save_pace_dilution")
+            ) {
+                Text(
+                    text = "Salvar ritmo",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun settingsFinanceFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = TextPrimary,
+    unfocusedTextColor = TextPrimary,
+    focusedContainerColor = MidnightBg,
+    unfocusedContainerColor = MidnightBg,
+    focusedBorderColor = RodaYellow,
+    unfocusedBorderColor = SettingsCardBorder,
+    focusedLabelColor = RodaYellow,
+    unfocusedLabelColor = TextMuted,
+    cursorColor = RodaYellow,
+    focusedPrefixColor = TextPrimary,
+    unfocusedPrefixColor = TextMuted
+)
 
 @Composable
 private fun SettingsSectionGroup(
@@ -328,181 +599,3 @@ fun SettingsDetailHeader(page: SettingsPage, onBack: () -> Unit) {
         Spacer(modifier = Modifier.padding(top = 4.dp))
     }
 }
-
-@Composable
-fun SettingsGoalsContent(
-    config: RideEvaluationConfig,
-    onSave: (monthlyGoalBrl: Double, plannedWorkDays: Int, enableCarryover: Boolean, targetPerKmBrl: Double, targetPerHourBrl: Double) -> Unit
-) {
-    var monthly by remember(config.monthlyGoalBrl) {
-        mutableStateOf(if (config.monthlyGoalBrl > 0) "%.2f".format(config.monthlyGoalBrl).replace('.', ',') else "")
-    }
-    var days by remember(config.plannedWorkDaysPerMonth) {
-        mutableStateOf(config.plannedWorkDaysPerMonth.coerceIn(1, 31).toString())
-    }
-    var carryover by remember(config.enableGoalCarryover) { mutableStateOf(config.enableGoalCarryover) }
-    var perKm by remember(config.targetPerKmBrl) {
-        mutableStateOf("%.2f".format(config.targetPerKmBrl).replace('.', ','))
-    }
-    var perHour by remember(config.targetPerHourBrl) {
-        mutableStateOf("%.2f".format(config.targetPerHourBrl).replace('.', ','))
-    }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    val monthlyValue = monthly.replace(',', '.').toDoubleOrNull()
-    val daysValue = days.toIntOrNull()?.coerceIn(1, 31)
-    val dailyPreview = if (monthlyValue != null && monthlyValue > 0 && daysValue != null) {
-        monthlyValue / daysValue
-    } else {
-        null
-    }
-
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = SettingsCardBg,
-        border = BorderStroke(1.dp, SettingsCardBorder),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "Meta mensal e piso de ganho",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = TextPrimary
-            )
-            Text(
-                text = "A meta mensal é diluída pelos dias trabalhados. O piso de R$/km e R$/h alimenta o semáforo.",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextMuted
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = monthly,
-                    onValueChange = { monthly = it; error = null },
-                    label = { Text("Meta mensal (R$)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f).testTag("settings_goal_monthly_input"),
-                    colors = settingsGoalFieldColors()
-                )
-                OutlinedTextField(
-                    value = days,
-                    onValueChange = { next ->
-                        days = next.filter { it.isDigit() }.take(2)
-                        error = null
-                    },
-                    label = { Text("Dias/mês") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.width(110.dp).testTag("settings_goal_days_input"),
-                    colors = settingsGoalFieldColors()
-                )
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = perKm,
-                    onValueChange = { perKm = it; error = null },
-                    label = { Text("Mínimo R$/km") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f).testTag("settings_goal_per_km_input"),
-                    colors = settingsGoalFieldColors()
-                )
-                OutlinedTextField(
-                    value = perHour,
-                    onValueChange = { perHour = it; error = null },
-                    label = { Text("Mínimo R$/h") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f).testTag("settings_goal_per_hour_input"),
-                    colors = settingsGoalFieldColors()
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Diluir saldo automaticamente", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                    Text(
-                        "O que faltar em um dia é redistribuído nos próximos.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted
-                    )
-                }
-                Switch(
-                    checked = carryover,
-                    onCheckedChange = { carryover = it },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MidnightBg,
-                        checkedTrackColor = RodaYellow
-                    ),
-                    modifier = Modifier.testTag("settings_goal_carryover_switch")
-                )
-            }
-
-            if (dailyPreview != null) {
-                Text(
-                    text = "Meta diária resultante: ${RodaFormatters.brl(dailyPreview)}",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = ProfitGreen
-                )
-            }
-            if (!error.isNullOrBlank()) {
-                Text(
-                    text = error.orEmpty(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = AlertRed
-                )
-            }
-
-            Button(
-                onClick = {
-                    val m = monthly.replace(',', '.').toDoubleOrNull()
-                    val d = days.toIntOrNull()
-                    val km = perKm.replace(',', '.').toDoubleOrNull()
-                    val hour = perHour.replace(',', '.').toDoubleOrNull()
-                    if (m == null || m <= 0.0) {
-                        error = "Informe uma meta mensal maior que zero."
-                    } else if (d == null || d !in 1..31) {
-                        error = "Informe os dias trabalhados (1 a 31)."
-                    } else if (km == null || km < 0.5) {
-                        error = "O mínimo por km deve ser pelo menos R$ 0,50."
-                    } else if (hour == null || hour < 10.0) {
-                        error = "O mínimo por hora deve ser pelo menos R$ 10,00."
-                    } else {
-                        error = null
-                        onSave(m, d, carryover, km, hour)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("settings_goal_save_button"),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = RodaYellow,
-                    contentColor = MidnightBg
-                )
-            ) {
-                Text("Salvar metas", fontWeight = FontWeight.ExtraBold)
-            }
-        }
-    }
-}
-
-@Composable
-private fun settingsGoalFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = MidnightBg,
-    unfocusedContainerColor = MidnightBg,
-    focusedBorderColor = RodaYellow,
-    unfocusedBorderColor = BorderNavy,
-    focusedTextColor = TextPrimary,
-    unfocusedTextColor = TextPrimary,
-    cursorColor = RodaYellow,
-    focusedLabelColor = RodaYellow,
-    unfocusedLabelColor = TextMuted
-)

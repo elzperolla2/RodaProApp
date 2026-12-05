@@ -392,5 +392,27 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 - `.\gradlew.bat test :app:assembleDebug` passou; painel `npm run lint`, `npm run build` e
   `npm test` passaram.
 
+## 15. Financeiro em três abas (2026-12-05)
+
+- A tela **Financeiro** foi refeita com `Scaffold` escuro, topo limpo (logo + título), seletor
+  fixo **Agenda / Gastos / Metas** e corpo em `LazyColumn`, sem subtítulo redundante.
+- **Agenda:** hero com faturamento bruto do mês, badge de meta, saldo líquido real, barra fina e
+  três mini-cards (dias ativos, corridas/km, melhor dia). O calendário perdeu a linha duplicada
+  de KPIs e a instrução de duplo toque; a legenda ficou em três pontos (meta/parcial/negativo).
+  Abaixo, o relatório do dia selecionado com estado vazio em uma linha.
+- **Gastos:** resumo Hoje/7 dias/Mês, grid 2x3 de categorias com “Combustível / EV” (campo
+  opcional de litros/kWh), atalhos R$ 20/50/100/150, valor + descrição em 56dp e histórico do mês
+  com exclusão. O seletor “Despesa Extra / Gasolina EV” e o botão de metas foram removidos.
+- **Metas:** meta de hoje com badge de ritmo, anel de progresso de 76dp, meta mensal com barra,
+  projeção, média/dia e a pílula de redistribuição. O gráfico de blocos e o formulário longo
+  saíram da tela; o ajuste rápido abre um `ModalBottomSheet` com atalhos 150/200/250/300,
+  meta diária/mensal e atalho para Configurações.
+- **Configurações:** os pisos de R$/km e R$/hora ficaram em **Operação & Semáforo**; dias ativos
+  e o switch de diluição automática ficaram em **Financeiro & Veículo**, salvando pelo mesmo
+  `updateFullGoalConfig`/DataStore. A linha “Metas Financeiras” saiu da lista.
+- Validado no BlueStacks 720x1280: Agenda, Gastos (lançamento e exclusão de R$ 50), Metas, bottom
+  sheet e navegação para Configurações; dias 25→26 e diluição ligada/desligada refletiram na meta
+  do Home (R$ 208,00 e R$ 226,09). `gradlew test :app:assembleDebug` passou.
+
 
 

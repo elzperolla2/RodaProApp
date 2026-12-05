@@ -477,8 +477,6 @@ fun RodaNorteMainShell(container: AppContainer) {
     var fabExpanded by remember { mutableStateOf(false) }
     var showFabExpenseDialog by remember { mutableStateOf(false) }
     var showFabFuelingDialog by remember { mutableStateOf(false) }
-    var settingsDetailOpen by remember { mutableStateOf(false) }
-
     fun navigateToTopLevel(route: RodaNorteDestination) {
         fabExpanded = false
         navController.navigate(route) {
@@ -522,10 +520,11 @@ fun RodaNorteMainShell(container: AppContainer) {
             floatingActionButton = {},
             bottomBar = {
                 if (!useRail) {
-                    val hideForSettingsDetail =
-                        currentDestination?.hasRoute(RodaNorteDestination.Settings::class) == true &&
-                            settingsDetailOpen
-                    if (!hideForSettingsDetail) {
+                    // Barra inferior oculta em toda a Configurações (home e sub-telas)
+                    // para maximizar o espaco util das telas de ajuste.
+                    val hideForSettings =
+                        currentDestination?.hasRoute(RodaNorteDestination.Settings::class) == true
+                    if (!hideForSettings) {
                         val maintenanceAlerts = sectionsState.maintenanceSummary.overdueCount +
                             sectionsState.maintenanceSummary.warningCount
                         MenuInteligenteBottomBar(
@@ -706,6 +705,9 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onRegisterExpense = sectionsViewModel::registerExpense,
                                 onDeleteExpense = sectionsViewModel::deleteExpense,
                                 onUpdateFullGoalConfig = sectionsViewModel::updateFullGoalConfig,
+                                onNavigateToSettings = {
+                                    navigateToTopLevel(RodaNorteDestination.Settings)
+                                },
                                 onCorrectJourneyOdometer = sectionsViewModel::correctJourneyOdometer
                             )
                         }
@@ -776,7 +778,6 @@ fun RodaNorteMainShell(container: AppContainer) {
                                         navigateToTopLevel(RodaNorteDestination.Home)
                                     }
                                 },
-                                onDetailVisibilityChanged = { settingsDetailOpen = it },
                                 onUpdateFullGoalConfig = sectionsViewModel::updateFullGoalConfig,
                                 appUpdateManager = container.appUpdateManager
                             )

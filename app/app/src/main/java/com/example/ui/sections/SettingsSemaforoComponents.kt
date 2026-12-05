@@ -666,3 +666,24 @@ internal fun semaforoFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedLabelColor = ProfitGreen,
     unfocusedLabelColor = TextMuted
 )
+
+@Composable
+internal fun CostToggleRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(checkedThumbColor = MidnightBg, checkedTrackColor = RodaPurple)
+        )
+    }
+}

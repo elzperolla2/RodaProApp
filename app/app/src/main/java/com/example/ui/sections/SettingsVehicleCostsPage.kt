@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +31,8 @@ import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +59,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.VehicleProfileEntity
 import com.example.data.local.VehiclePropulsionType
+import com.example.domain.rides.EvaluationCriterion
+import com.example.domain.rides.ProfitDisplayMode
+import com.example.domain.rides.RideEvaluationConfig
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.BorderNavy
 import com.example.ui.theme.MidnightBg
@@ -65,7 +72,7 @@ import com.example.ui.theme.TextSecondary
 
 private val CostScreenBg = Color(0xFF0B1021)
 private val CostCardBg = Color(0xFF131A2E)
-private val CostCardBorder = Color(0xFF232C45)
+private val CostCardBorder = Color(0xFF1E293B)
 private val CostYellow = Color(0xFFF5B800)
 
 private enum class CostTab(val label: String, val title: String) {
@@ -84,9 +91,12 @@ private fun costInput(value: Double, digits: Int = 2): String =
 private fun costMoney(value: Double): String =
     "R$ ${String.format("%.2f", value).replace('.', ',')}"
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsVehicleCostsPage(
     profile: VehicleProfileEntity?,
+    config: RideEvaluationConfig? = null,
+    onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit = {},
     onSave: (
         String,
         String,
@@ -477,6 +487,134 @@ fun SettingsVehicleCostsPage(
                     }
                 }
             }
+
+            if (config != null) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = CostCardBg,
+                    border = BorderStroke(1.dp, CostCardBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_vehicle_costs_included_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "CUSTOS CONSIDERADOS",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.1.sp
+                            ),
+                            color = TextSecondary
+                        )
+                        Text(
+                            text = "Custos entrando no cálculo do lucro do semáforo.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                        CostToggleRow(
+                            title = "Combustível / Recarga",
+                            checked = config.includeFuelCost,
+                            onCheckedChange = { checked -> onUpdateOverlayConfig { it.copy(includeFuelCost = checked) } },
+                            modifier = Modifier.testTag("settings_cost_toggle_fuel")
+                        )
+                        CostToggleRow(
+                            title = "Manutenção / km",
+                            checked = config.includeMaintenanceCost,
+                            onCheckedChange = { checked -> onUpdateOverlayConfig { it.copy(includeMaintenanceCost = checked) } },
+                            modifier = Modifier.testTag("settings_cost_toggle_maintenance")
+                        )
+                        CostToggleRow(
+                            title = "Custos fixos diários",
+                            checked = config.includeFixedCost,
+                            onCheckedChange = { checked -> onUpdateOverlayConfig { it.copy(includeFixedCost = checked) } },
+                            modifier = Modifier.testTag("settings_cost_toggle_fixed")
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = CostCardBg,
+                    border = BorderStroke(1.dp, CostCardBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_vehicle_profit_display_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "EXIBIÇÃO DE LUCRO",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.1.sp
+                            ),
+                            color = TextSecondary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                ProfitDisplayMode.PERCENTAGE,
+                                ProfitDisplayMode.NET_VALUE
+                            ).forEach { mode ->
+                                val selected = config.profitDisplayMode == mode
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) CostYellow else CostScreenBg,
+                                    border = BorderStroke(1.dp, if (selected) CostYellow else CostCardBorder),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .clickable { onUpdateOverlayConfig { it.copy(profitDisplayMode = mode) } }
+                                        .testTag("settings_profit_${mode.name.lowercase()}")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = mode.label,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (selected) CostScreenBg else TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "CRITÉRIO DE AVALIAÇÃO",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.1.sp
+                            ),
+                            color = TextSecondary
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            EvaluationCriterion.entries.forEach { criterion ->
+                                FilterChip(
+                                    selected = config.evaluationCriterion == criterion,
+                                    onClick = { onUpdateOverlayConfig { it.copy(evaluationCriterion = criterion) } },
+                                    label = { Text(criterion.label) },
+                                    modifier = Modifier.testTag("settings_evaluation_criterion_${criterion.name.lowercase()}"),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = CostYellow,
+                                        selectedLabelColor = CostScreenBg,
+                                        containerColor = CostScreenBg,
+                                        labelColor = TextSecondary
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(4.dp))
         }
 
