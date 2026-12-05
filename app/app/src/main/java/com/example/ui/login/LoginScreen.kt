@@ -872,63 +872,6 @@ fun LoginScreen(
                             }
                         }
 
-                        if (
-                            !compact &&
-                            uiState.isLicenseVerified &&
-                            !uiState.licenseNeedsRegistration &&
-                            !uiState.deviceConflict
-                        ) {
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Biometric prompt button
-                        OutlinedButton(
-                            onClick = {
-                                val canUseBiometrics = uiState.isBiometricEnabled &&
-                                    uiState.biometricHardwareStatus == BiometricHardwareStatus.AVAILABLE
-                                val activity = context.findFragmentActivity()
-                                if (!canUseBiometrics || activity == null) {
-                                    onBiometricNotReady()
-                                } else {
-                                    biometricAuthHelper.authenticate(
-                                        activity = activity,
-                                        onSuccess = onBiometricSuccess,
-                                        onError = onBiometricError
-                                    )
-                                }
-                            },
-                            enabled = !uiState.isLoading,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("login_biometric_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(
-                                1.dp,
-                                if (uiState.isBiometricEnabled) RodaPurple else BorderNavy
-                            ),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = MidnightBg.copy(alpha = 0.65f),
-                                contentColor = TextPrimary
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Fingerprint,
-                                contentDescription = "Autenticação biométrica",
-                                tint = if (uiState.isBiometricEnabled) RodaYellow else TextMuted
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = if (uiState.isBiometricEnabled && !uiState.biometricIdentifier.isNullOrBlank()) {
-                                    "Entrar com biometria (${uiState.biometricIdentifier})"
-                                } else {
-                                    "Entrar com biometria"
-                                },
-                                style = MaterialTheme.typography.titleSmall,
-                                color = if (uiState.isBiometricEnabled) TextPrimary else TextSecondary
-                            )
-                        }
-                        }
-
                     }
                 }
 

@@ -108,7 +108,7 @@ sideload com ressalvas.
   `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
   SHA-256 e chama o instalador do Android via FileProvider.
 - Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
-- `versionCode` 246 / `versionName` 2.7.5.
+- `versionCode` 247 / `versionName` 2.7.6.
 - Teste real no BlueStacks: release temporária 999 publicada, notificação
   “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
   removida em seguida e dados do app limpos para não envenenar a próxima versão.
@@ -217,8 +217,8 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 246, download pelo túnel validado, 26,03 MB, SHA-256
-  `67171d8d8dd17e39d41f3fa21ab5077651e7ed63218e333820504dd38575ffdb`.
+- APK público: release 247, 27,31 MB, SHA-256
+  `79c3ad08f56fc8a5015e8de2aac33d4c81f646d99252a8391e851e731106a9d0`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Validar
   novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu `+55 69 99317-7676`.
 - BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, bolinha verde de
@@ -296,7 +296,7 @@ fluxo de licença e da trava do robô.
 
 ## 10. Próximos passos recomendados
 
-1. Instalar a versão 246 uma vez (o 240 não tem o auto-update); depois a 247 já notifica.
+1. Instalar a versão 247 uma vez (o 240 não tem o auto-update); depois a 248 já notifica.
 2. Testar o APK em celular físico, mesma versão do BlueStacks.
 3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
 4. Revisar os sub-painéis de Configurações com dados reais (bairros, plataformas e parâmetros do robô).
@@ -348,8 +348,11 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 - Cada linha tem ícone em quadrado arredondado, título, subtítulo dinâmico, ChevronRight e badge
   **OK/Pendente** em Permissões. A barra inferior aparece só na lista principal e desaparece nas
   sub-telas.
-- O detalhe do overlay agora empilha Visual, Posição e Regras, sem abas internas. “Ver Preview” e
-  “Testar Overlay” continuam dentro da sub-tela.
+- O detalhe do overlay virou um menu de ajustes com seis entradas (Modelo & opacidade,
+  Posição, Tempo & registro, Exibição de lucro, Custos, Preview & teste), cada uma abrindo uma
+  sub-página com o botão voltar próprio. Nada mais fica escondido em painéis recolhíveis.
+- A biometria saiu da tela de login e de Configurações; a URL/cliente HTTPS também não aparece
+  mais para o motorista.
 - Metas Financeiras usa o `updateFullGoalConfig` existente: meta mensal, dias/mês, diluição
   automática e mínimos de R$/km e R$/h.
 - Visual validado no BlueStacks: lista principal com a barra inferior, abertura de Overlay, Robô,
@@ -362,15 +365,31 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   turno começa do zero sem apagar o histórico.
 - O sync de corrida passou a enviar plataforma, valores, taxas, km, minutos, embarque, origem,
   destino, bairros, risco, custo, lucro, auto-aceite, observações e o turno. O painel grava tudo.
-- O painel ganhou a seção **Histórico de Turnos**: filtro por mês e motorista, resumo de turnos e
-  corridas aceitas, tabela de turnos e detalhe com as corridas do turno.
-- Exportações: CSV/Excel e JSON para IA, além de **Copiar IA**. O JSON inclui totais e todas as
-  corridas do turno.
+- O painel ganhou a seção **Histórico de Turnos** em três níveis: escolha do motorista, lista de
+  dias com turnos fechados e detalhe do dia com todas as corridas individuais (origem/destino,
+  bairros, risco, valores, km, custo, lucro e auto-aceite).
+- Exportações: CSV/Excel e JSON do mês para IA, **Copiar mês (IA)** e, dentro do dia,
+  **Copiar dia (IA)** e **CSV do dia**.
 - Endpoints: `GET /api/admin/shift-history`, `GET /api/admin/shift-history/:id` e
   `GET /api/admin/shift-history/export?format=json|csv`.
 - Teste ponta a ponta no BlueStacks: turno aberto com 10.000 km, uma corrida de R$ 25,50 (taxa
   R$ 5,00), fechado com 10.012 km. O painel mostrou 1 turno, 1 corrida, R$ 20,50 líquido e 12 km;
   CSV e JSON saíram completos. Depois do teste o painel foi zerado novamente e ficou só o ADM.
+
+## 14. Recolhíveis viraram abas (2026-12-05)
+
+- Nenhuma tela de Configurações usa mais acordeão/recolhível. Robô & Filtros ganhou as abas
+  **Plataformas / Regras / Log**; Bairros & Zonas ganhou **Mapeados / Novo bairro**; Permissões
+  mostra a lista completa direto na página.
+- Consumo & Combustível foi reescrita no padrão compacto: resumo fixo “Custo por km” no topo,
+  abas **Combustível / Manutenção / Fixos / Veículo**, campos com rótulo acima e 48dp de altura,
+  e rodapé fixo “Salvar alterações”.
+- Overlay & Semáforo virou menu de seis sub-páginas com cabeçalho e botão voltar próprios, sem
+  rolagem de tela gigante; o preview e o teste do overlay continuam funcionando.
+- Validado no BlueStacks 720x1280: abas do Robô (plataformas, regras e log), Bairros, Custos
+  (três abas + veículo), Permissões sem recolher, Metas sem crash e Preview do overlay abrindo.
+- `.\gradlew.bat test :app:assembleDebug` passou; painel `npm run lint`, `npm run build` e
+  `npm test` passaram.
 
 
 

@@ -286,14 +286,8 @@ fun SettingsScreen(
     var newNeighborhoodRisk by remember { mutableStateOf(NeighborhoodRisk.RUIM) }
     var newNeighborhoodNote by remember { mutableStateOf("") }
 
-    var expandRobotRules by rememberSaveable { mutableStateOf(false) }
-    var expandPlatformCatalog by rememberSaveable { mutableStateOf(false) }
-    var expandCaptureLog by rememberSaveable { mutableStateOf(false) }
-    var expandAddNeighborhood by rememberSaveable { mutableStateOf(false) }
-    var expandVehicleEnergy by rememberSaveable { mutableStateOf(true) }
-    var expandVehicleCosts by rememberSaveable { mutableStateOf(false) }
-    var expandPermissionsList by rememberSaveable { mutableStateOf(!permissionsSnapshot.allCriticalGranted) }
-    var expandServerConfig by rememberSaveable { mutableStateOf(false) }
+    var robotTab by rememberSaveable { mutableStateOf(0) }
+    var neighborhoodTab by rememberSaveable { mutableStateOf(0) }
 
     LaunchedEffect(uiState.feedbackMessage) {
         val msg = uiState.feedbackMessage
@@ -301,6 +295,15 @@ fun SettingsScreen(
             snackbarHostState.showSnackbar(msg)
             onClearFeedback()
         }
+    }
+
+    if (selectedPage == SettingsPage.VEHICLE) {
+        SettingsVehicleCostsPage(
+            profile = uiState.vehicleProfile,
+            onSave = onSaveFullVehicleProfile,
+            onBack = { selectedPage = null }
+        )
+        return
     }
 
     LazyColumn(
@@ -333,8 +336,10 @@ fun SettingsScreen(
             }
         } else {
             selectedPage?.let { page ->
-                item {
-                    SettingsDetailHeader(page = page, onBack = { selectedPage = null })
+                if (page != SettingsPage.OVERLAY) {
+                    item {
+                        SettingsDetailHeader(page = page, onBack = { selectedPage = null })
+                    }
                 }
             }
         }
@@ -347,7 +352,8 @@ fun SettingsScreen(
                     SettingsOverlaySubSection(
                         config = config,
                         overlayPermissionGranted = permissionsSnapshot.overlayGranted,
-                        onUpdateOverlayConfig = onUpdateOverlayConfig
+                        onUpdateOverlayConfig = onUpdateOverlayConfig,
+                        onExit = { selectedPage = null }
                     )
                 }
             }
@@ -431,79 +437,11 @@ fun SettingsScreen(
                                 color = if (runtime.totalBlockedByGatesToday > 0) AlertAmber else TextMuted
                             )
                         }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        ExpandableOptionPanel(
-                            icon = Icons.Filled.Shield,
-                            tint = RodaPurple,
-                            title = "Log de Capturas (${runtime.captureEvents.size})",
-                            summary = if (runtime.captureEvents.isEmpty()) "Sem eventos nesta sessão" else "Última: ${runtime.captureEvents.first().platformName}",
-                            expanded = expandCaptureLog,
-                            onToggle = { expandCaptureLog = !expandCaptureLog },
-                            testTag = "settings_capture_log_toggle"
-                        ) {
-                            if (runtime.captureEvents.isEmpty()) {
-                                Text(
-                                    text = "Nenhuma captura registrada ainda. A leitura automática funciona sempre que autorizada pelo ADM.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextMuted
-                                )
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    runtime.captureEvents.take(10).forEach { ev ->
-                                        val evColor = when (ev.action) {
-                                            "AUTO_ACEITA" -> ProfitGreen
-                                            "BLOQUEADA_GATE", "BLOQUEADA_HARDLOCK", "BLOQUEADA_ADMIN" -> AlertRed
-                                            else -> RodaYellow
-                                        }
-                                        Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = MidnightBg,
-                                            border = BorderStroke(1.dp, evColor.copy(alpha = 0.4f))
-                                        ) {
-                                            Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween
-                                                ) {
-                                                    Text(
-                                                        text = "${ev.platformName} • ${ev.action}",
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                        color = evColor
-                                                    )
-                                                    Text(
-                                                        text = RodaFormatters.timeOnly(ev.timestampMillis),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = TextMuted
-                                                    )
-                                                }
-                                                if (ev.fareBrl > 0.0 || ev.totalKm > 0.0) {
-                                                    val durLabel = RodaFormatters.durationMinutes(ev.durationMinutes, ev.etaEstimated)
-                                                    Text(
-                                                        text = "${RodaFormatters.brl(ev.fareBrl)} • ${RodaFormatters.km(ev.totalKm)} • $durLabel",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = TextPrimary
-                                                    )
-                                                }
-                                                if (ev.reason.isNotBlank()) {
-                                                    Text(
-                                                        text = ev.reason,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = TextSecondary,
-                                                        maxLines = 2,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
 
                 item {
+                    val runtime = uiState.robotRuntime
                     RodaNorteCard(modifier = Modifier.testTag("settings_robot_card")) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -532,8 +470,6 @@ fun SettingsScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HorizontalDivider(color = BorderNavy)
                         Spacer(modifier = Modifier.height(10.dp))
 
                         // Bolha flutuante discreta (FloatingBot 48dp)
@@ -564,17 +500,18 @@ fun SettingsScreen(
                             )
                         }
 
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        SettingsTabStrip(
+                            tabs = listOf("Plataformas", "Regras", "Log"),
+                            selectedIndex = robotTab,
+                            onSelect = { robotTab = it },
+                            testTagPrefix = "settings_robot_tab"
+                        )
+
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        ExpandableOptionPanel(
-                            icon = Icons.Filled.SmartToy,
-                            tint = RodaYellow,
-                            title = "Catálogo de Plataformas (Auto vs Manual)",
-                            summary = "${PlatformCatalog.defaultSpecs.count { PlatformCatalog.effectiveMode(it, config.platformModeOverrides) == PlatformBotMode.AUTO }} em Auto • ${PlatformCatalog.defaultSpecs.size} apps",
-                            expanded = expandPlatformCatalog,
-                            onToggle = { expandPlatformCatalog = !expandPlatformCatalog },
-                            testTag = "settings_platform_catalog_toggle"
-                        ) {
+                        if (robotTab == 0) {
                             Text(
                                 "Escolha por app: AUTO (toca e aceita sozinho + Hard-Lock) ou MANUAL (exibe semáforo e detecta aceite).",
                                 style = MaterialTheme.typography.labelSmall,
@@ -637,17 +574,7 @@ fun SettingsScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        ExpandableOptionPanel(
-                            icon = Icons.Filled.Tune,
-                            tint = RodaPurple,
-                            title = "Parâmetros mínimos do robô",
-                            summary = "R$ ${minPerKmDraft}/km • R$ ${minPerHourDraft}/h • Embarque ${maxPickupDraft}km",
-                            expanded = expandRobotRules,
-                            onToggle = { expandRobotRules = !expandRobotRules },
-                            testTag = "settings_robot_filters_toggle"
-                        ) {
+                        if (robotTab == 1) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = minPerKmDraft,
@@ -757,7 +684,6 @@ fun SettingsScreen(
                                             badPerKmBrl = (greatKm * 0.45).coerceAtLeast(0.1)
                                         )
                                     }
-                                    expandRobotRules = false
                                 },
                                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_save_robot_button"),
                                 shape = RoundedCornerShape(14.dp),
@@ -766,9 +692,68 @@ fun SettingsScreen(
                                 Text("Salvar Regras do Robô")
                             }
                         }
+
+                        if (robotTab == 2) {
+                            if (runtime.captureEvents.isEmpty()) {
+                                Text(
+                                    text = "Nenhuma captura registrada ainda. A leitura automática funciona sempre que autorizada pelo ADM.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMuted
+                                )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    runtime.captureEvents.take(10).forEach { ev ->
+                                        val evColor = when (ev.action) {
+                                            "AUTO_ACEITA" -> ProfitGreen
+                                            "BLOQUEADA_GATE", "BLOQUEADA_HARDLOCK", "BLOQUEADA_ADMIN" -> AlertRed
+                                            else -> RodaYellow
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MidnightBg,
+                                            border = BorderStroke(1.dp, evColor.copy(alpha = 0.4f))
+                                        ) {
+                                            Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text(
+                                                        text = "${ev.platformName} • ${ev.action}",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = evColor
+                                                    )
+                                                    Text(
+                                                        text = RodaFormatters.timeOnly(ev.timestampMillis),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = TextMuted
+                                                    )
+                                                }
+                                                if (ev.fareBrl > 0.0 || ev.totalKm > 0.0) {
+                                                    val durLabel = RodaFormatters.durationMinutes(ev.durationMinutes, ev.etaEstimated)
+                                                    Text(
+                                                        text = "${RodaFormatters.brl(ev.fareBrl)} • ${RodaFormatters.km(ev.totalKm)} • $durLabel",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = TextPrimary
+                                                    )
+                                                }
+                                                if (ev.reason.isNotBlank()) {
+                                                    Text(
+                                                        text = ev.reason,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = TextSecondary,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-
             }
 
             SettingsPage.NEIGHBORHOODS -> {
@@ -792,17 +777,18 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
 
-                        ExpandableOptionPanel(
-                            icon = Icons.Filled.AddLocationAlt,
-                            tint = RodaYellow,
-                            title = "Cadastrar novo bairro",
-                            summary = "Classifique como Bom, Médio ou Ruim",
-                            expanded = expandAddNeighborhood,
-                            onToggle = { expandAddNeighborhood = !expandAddNeighborhood },
-                            testTag = "settings_add_neighborhood_toggle"
-                        ) {
+                        SettingsTabStrip(
+                            tabs = listOf("Mapeados", "Novo bairro"),
+                            selectedIndex = neighborhoodTab,
+                            onSelect = { neighborhoodTab = it },
+                            testTagPrefix = "settings_neighborhood_tab"
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        if (neighborhoodTab == 1) {
                             OutlinedTextField(
                                 value = newNeighborhoodName,
                                 onValueChange = { newNeighborhoodName = it },
@@ -844,7 +830,7 @@ fun SettingsScreen(
                                         onUpsertNeighborhoodRule(0L, newNeighborhoodName, newNeighborhoodRisk, newNeighborhoodNote)
                                         newNeighborhoodName = ""
                                         newNeighborhoodNote = ""
-                                        expandAddNeighborhood = false
+                                        neighborhoodTab = 0
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_add_neighborhood_button"),
@@ -855,12 +841,14 @@ fun SettingsScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Adicionar Bairro")
                             }
-                        }
-
-                        if (uiState.neighborhoodRules.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            HorizontalDivider(color = BorderNavy)
-                            Spacer(modifier = Modifier.height(8.dp))
+                        } else {
+                            if (uiState.neighborhoodRules.isEmpty()) {
+                                Text(
+                                    text = "Nenhum bairro mapeado ainda. Use a aba Novo bairro para cadastrar.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextMuted
+                                )
+                            }
                             uiState.neighborhoodRules.forEach { rule ->
                                 val risk = runCatching { NeighborhoodRisk.valueOf(rule.riskLevel) }.getOrDefault(NeighborhoodRisk.MEDIO)
                                 val rColor = neighborhoodRiskColor(risk)
@@ -894,344 +882,7 @@ fun SettingsScreen(
                 }
             }
 
-            SettingsPage.VEHICLE -> {
-                val toNum = { s: String -> s.replace(',', '.').toDoubleOrNull() ?: 0.0 }
-                val consumption = toNum(refConsumption)
-                val fuelPrice = toNum(fuelPricePerLiter)
-                val fuelPerKm = if (consumption > 0.0 && fuelPrice > 0.0) fuelPrice / consumption else 0.0
-                val kmMonth = toNum(monthlyKm).takeIf { it >= 100.0 } ?: 3000.0
-                val wearPerKm = (toNum(maintenanceMonthly) + toNum(tiresYearly) / 12.0) / kmMonth +
-                    toNum(depreciationPerKm)
-                val days = toNum(workDaysPerMonth).takeIf { it >= 1.0 } ?: 26.0
-                val fixedMonthly = toNum(financingMonthly) +
-                    (toNum(insuranceYearly) + toNum(ipvaYearly)) / 12.0
-                val fixedPerDay = fixedMonthly / days
-                val fixedPerKm = fixedMonthly / kmMonth
-                val totalPerKm = fuelPerKm + wearPerKm + fixedPerKm
-
-                item {
-                    RodaNorteCard(modifier = Modifier.testTag("settings_vehicle_card")) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.DirectionsCar, contentDescription = null, tint = RodaPurple)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                "Quanto custa rodar",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = TextPrimary
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            "Coloque os valores que você já paga. O app divide pelos km e usa esse custo no lucro de cada corrida.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextMuted
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MidnightBg,
-                            border = BorderStroke(1.dp, RodaYellow.copy(alpha = 0.55f)),
-                            modifier = Modifier.fillMaxWidth().testTag("settings_vehicle_cost_summary")
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Text(
-                                    "CUSTO POR KM",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondary
-                                )
-                                Text(
-                                    "R$ ${"%.2f".format(totalPerKm).replace('.', ',')}",
-                                    style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontWeight = FontWeight.ExtraBold
-                                    ),
-                                    color = RodaYellow
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    "Combustível ${"%.2f".format(fuelPerKm).replace('.', ',')} • " +
-                                        "Desgaste ${"%.2f".format(wearPerKm).replace('.', ',')} • " +
-                                        "Fixos ${"%.2f".format(fixedPerKm).replace('.', ',')}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextMuted
-                                )
-                                Text(
-                                    "Custo fixo: R$ ${"%.2f".format(fixedPerDay).replace('.', ',')} por dia trabalhado",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextMuted
-                                )
-                                if (totalPerKm <= 0.0) {
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        "Preencha consumo e preço do combustível para começar.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = AlertAmber
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Text(
-                            "1. COMBUSTÍVEL",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = refConsumption,
-                                onValueChange = { refConsumption = it },
-                                label = { Text("Consumo (km/L)") },
-                                supportingText = { Text("Ex.: 8", style = MaterialTheme.typography.labelSmall) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f).testTag("settings_fuel_consumption_input"),
-                                colors = settingsFieldColors()
-                            )
-                            OutlinedTextField(
-                                value = fuelPricePerLiter,
-                                onValueChange = { fuelPricePerLiter = it },
-                                label = { Text("Preço do litro (R$)") },
-                                supportingText = { Text("Ex.: 6,00", style = MaterialTheme.typography.labelSmall) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f).testTag("settings_fuel_price_input"),
-                                colors = settingsFieldColors()
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            "2. MANUTENÇÃO E PNEUS",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = maintenanceMonthly,
-                                onValueChange = { maintenanceMonthly = it },
-                                label = { Text("Manutenção/mês") },
-                                supportingText = { Text("Óleo, revisão, freio", style = MaterialTheme.typography.labelSmall) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                                colors = settingsFieldColors()
-                            )
-                            OutlinedTextField(
-                                value = tiresYearly,
-                                onValueChange = { tiresYearly = it },
-                                label = { Text("Pneus (R$/ano)") },
-                                supportingText = { Text("Jogo de pneus no ano", style = MaterialTheme.typography.labelSmall) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f),
-                                colors = settingsFieldColors()
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            "3. CUSTOS FIXOS",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = financingMonthly,
-                                onValueChange = { financingMonthly = it },
-                                label = { Text("Financiamento/mês") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f).testTag("settings_financing_input"),
-                                colors = settingsFieldColors()
-                            )
-                            OutlinedTextField(
-                                value = insuranceYearly,
-                                onValueChange = { insuranceYearly = it },
-                                label = { Text("Seguro (R$/ano)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f).testTag("settings_insurance_input"),
-                                colors = settingsFieldColors()
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = ipvaYearly,
-                                onValueChange = { ipvaYearly = it },
-                                label = { Text("IPVA (R$/ano)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f).testTag("settings_ipva_input"),
-                                colors = settingsFieldColors()
-                            )
-                            OutlinedTextField(
-                                value = workDaysPerMonth,
-                                onValueChange = { workDaysPerMonth = it.filter { ch -> ch.isDigit() }.take(2) },
-                                label = { Text("Dias/mês") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f).testTag("settings_workdays_input"),
-                                colors = settingsFieldColors()
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            "4. QUANTO VOCÊ RODA",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OutlinedTextField(
-                            value = monthlyKm,
-                            onValueChange = { monthlyKm = it },
-                            label = { Text("Km por mês") },
-                            supportingText = {
-                                Text(
-                                    "Usado para dividir manutenção, pneus e fixos",
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("settings_monthly_km_input"),
-                            colors = settingsFieldColors()
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        ExpandableOptionPanel(
-                            icon = Icons.Filled.DirectionsCar,
-                            tint = RodaPurple,
-                            title = "Dados do veículo (opcional)",
-                            summary = listOf(model, plate).filter { it.isNotBlank() }
-                                .joinToString(" • ")
-                                .ifBlank { "Modelo, placa, odômetro" },
-                            expanded = expandVehicleEnergy,
-                            onToggle = { expandVehicleEnergy = !expandVehicleEnergy }
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = model,
-                                    onValueChange = { model = it },
-                                    label = { Text("Modelo") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1.4f),
-                                    colors = settingsFieldColors()
-                                )
-                                OutlinedTextField(
-                                    value = plate,
-                                    onValueChange = { plate = it },
-                                    label = { Text("Placa") },
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    colors = settingsFieldColors()
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = currentOdometer,
-                                onValueChange = { currentOdometer = it },
-                                label = { Text("Odômetro atual (km)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("settings_vehicle_odometer_input"),
-                                colors = settingsFieldColors()
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text("COMBUSTÍVEL", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                            Spacer(modifier = Modifier.height(6.dp))
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                VehiclePropulsionType.entries.forEach { type ->
-                                    FilterChip(
-                                        selected = propulsionType == type,
-                                        onClick = { propulsionType = type },
-                                        label = { Text(type.displayName, fontSize = 12.sp) },
-                                        modifier = Modifier.testTag("settings_propulsion_${type.name.lowercase()}"),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = if (type == VehiclePropulsionType.ELECTRIC) ProfitGreen else RodaYellow,
-                                            selectedLabelColor = MidnightBg,
-                                            containerColor = MidnightBg,
-                                            labelColor = TextSecondary
-                                        )
-                                    )
-                                }
-                            }
-                            if (propulsionType == VehiclePropulsionType.ELECTRIC || propulsionType == VehiclePropulsionType.HYBRID) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = batteryCapacityKwh,
-                                        onValueChange = { batteryCapacityKwh = it },
-                                        label = { Text("Bateria (kWh)") },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f).testTag("settings_ev_battery_input"),
-                                        colors = settingsFieldColors()
-                                    )
-                                    OutlinedTextField(
-                                        value = refEfficiencyKwh,
-                                        onValueChange = { refEfficiencyKwh = it },
-                                        label = { Text("Consumo (km/kWh)") },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f).testTag("settings_ev_efficiency_input"),
-                                        colors = settingsFieldColors()
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = tankLiters,
-                                onValueChange = { tankLiters = it },
-                                label = { Text("Tanque (L)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = settingsFieldColors()
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Button(
-                            onClick = {
-                                onSaveFullVehicleProfile(
-                                    model,
-                                    plate,
-                                    tankLiters.replace(',', '.').toDoubleOrNull() ?: 50.0,
-                                    refConsumption.replace(',', '.').toDoubleOrNull() ?: 0.0,
-                                    fixedPerDay,
-                                    toNum(maintenanceMonthly) / kmMonth,
-                                    propulsionType,
-                                    currentOdometer.replace(',', '.').toDoubleOrNull() ?: 0.0,
-                                    batteryCapacityKwh.replace(',', '.').toDoubleOrNull() ?: 60.0,
-                                    refEfficiencyKwh.replace(',', '.').toDoubleOrNull() ?: 6.5,
-                                    0.0,
-                                    toNum(depreciationPerKm),
-                                    fuelPricePerLiter.replace(',', '.').toDoubleOrNull() ?: 0.0,
-                                    financingMonthly.replace(',', '.').toDoubleOrNull() ?: 0.0,
-                                    insuranceYearly.replace(',', '.').toDoubleOrNull() ?: 0.0,
-                                    ipvaYearly.replace(',', '.').toDoubleOrNull() ?: 0.0,
-                                    workDaysPerMonth.toIntOrNull() ?: 26,
-                                    toNum(maintenanceMonthly),
-                                    toNum(tiresYearly),
-                                    kmMonth
-                                )
-                            },
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_save_vehicle_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = RodaYellow, contentColor = MidnightBg)
-                        ) {
-                            Text("Salvar custo do veículo", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
-            }
+            SettingsPage.VEHICLE -> Unit
 
             SettingsPage.GOALS -> {
                 item {
@@ -1252,18 +903,28 @@ fun SettingsScreen(
                             permissionsSnapshot.batteryOptimizationIgnored,
                             permissionsSnapshot.accessibilityEnabled
                         ).count { it }
-                        ExpandableOptionPanel(
-                            icon = Icons.Filled.Shield,
-                            tint = if (permissionsSnapshot.allCriticalGranted) ProfitGreen else RodaYellow,
-                            title = "Permissões do Semáforo & Robô",
-                            summary = "$grantedCount de 5 ativas • ${if (permissionsSnapshot.allCriticalGranted) "Pronto" else "Toque para liberar"}",
-                            expanded = expandPermissionsList,
-                            onToggle = {
-                                permissionsSnapshot = SystemPermissionsHelper.checkAll(context)
-                                expandPermissionsList = !expandPermissionsList
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.Shield,
+                                contentDescription = null,
+                                tint = if (permissionsSnapshot.allCriticalGranted) ProfitGreen else RodaYellow
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    "Permissões do Semáforo & Robô",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = TextPrimary
+                                )
+                                Text(
+                                    "$grantedCount de 5 ativas • ${if (permissionsSnapshot.allCriticalGranted) "Pronto" else "Toque em Ativar" }",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted
+                                )
                             }
-                        ) {
-                            PermissionStatusRow(
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        PermissionStatusRow(
                                 label = "Localização GPS (km automático)",
                                 granted = permissionsSnapshot.locationGranted,
                                 actionLabel = "Permitir",
@@ -1313,7 +974,6 @@ fun SettingsScreen(
                                 actionLabel = "Configurar",
                                 onAction = { SystemPermissionsHelper.openAccessibilitySettings(context) }
                             )
-                        }
                     }
                 }
             }
@@ -1385,75 +1045,6 @@ fun SettingsScreen(
                     }
                 }
 
-
-                item {
-                    RodaNorteCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Filled.Fingerprint, contentDescription = null, tint = RodaYellow)
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text("Autenticação Biométrica", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                                    Text(
-                                        text = when (uiState.biometricHardwareStatus) {
-                                            BiometricHardwareStatus.AVAILABLE -> "Digital ou face ativa neste aparelho"
-                                            BiometricHardwareStatus.NONE_ENROLLED -> "Cadastre uma biometria no Android"
-                                            BiometricHardwareStatus.UNAVAILABLE -> "Sensor indisponível neste aparelho"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextMuted
-                                    )
-                                }
-                            }
-                            Switch(
-                                checked = uiState.isBiometricEnabled,
-                                enabled = uiState.biometricHardwareStatus == BiometricHardwareStatus.AVAILABLE,
-                                onCheckedChange = onToggleBiometric,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = MidnightBg,
-                                    checkedTrackColor = RodaYellow
-                                ),
-                                modifier = Modifier.testTag("settings_biometric_switch")
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        ExpandableOptionPanel(
-                            icon = Icons.Filled.Https,
-                            tint = ProfitGreen,
-                            title = "Conexão Backend HTTPS",
-                            summary = httpsInput.ifBlank { "Servidor não configurado" },
-                            expanded = expandServerConfig,
-                            onToggle = { expandServerConfig = !expandServerConfig }
-                        ) {
-                            OutlinedTextField(
-                                value = httpsInput,
-                                onValueChange = { httpsInput = it },
-                                label = { Text("URL HTTPS do servidor / túnel") },
-                                placeholder = { Text("https://seu-tunel.trycloudflare.com/") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = settingsFieldColors()
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedButton(
-                                onClick = {
-                                    onUpdateHttpsUrl(httpsInput)
-                                    expandServerConfig = false
-                                },
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Text("Atualizar URL HTTPS", color = TextPrimary)
-                            }
-                        }
-                    }
-                }
 
                 item {
                     AppUpdateSettingsCard(manager = appUpdateManager)

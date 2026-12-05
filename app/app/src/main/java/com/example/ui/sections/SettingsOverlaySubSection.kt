@@ -1,5 +1,6 @@
 package com.example.ui.sections
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -25,14 +26,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
@@ -54,6 +58,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -113,44 +118,179 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlin.math.roundToInt
 
+private enum class OverlayPage(
+    val title: String,
+    val icon: ImageVector,
+    val accent: Color
+) {
+    MODEL("Modelo & opacidade", Icons.Filled.Layers, RodaPurple),
+    POSITION("Posição na tela", Icons.Filled.Speed, ProfitGreen),
+    TIMING("Tempo & registro", Icons.Filled.Timer, ProfitGreen),
+    PROFIT("Exibição de lucro", Icons.Filled.AttachMoney, RodaYellow),
+    COSTS("Custos considerados", Icons.Filled.Tune, RodaPurple),
+    PREVIEW("Preview & teste", Icons.Filled.Visibility, ProfitGreen)
+}
+
+@Composable
+private fun OverlayPageHeader(
+    title: String,
+    onBack: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier.testTag("settings_overlay_back")
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Voltar",
+                tint = TextPrimary
+            )
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+            color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun OverlaySettingsMenu(
+    config: RideEvaluationConfig,
+    onOpen: (OverlayPage) -> Unit
+) {
+    val activeCosts = listOf(
+        config.includeFuelCost,
+        config.includeMaintenanceCost,
+        config.includeFixedCost
+    ).count { it }
+    val subtitles = mapOf(
+        OverlayPage.MODEL to "${config.overlayStyle.shortLabel} • ${config.overlayOpacityPercent}%",
+        OverlayPage.POSITION to "X:${config.overlayPositionXPercent}% • Y:${config.overlayPositionYPercent}%",
+        OverlayPage.TIMING to "${config.overlayDurationSeconds}s • ${config.registrationMode.label}",
+        OverlayPage.PROFIT to "${config.profitDisplayMode.label} • ${config.evaluationCriterion.label}",
+        OverlayPage.COSTS to "$activeCosts de 3 custos ativos",
+        OverlayPage.PREVIEW to "Ver e testar o overlay"
+    )
+    val cardBg = Color(0xFF131A2E)
+    val cardBorder = Color(0xFF232C45)
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = "Escolha uma categoria para ajustar sem rolar uma tela gigante.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextMuted
+        )
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = cardBg,
+            border = BorderStroke(1.dp, cardBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column {
+                OverlayPage.entries.forEachIndexed { index, page ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 64.dp)
+                            .clickable { onOpen(page) }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = page.accent.copy(alpha = 0.16f),
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = page.icon,
+                                contentDescription = null,
+                                tint = page.accent,
+                                modifier = Modifier.padding(9.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = page.title,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = subtitles[page].orEmpty(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Filled.ChevronRight,
+                            contentDescription = null,
+                            tint = TextMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    if (index < OverlayPage.entries.lastIndex) {
+                        HorizontalDivider(
+                            color = cardBorder.copy(alpha = 0.7f),
+                            modifier = Modifier.padding(start = 64.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsOverlaySubSection(
     config: RideEvaluationConfig,
     overlayPermissionGranted: Boolean,
-    onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit
+    onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
+    onExit: () -> Unit
 ) {
     val context = LocalContext.current
     var previewGrade by remember { mutableStateOf(SemaphoreGrade.OTIMA) }
     var showPreviewDrawer by rememberSaveable { mutableStateOf(false) }
+    var activePage by rememberSaveable { mutableStateOf<OverlayPage?>(null) }
 
-    var expandTimingAndMode by rememberSaveable { mutableStateOf(true) }
-    var expandProfitAndCriteria by rememberSaveable { mutableStateOf(false) }
-    var expandCosts by rememberSaveable { mutableStateOf(false) }
+    BackHandler {
+        if (activePage != null) {
+            activePage = null
+        } else {
+            onExit()
+        }
+    }
+
+    if (activePage == null) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OverlayPageHeader(title = "Overlay & Semáforo", onBack = onExit)
+            OverlaySettingsMenu(
+                config = config,
+                onOpen = { activePage = it }
+            )
+        }
+        return
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        OverlayPageHeader(
+            title = activePage?.title.orEmpty(),
+            onBack = { activePage = null }
+        )
+
+        if (activePage != OverlayPage.PREVIEW) {
         RodaNorteCard(modifier = Modifier.testTag("settings_overlay_behavior_card")) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QuickActionIconBadge(icon = Icons.Filled.Layers, tint = RodaPurple, size = 32.dp)
-                    Column {
-                        Text("Ajustes do overlay", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                        Text(
-                            "${config.overlayStyle.shortLabel} • ${config.overlayOpacityPercent}% • X:${config.overlayPositionXPercent}% Y:${config.overlayPositionYPercent}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = RodaYellow
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (activePage == OverlayPage.MODEL) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -238,7 +378,8 @@ fun SettingsOverlaySubSection(
                                 )
                             }
                         }
-                HorizontalDivider(color = BorderNavy)
+                }
+                if (activePage == OverlayPage.POSITION) {
                         OverlayPositionPickerSection(
                             posXPercent = config.overlayPositionXPercent,
                             posYPercent = config.overlayPositionYPercent,
@@ -252,19 +393,15 @@ fun SettingsOverlaySubSection(
                                 }
                             }
                         )
-                HorizontalDivider(color = BorderNavy)
+                }
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            ExpandableOptionPanel(
-                                icon = Icons.Filled.Timer,
-                                tint = ProfitGreen,
-                                title = "Tempo na tela & Modo de registro",
-                                summary = "${config.overlayDurationSeconds}s • ${config.registrationMode.label}",
-                                expanded = expandTimingAndMode,
-                                onToggle = { expandTimingAndMode = !expandTimingAndMode },
-                                testTag = "settings_rules_timing_toggle"
+                            if (activePage == OverlayPage.TIMING) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -319,15 +456,12 @@ fun SettingsOverlaySubSection(
                                     )
                                 }
                             }
+                            }
 
-                            ExpandableOptionPanel(
-                                icon = Icons.Filled.AttachMoney,
-                                tint = RodaYellow,
-                                title = "Exibição de lucro & Critério",
-                                summary = "${config.profitDisplayMode.label} • ${config.evaluationCriterion.label}",
-                                expanded = expandProfitAndCriteria,
-                                onToggle = { expandProfitAndCriteria = !expandProfitAndCriteria },
-                                testTag = "settings_rules_profit_toggle"
+                            if (activePage == OverlayPage.PROFIT) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text("EXIBIÇÃO DO LUCRO", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                                 Spacer(modifier = Modifier.height(6.dp))
@@ -374,20 +508,12 @@ fun SettingsOverlaySubSection(
                                     }
                                 }
                             }
+                            }
 
-                            val activeCostsCount = listOf(
-                                config.includeFuelCost,
-                                config.includeMaintenanceCost,
-                                config.includeFixedCost
-                            ).count { it }
-                            ExpandableOptionPanel(
-                                icon = Icons.Filled.Tune,
-                                tint = RodaPurple,
-                                title = "Custos considerados",
-                                summary = "$activeCostsCount de 3 custos ativos",
-                                expanded = expandCosts,
-                                onToggle = { expandCosts = !expandCosts },
-                                testTag = "settings_rules_costs_toggle"
+                            if (activePage == OverlayPage.COSTS) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 CostToggleRow(
                                     title = "Combustível / Recarga",
@@ -405,10 +531,13 @@ fun SettingsOverlaySubSection(
                                     onCheckedChange = { checked -> onUpdateOverlayConfig { it.copy(includeFixedCost = checked) } }
                                 )
                             }
+                            }
                         }
             }
         }
+        }
 
+        if (activePage == OverlayPage.PREVIEW) {
         // Botão limpo para abrir o Preview ao Vivo + Teste do Overlay Flutuante (zero poluição quando fechado)
         RodaNorteCard(modifier = Modifier.testTag("settings_overlay_preview_card")) {
             Row(
@@ -533,80 +662,6 @@ fun SettingsOverlaySubSection(
         }
     }
 }
-
-@Composable
-internal fun ExpandableOptionPanel(
-    icon: ImageVector,
-    tint: Color,
-    title: String,
-    summary: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    testTag: String? = null,
-    content: @Composable () -> Unit
-) {
-    val arrowRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(200),
-        label = "expand_arrow"
-    )
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .let { base -> if (testTag != null) base.testTag(testTag) else base },
-        shape = RoundedCornerShape(16.dp),
-        color = MidnightBg.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, if (expanded) RodaPurpleBorder else BorderNavy)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggle() }
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                QuickActionIconBadge(icon = icon, tint = tint, size = 34.dp)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = summary,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (expanded) RodaYellow else TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Filled.KeyboardArrowDown,
-                    contentDescription = if (expanded) "Recolher opções" else "Abrir opções",
-                    tint = TextSecondary,
-                    modifier = Modifier.rotate(arrowRotation)
-                )
-            }
-
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
-                ) {
-                    content()
-                }
-            }
-        }
-    }
 }
 
 private fun buildPreviewEvaluation(grade: SemaphoreGrade, autoAcceptEnabled: Boolean): RideEvaluationResult = when (grade) {
