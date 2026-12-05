@@ -80,6 +80,55 @@ sideload com ressalvas.
   essas contas/apps configurados. A lógica foi validada por compilação e testes unitários, não
   por corrida real.
 
+## 2.1 Atualização automática e notificações
+
+### Implementado
+
+- `AppUpdateManager` já baixava, validava SHA-256 e instalava; agora tem gatilho automático:
+  - checagem ao abrir o app (`MainActivity.onStart`);
+  - loop a cada 15 min no processo (`RodaNorteApp`).
+- Quando há versão nova, `UpdateNotificationHelper` publica notificação no canal
+  `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
+  SHA-256 e chama o instalador do Android via FileProvider.
+- Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
+- `versionCode` 241 / `versionName` 2.7.0.
+- Teste real no BlueStacks: release temporária 999 publicada, notificação
+  “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
+  removida em seguida e dados do app limpos para não envenenar a próxima versão.
+
+### Notificações do painel
+
+- `PanelNotificationHelper` transforma os itens de `/api/v1/notifications` em notificações do
+  sistema no canal `rodanorte_panel`, com deduplicação por `createdAtMillis`.
+- O sync do painel chama o helper após gravar as notificações no Room.
+- É polling, não FCM push. Push real exigiria Firebase Cloud Messaging e chave de servidor.
+
+### Pendente
+
+- O app 240 atual não tem o recurso; é preciso instalar 241 uma vez manualmente. A partir de
+  242, a notificação automática funciona.
+- A notificação de aviso do painel foi implementada, mas não validada manualmente com um
+  motorista logado no BlueStacks.
+
+## 2.2 GPS e estabilidade
+
+### Corrigido
+
+- `LiveJourneyGpsTracker` agora serializa o processamento com `Mutex`: fixes próximos não
+  contam o mesmo trecho duas vezes.
+- Rejeita localização simulada (`isMock`/`isFromMockProvider`).
+- Rejeita fix antigo (> 90 s) para não usar `lastLocation` de horas atrás como âncora.
+- Distância mínima passa a acompanhar a precisão (75% da accuracy): com ±60 m, 30 m é ruído;
+  60 m é movimento.
+- Salto máximo passa a acompanhar o tempo entre fixes (até 180 km/h), em vez de aceitar 2,5 km
+  em um único tick.
+- Testes JVM cobrem jitter, precisão ruim, teleporte, gap longo e precisão dinâmica.
+
+### Pendente
+
+- Teste em rua com celular físico; o BlueStacks não simula deslocamento real de GPS.
+- O app ainda usa `LocationManager` como fallback; o caminho principal é Fused.
+
 ## 3. Segurança
 
 ### Pontos fortes confirmados
@@ -108,7 +157,8 @@ sideload com ressalvas.
 | Banco Room local sem criptografia em repouso | MÉDIO | App-privado + backup off; avaliar SQLCipher |
 | Auditoria visual completa não concluída | MÉDIO | Pendente |
 | Abas de configuração ainda misturam assuntos | MÉDIO | Pendente |
-| Auto-update via `REQUEST_INSTALL_PACKAGES` fora da Play | MÉDIO | Depende do canal de distribuição |
+| Auto-update via `REQUEST_INSTALL_PACKAGES` fora da Play | MÉDIO | Implementado; depende do canal de distribuição |
+| Avisos do painel dependem de polling, sem FCM push | BAIXO | Implementado por sync; push real é opcional |
 
 Nenhuma credencial de servidor foi encontrada exposta no código ou no Git. A chave do Firebase
 em `app/app/google-services.json` é uma chave de cliente (não `service_role`) e deve ser
@@ -122,13 +172,15 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: download pelo túnel validado, 27,28 MB, SHA-256
-  `0d511505dbc3057b1add5fa4dfbb23bab5780ea9ac25defcac88e8f75b25053a`.
+- APK público: release 241, download pelo túnel validado, 25,97 MB, SHA-256
+  `2a0d3cb383fdebeb6f0bb39c280f44151fce65374cba167e251c4d436ee3e5fc`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Já
   desvinculou? Validar novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu
   `+55 69 99317-7676`.
+- BlueStacks: notificação de atualização confirmada via `dumpsys notification`
+  (“Atualização RodaNorte 999 disponível”) com a release temporária 999, depois removida.
 - Não executado: corrida real com auto-aceite, build release assinado, comparação com celular
-  físico.
+  físico, notificação de aviso do painel com motorista logado.
 
 ## 5. Comparação emulador x celular
 
@@ -178,13 +230,18 @@ fluxo de licença e da trava do robô.
 - `afa73c7` — runtime único e trava persistente entre reinícios.
 - `fab1222` — abastecimento com litros calculados e botão único.
 - `91db3b7` — alturas responsivas na tela de login.
+- `df17faf` — GPS serializado, sem mock/antigo e salto limitado pelo tempo.
+- `1c05622` — atualização automática com notificação/instalador e avisos do painel.
 - `682fdaa` — desenho do robô novo, abas e abastecimento (spec).
 
 ## 10. Próximos passos recomendados
 
-1. Testar o APK em celular físico, mesma versão do BlueStacks.
-2. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
-3. Implementar as 6 abas de Configurações do desenho aprovado.
-4. Concluir o `RobotEngine`/política e testar com ofertas reais em ambiente controlado.
-5. Gerar release assinado com o keystore de produção, habilitar R8 e testar.
-6. Revisar a política de distribuição do auto-aceite antes de qualquer publicação.
+1. Instalar a versão 241 uma vez (o 240 não tem o auto-update); depois a 242 já notifica.
+2. Testar o APK em celular físico, mesma versão do BlueStacks.
+3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
+4. Implementar as 6 abas de Configurações do desenho aprovado.
+5. Concluir o `RobotEngine`/política e testar com ofertas reais em ambiente controlado.
+6. Testar GPS em rua com celular físico (mock e saltos já cobertos em teste).
+7. Opcional: trocar polling de notificações por FCM push.
+8. Gerar release assinado com o keystore de produção, habilitar R8 e testar.
+9. Revisar a política de distribuição do auto-aceite antes de qualquer publicação.
