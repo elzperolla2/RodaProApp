@@ -34,12 +34,21 @@ sideload com ressalvas.
   fonte.
 - WhatsApp corrigido para `69993177676` / `(69) 99317-7676`; link verificado no navegador:
   `https://wa.me/5569993177676`.
-- A tela de login ganhou modo compacto fixo (`BoxWithConstraints`, até 1000dp): o hero, o
-  título, o banner, o texto de validação e os blocos secundários (biometria, WhatsApp, rodapé,
-  ajuda) são ocultados quando o formulário abre. Os seis campos e o botão couberam inteiros em
-  720x1280, sem rolagem; em telas altas o layout espaçoso continua.
 - O fluxo de cadastro foi testado em 720x1280 e 1080x2400; no BlueStacks o formulário completo
   ficou visível de uma vez.
+- A foto das torres agora usa a proporção original (3:2) com corte de apenas 10%: aparece quase
+  inteira na abertura e no login, com a marca no canto inferior esquerdo e gradiente suave.
+  Antes ela era uma faixa de 72-160dp e cortava as caixas d'água.
+- O conteúdo é centralizado no espaço disponível. Em telas baixas (360x640dp), o cadastro ocupa
+  a tela, o rodapé e o link do servidor saem de cena e o botão "Criar conta e entrar" fica
+  visível sem rolagem.
+- O campo da chave ganhou etiqueta flutuante e, em telas estreitas, fonte 12sp sem ícone para a
+  chave inteira caber. Depois de validada, vira a faixa compacta "Chave RA-... validada" com
+  botão **Alterar**.
+- O rodapé "Desenvolvido por Eliezer Nardi" fica fixo logo acima da curva da rodovia; é ocultado
+  apenas no cadastro em telas muito baixas, para não cobrir o botão.
+- Validado no BlueStacks em 720x1280 (480x853dp) e 540x960 (360x640dp): abertura, login,
+  conflito de aparelho e cadastro completo sem cortes.
 
 ### Pendente
 
@@ -95,7 +104,7 @@ sideload com ressalvas.
   `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
   SHA-256 e chama o instalador do Android via FileProvider.
 - Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
-- `versionCode` 241 / `versionName` 2.7.0.
+- `versionCode` 242 / `versionName` 2.7.1.
 - Teste real no BlueStacks: release temporária 999 publicada, notificação
   “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
   removida em seguida e dados do app limpos para não envenenar a próxima versão.
@@ -123,8 +132,8 @@ sideload com ressalvas.
 
 ### Pendente
 
-- O app 240 atual não tem o recurso; é preciso instalar 241 uma vez manualmente. A partir de
-  242, a notificação automática funciona.
+- O app 240 atual não tem o recurso; é preciso instalar a 242 uma vez manualmente. A partir da
+  243, a notificação automática funciona.
 - A notificação de aviso do painel foi implementada, mas não validada manualmente com um
   motorista logado no BlueStacks.
 
@@ -204,11 +213,13 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 241, download pelo túnel validado, 26,19 MB, SHA-256
-  `8fe20f275ccccd73260db16a0be33a1cb6744581f8c8be1cfc465d465fb5e36e`.
-- BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Já
-  desvinculou? Validar novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu
-  `+55 69 99317-7676`.
+- APK público: release 242, download pelo túnel validado, 26,09 MB, SHA-256
+  `ede8086f3e6ed188cb79af4bcd62a7164f73715847f4d629205ac993d3b6db43`.
+- BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Validar
+  novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu `+55 69 99317-7676`.
+- BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, cadastro
+  completo visível (o rodapé e o link do servidor saem de cena em 360x640dp) e login curto
+  centralizado.
 - BlueStacks: notificação de atualização confirmada via `dumpsys notification`
   (“Atualização RodaNorte 999 disponível”) com a release temporária 999, depois removida.
 - Notificação de oferta: implementada; não validada com oferta real (BlueStacks sem apps de
@@ -218,8 +229,9 @@ restrita no console.
 
 ## 5. Comparação emulador x celular
 
-- BlueStacks (720x1280, Android 9) e AVD (1080x2400, Android 15): a tela de login rola e
-  mantém campos/botões alcançáveis; o formulário completo exige rolagem no BlueStacks.
+- BlueStacks (720x1280, Android 9) e AVD (1080x2400, Android 15): a tela de login foi
+  reestruturada; em 720x1280 e 540x960 o cadastro completo ficou visível, com o conteúdo
+  centralizado e a foto das torres quase inteira na abertura.
 - O mesmo APK foi usado nos dois ambientes.
 - O celular físico ainda não foi comparado; é o próximo passo para validar fontes, margens e
   teclado em densidade real.
@@ -267,6 +279,7 @@ fluxo de licença e da trava do robô.
 - `df17faf` — GPS serializado, sem mock/antigo e salto limitado pelo tempo.
 - `1c05622` — atualização automática com notificação/instalador e avisos do painel.
 - `93cd127` — login compacto e fixo em telas de até 1000dp.
+- `be7e386` — foto das torres quase inteira, marca no canto inferior e cadastro sem cortes em telas pequenas.
 - `905bc11` — notificação de oferta com rota e canais de segundo plano silenciosos.
 - `16b9646` — tabela de corridas com CSV/JSON para IA.
 - `7ea6e83` — actions de mapa exclusivas por oferta.
@@ -275,7 +288,7 @@ fluxo de licença e da trava do robô.
 
 ## 10. Próximos passos recomendados
 
-1. Instalar a versão 241 uma vez (o 240 não tem o auto-update); depois a 242 já notifica.
+1. Instalar a versão 242 uma vez (o 240 não tem o auto-update); depois a 243 já notifica.
 2. Testar o APK em celular físico, mesma versão do BlueStacks.
 3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
 4. Implementar as 6 abas de Configurações do desenho aprovado.
