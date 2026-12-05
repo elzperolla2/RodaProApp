@@ -49,7 +49,14 @@ Os agentes customizados negam acesso fora do projeto e leitura de `.env`, keysto
 ## Skills
 
 Packs instalados: Matt Pocock, Superpowers, Chris Banes, Supabase, Graphify, UI UX Pro Max,
-Addy Osmani, Ponytail, gstack e Last30Days.
+Addy Osmani, Ponytail e Last30Days.
+
+O gstack não foi instalado: o repositório tem cerca de 299 MB, exige `bun` (ausente neste
+ambiente) e seus comandos apontam para `~/.claude/skills`, o que não se aplica ao OpenCode.
+A navegação e os testes de interface ficam cobertos pelo MCP `playwright`.
+
+No Windows, o carregador procura o nome exato `SKILL.md`. Se um pack for copiado como
+`skill.md` (minúsculo), renomeie o arquivo; caso contrário a skill não aparece em `/api/skill`.
 
 Skills nativas do projeto:
 
@@ -72,9 +79,9 @@ Skills nativas do projeto:
 | `playwright` | global | conectado (headless) |
 | `youtube-transcript` | global | conectado |
 | `github` | projeto | conectado, token em `~/.secrets/github-token` |
-| `supabase` | projeto | precisa de login OAuth |
+| `supabase` | projeto | conectado |
 | `cloudflare` | projeto | precisa de login OAuth |
-| `sentry` | global | precisa de login OAuth |
+| `sentry` | global | conectado |
 | `exa` | global | desabilitado até definir `EXA_API_KEY` |
 | `render` | global | desabilitado até definir `RENDER_API_KEY` |
 
