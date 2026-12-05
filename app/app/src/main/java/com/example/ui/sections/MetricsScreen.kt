@@ -744,7 +744,7 @@ private fun PlatformsComparisonContent(
 
         if (breakdowns.isEmpty()) {
             Text(
-                "Compare Uber, 99, inDrive, Urbano e RápidoC assim que corridas forem registradas.",
+                "Compare as plataformas cadastradas no painel assim que corridas forem registradas.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextMuted
             )

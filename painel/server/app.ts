@@ -626,6 +626,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     revoked_reason: string | null;
     driver_id: string | null;
     client_name: string | null;
+    robot_enabled: number | null;
   };
 
   type LicenseDriverRow = {
@@ -1489,7 +1490,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         .prepare(
           `SELECT l.id, l.key_prefix, l.plan, l.duration_days, l.seats, l.status,
                   l.bound_devices, l.bound_at, l.expiry_ts, l.revoked, l.revoked_reason,
-                  l.client_name, l.client_phone, l.client_email, l.price_brl,
+                  l.client_name, l.client_phone, l.client_email, l.robot_enabled, l.price_brl,
                   l.discounted_price_brl, l.notes, l.affiliate_id, l.created_by,
                   l.driver_id, l.created_at, l.updated_at,
                   a.username as created_by_name,
@@ -1546,6 +1547,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
           : null;
       const notes = req.body?.notes ? String(req.body.notes).trim() : null;
       const affiliateId = req.body?.affiliateId ? String(req.body.affiliateId).trim() : null;
+      const robotEnabled = req.body?.robotEnabled === false ? 0 : 1;
 
       const generated = generateLicenseKey();
       const id = crypto.randomUUID();
@@ -1567,8 +1569,8 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       }
 
       db.prepare(
-        `INSERT INTO licenses (id, key_hash, key_sealed, key_prefix, plan, duration_days, seats, status, bound_devices, bound_at, expiry_ts, revoked, client_name, client_phone, client_email, price_brl, discounted_price_brl, notes, affiliate_id, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO licenses (id, key_hash, key_sealed, key_prefix, plan, duration_days, seats, status, bound_devices, bound_at, expiry_ts, revoked, client_name, client_phone, client_email, robot_enabled, price_brl, discounted_price_brl, notes, affiliate_id, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         id,
         generated.keyHash,
@@ -1584,6 +1586,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         clientName,
         clientPhone,
         clientEmail,
+        robotEnabled,
         priceBrl,
         discountedPriceBrl,
         notes,
@@ -1614,6 +1617,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         plan,
         durationDays,
         seats,
+        robotEnabled: Boolean(robotEnabled),
         status,
         expiryTs,
         clientName,
@@ -1640,12 +1644,13 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
           ? Number(req.body.priceBrl)
           : planMeta.defaultPriceBrl;
       const notes = req.body?.notes ? String(req.body.notes).trim() : 'Lote gerado no painel';
+      const robotEnabled = req.body?.robotEnabled === false ? 0 : 1;
       const nowIso = new Date().toISOString();
 
       const created: Array<{ id: string; rawKey: string; keyPrefix: string }> = [];
       const stmt = db.prepare(
-        `INSERT INTO licenses (id, key_hash, key_sealed, key_prefix, plan, duration_days, seats, status, bound_devices, revoked, price_brl, notes, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 1, 'unused', '[]', 0, ?, ?, ?, ?, ?)`
+        `INSERT INTO licenses (id, key_hash, key_sealed, key_prefix, plan, duration_days, seats, status, bound_devices, revoked, robot_enabled, price_brl, notes, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 1, 'unused', '[]', 0, ?, ?, ?, ?, ?, ?)`
       );
 
       for (let i = 0; i < count; i++) {
@@ -1658,6 +1663,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
           g.keyPrefix,
           plan,
           durationDays,
+          robotEnabled,
           priceBrl,
           notes,
           req.admin!.sub !== 'env-super' ? req.admin!.sub : null,
@@ -1950,6 +1956,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       const clientEmail = cleanText(req.body?.email ?? req.body?.clientEmail, 254).toLowerCase() || null;
       const seats = Math.max(1, Math.min(10, Number(req.body?.seats || 1)));
       const priceBrl = Number(req.body?.priceBrl || 0);
+      const robotEnabled = req.body?.robotEnabled === false ? 0 : 1;
 
       const nowSec = Math.floor(Date.now() / 1000);
       const expiryTs = nowSec + durationDays * 86400;
@@ -1961,9 +1968,9 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       db.prepare(
         `INSERT INTO licenses (id, key_hash, key_sealed, key_prefix, plan, duration_days, seats,
                               status, bound_devices, bound_at, expiry_ts, revoked, revoked_reason,
-                              client_name, client_phone, client_email, price_brl, discounted_price_brl,
+                              client_name, client_phone, client_email, robot_enabled, price_brl, discounted_price_brl,
                               notes, affiliate_id, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         id,
         keyHash,
@@ -1981,6 +1988,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         clientName,
         clientPhone,
         clientEmail,
+        robotEnabled,
         priceBrl,
         null,
         'Gerada via teste de licenca (trial)',
@@ -2051,26 +2059,28 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
 
       const rows = db
         .prepare(
-          `SELECT o.package_name,
+          `SELECT c.package_name,
                   COUNT(*) as offers_count,
-                  MAX(o.captured_at) as last_captured_at,
-                  (SELECT o2.id FROM offers o2 WHERE COALESCE(o2.package_name, '') = COALESCE(o.package_name, '') ORDER BY o2.captured_at DESC LIMIT 1) as latest_offer_id,
-                  (SELECT o2.platform_name FROM offers o2 WHERE COALESCE(o2.package_name, '') = COALESCE(o.package_name, '') ORDER BY o2.captured_at DESC LIMIT 1) as sample_platform_name,
-                  (SELECT o2.raw_text FROM offers o2 WHERE COALESCE(o2.package_name, '') = COALESCE(o.package_name, '') ORDER BY o2.captured_at DESC LIMIT 1) as sample_raw_text,
-                  (SELECT o2.image_path FROM offers o2 WHERE COALESCE(o2.package_name, '') = COALESCE(o.package_name, '') ORDER BY o2.captured_at DESC LIMIT 1) as sample_image_path
-           FROM offers o
-           WHERE o.package_name IS NOT NULL AND TRIM(o.package_name) != ''
-           GROUP BY o.package_name
-           ORDER BY last_captured_at DESC`
+                  MAX(c.captured_at) as last_captured_at,
+                  (SELECT c2.id FROM platform_candidates c2 WHERE c2.package_name = c.package_name ORDER BY c2.captured_at DESC LIMIT 1) as latest_offer_id,
+                  (SELECT c2.app_label FROM platform_candidates c2 WHERE c2.package_name = c.package_name ORDER BY c2.captured_at DESC LIMIT 1) as sample_app_label,
+                  (SELECT c2.raw_text FROM platform_candidates c2 WHERE c2.package_name = c.package_name ORDER BY c2.captured_at DESC LIMIT 1) as sample_raw_text,
+                  (SELECT CASE WHEN c2.image_b64 IS NOT NULL AND c2.image_b64 != '' THEN 1 ELSE 0 END
+                     FROM platform_candidates c2 WHERE c2.package_name = c.package_name
+                    ORDER BY c2.captured_at DESC LIMIT 1) as has_image
+             FROM platform_candidates c
+            WHERE TRIM(c.package_name) != ''
+            GROUP BY c.package_name
+            ORDER BY last_captured_at DESC`
         )
         .all() as Array<{
         package_name: string;
         offers_count: number;
         last_captured_at: string;
         latest_offer_id: string | null;
-        sample_platform_name: string | null;
+        sample_app_label: string | null;
         sample_raw_text: string | null;
-        sample_image_path: string | null;
+        has_image: number;
       }>;
 
       const items = rows.map((row) => {
@@ -2093,7 +2103,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
           .filter((s) => !['com', 'br', 'app', 'driver', 'taxi', 'prestador', 'drivermachine', 'startup', 'devbase'].includes(s));
         const rawSlug = (parts[parts.length - 1] || pkg.split('.').pop() || 'nova-plataforma')
           .replace(/[^a-z0-9-_]/g, '');
-        const cleanSampleName = (row.sample_platform_name || '')
+        const cleanSampleName = (row.sample_app_label || '')
           .replace(/\(não cadastrada\)/gi, '')
           .trim();
         const suggestedName =
@@ -2111,9 +2121,9 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
           offers_count: row.offers_count,
           last_captured_at: row.last_captured_at,
           latest_offer_id: row.latest_offer_id,
-          sample_platform_name: row.sample_platform_name,
+          sample_platform_name: row.sample_app_label,
           sample_raw_text: row.sample_raw_text,
-          has_image: Boolean(row.sample_image_path),
+          has_image: Boolean(row.has_image),
           registered: Boolean(matched),
           matched_platform: matched ? { id: matched.id, name: matched.name, active: Boolean(matched.active) } : null,
           suggested_id: rawSlug || 'plataforma',
@@ -2123,6 +2133,24 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       });
 
       res.json({ items });
+    }
+  );
+
+  app.get(
+    '/api/admin/platform-candidates/:id/image',
+    requireAdmin,
+    requireAdminPermission(
+      (r) => canAccessSection(r, 'platforms') || canAccessSection(r, 'offers')
+    ),
+    (req, res) => {
+      const row = db
+        .prepare('SELECT image_b64 FROM platform_candidates WHERE id = ?')
+        .get(req.params.id) as { image_b64: string | null } | undefined;
+      if (!row?.image_b64) return res.status(404).json({ error: 'Imagem não encontrada.' });
+      const buffer = Buffer.from(row.image_b64, 'base64');
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      return res.send(buffer);
     }
   );
 
@@ -3965,6 +3993,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     let licensePrefix: string | null = null;
     let licensePlan: string | null = null;
     let licenseExpiryTs: number | null = null;
+    let licenseRobotEnabled = true;
 
     if (licenseKeyRaw) {
       const norm = normalizeAndValidateLicense(licenseKeyRaw);
@@ -3988,6 +4017,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
             revoked: number;
             revoked_reason: string | null;
             driver_id: string | null;
+            robot_enabled: number | null;
           }
         | undefined;
       if (!lic) {
@@ -4043,6 +4073,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       licensePrefix = lic.key_prefix;
       licensePlan = lic.plan;
       licenseExpiryTs = nextExpiry;
+      licenseRobotEnabled = lic.robot_enabled !== 0;
     }
 
     db.prepare(
@@ -4099,9 +4130,15 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         email: driver.email,
         subscriptionPlan: driver.subscription_plan,
         subscriptionStatus: driver.subscription_status,
+        robotEnabled: licenseRobotEnabled,
       },
       license: licensePrefix
-        ? { keyPrefix: licensePrefix, plan: licensePlan, expiryTs: licenseExpiryTs }
+        ? {
+            keyPrefix: licensePrefix,
+            plan: licensePlan,
+            expiryTs: licenseExpiryTs,
+            robotEnabled: licenseRobotEnabled,
+          }
         : null,
     });
   });
@@ -4370,6 +4407,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         boundToThisDevice,
         needsRegistration: false,
         deviceConflict: true,
+        robotEnabled: lic.robot_enabled !== 0,
         deviceOwner: {
           username: deviceOwner?.username ?? null,
           fullName: deviceOwner?.full_name ?? null,
@@ -4399,6 +4437,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       boundToThisDevice,
       needsRegistration: !boundToThisDevice || !driver,
       deviceConflict: false,
+      robotEnabled: lic.robot_enabled !== 0,
       deviceOwner: null,
       driver: driver
         ? { id: driver.id, username: driver.username, fullName: driver.full_name }
@@ -4659,11 +4698,13 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         phone: driverRow.phone,
         subscriptionPlan: driverRow.subscription_plan,
         subscriptionStatus: driverRow.subscription_status,
+        robotEnabled: lic.robot_enabled !== 0,
       },
       license: {
         keyPrefix: lic.key_prefix,
         plan: lic.plan,
         expiryTs: nextExpiry,
+        robotEnabled: lic.robot_enabled !== 0,
       },
     });
   });
@@ -4679,6 +4720,67 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
   });
 
   // Heartbeat (~1 min)
+  // Candidatos de plataforma: card de app ainda não cadastrado. O ADM usa
+  // estes dados para criar a regra de detecção no painel.
+  app.post(
+    '/api/v1/platform-candidates',
+    v1Limiter,
+    requireAppToken,
+    denyIfBlocked,
+    (req: AppRequest, res) => {
+      const body = req.body ?? {};
+      const packageName = String(body.packageName || '').trim();
+      const appLabel = String(body.appLabel || '').trim();
+      if (!packageName || !appLabel) {
+        return res
+          .status(400)
+          .json({ error: 'BAD_REQUEST', message: 'packageName e appLabel são obrigatórios.' });
+      }
+      const image = body.imageJpegBase64 ? String(body.imageJpegBase64) : '';
+      if (image) {
+        const approxBytes = Math.floor((image.length * 3) / 4);
+        if (approxBytes > 1_500_000) {
+          return res.status(413).json({ error: 'TOO_LARGE', message: 'Print acima de 1,5 MB.' });
+        }
+      }
+      const capturedAtMs = Number(body.capturedAtMillis);
+      const capturedAt =
+        Number.isFinite(capturedAtMs) && capturedAtMs > 0
+          ? new Date(capturedAtMs).toISOString()
+          : new Date().toISOString();
+      const nowIso = new Date().toISOString();
+      const id = crypto.randomUUID();
+      db.prepare(
+        `INSERT INTO platform_candidates
+           (id, driver_id, hwid_hash, device_code, package_name, app_label, raw_text,
+            fare_brl, total_km, duration_min, image_b64, width, height, captured_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        id,
+        req.appUser!.sub,
+        req.appUser!.hwid ?? null,
+        body.deviceCode ? String(body.deviceCode).slice(0, 120) : null,
+        packageName.slice(0, 200),
+        appLabel.slice(0, 120),
+        String(body.rawText || '').slice(0, 4_000),
+        Number(body.fareBrl || 0) || 0,
+        Number(body.totalKm || 0) || 0,
+        Math.trunc(Number(body.durationMinutes || 0)) || 0,
+        image || null,
+        Math.trunc(Number(body.width || 0)) || 0,
+        Math.trunc(Number(body.height || 0)) || 0,
+        capturedAt,
+        nowIso
+      );
+      // Mantém o volume controlado: 500 candidatos mais recentes.
+      db.prepare(
+        `DELETE FROM platform_candidates WHERE id NOT IN
+           (SELECT id FROM platform_candidates ORDER BY created_at DESC LIMIT 500)`
+      ).run();
+      return res.status(201).json({ ok: true, id });
+    }
+  );
+
   // Prints (screenshots) das ofertas detectadas no app do motorista.
   app.post('/api/v1/captures', v1Limiter, requireAppToken, denyIfBlocked, (req: AppRequest, res) => {
     const body = req.body ?? {};
@@ -4732,11 +4834,11 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     requireAdminPermission((role) => canAccessSection(role, 'captures')),
     (req: AdminRequest, res) => {
       const page = Math.max(1, Number(req.query.page || 1));
-      const pageSize = Math.min(60, Math.max(1, Number(req.query.pageSize || 24)));
+      const pageSize = Math.min(300, Math.max(1, Number(req.query.pageSize || 60)));
       const offset = (page - 1) * pageSize;
       const where: string[] = ['1=1'];
       const params: Array<string | number> = [];
-      if (req.query.driverId) {
+      if (req.query.driverId && req.query.driverId !== 'all') {
         where.push('c.driver_id = ?');
         params.push(String(req.query.driverId));
       }
@@ -4782,6 +4884,22 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       res.setHeader('Content-Type', 'image/jpeg');
       res.setHeader('Cache-Control', 'private, max-age=300');
       return res.send(buffer);
+    }
+  );
+
+  app.delete(
+    '/api/admin/captures',
+    requireAdmin,
+    verifyCsrf,
+    requireAdminPermission((role) => canAccessSection(role, 'captures')),
+    (_req, res) => {
+      const captures = db.prepare('DELETE FROM captures').run();
+      const candidates = db.prepare('DELETE FROM platform_candidates').run();
+      return res.json({
+        ok: true,
+        captures: Number(captures.changes),
+        candidates: Number(candidates.changes),
+      });
     }
   );
 
@@ -4891,6 +5009,14 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       .get() as { version: number; mandatory: number } | undefined;
 
     const access = resolveAppAccess(req.appUser!);
+    const licenseFeature = db
+      .prepare(
+        `SELECT robot_enabled FROM licenses
+          WHERE driver_id = ? AND revoked = 0
+          ORDER BY created_at DESC LIMIT 1`
+      )
+      .get(req.appUser!.sub) as { robot_enabled: number } | undefined;
+    const robotEnabled = licenseFeature ? licenseFeature.robot_enabled !== 0 : true;
 
     const rotatedToken = signAppTokenEd25519({
       sub: req.appUser!.sub,
@@ -4908,6 +5034,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       blockCode: access.blocked ? access.code : null,
       blockMessage: access.blocked ? access.message : null,
       platforms,
+      robotEnabled,
       flags: {
         diagnostic: Boolean(flags?.diagnostic_on),
         robotAutoAccept: flags ? Boolean(flags.robot_auto_accept) : true,

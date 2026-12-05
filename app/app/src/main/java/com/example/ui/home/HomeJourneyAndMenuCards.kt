@@ -366,7 +366,7 @@ internal fun HomeQuickMenuSheetContent(
             Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 QuickActionIconBadge(icon = Icons.Filled.Settings, tint = RodaYellow, size = 36.dp)
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Configurações, Robô & Overlay", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    Text("Configurações, Plataformas & Overlay", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                     Text("Semáforo, captura ADM, bairros, veículo e servidor", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                 }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = TextMuted)

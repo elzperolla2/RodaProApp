@@ -190,7 +190,6 @@ class RideTextAndRouteParser {
             pkg.contains("indriver") || text.contains("indrive") || text.contains("indriver") -> RidePlatform.INDRIVE
             pkg.contains("lamov") || text.contains("la move") || text.contains("lamove") -> RidePlatform.LAMOVE
             pkg.contains("urban66") || text.contains("urban66") || text.contains("urban 66") -> RidePlatform.URBAN66
-            pkg.contains("urbanonorte") || text.contains("urbano") -> RidePlatform.URBANO
             pkg.contains("rapidoc") || text.contains("rapidocar") || text.contains("rápidocar") || text.contains("rapidoc") -> RidePlatform.RAPIDOC
             text.contains("particular") -> RidePlatform.PARTICULAR
             else -> RidePlatform.OUTRA

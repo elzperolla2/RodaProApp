@@ -39,6 +39,7 @@ data class DriverProfile(
     val subscriptionStatus: String? = null,
     val accountOrigin: String = "Administrador RodaNorte",
     val role: UserAccountRole = UserAccountRole.DRIVER,
+    val robotEnabled: Boolean = true,
     val focusLatitude: Double? = null,
     val focusLongitude: Double? = null,
     val lastDetectedAddress: String = ""
@@ -169,6 +170,14 @@ class SecureSessionStore(
                 refreshToken = refreshToken ?: existing.refreshToken,
                 expiresAtMillis = expiresAtMillis
             )
+        )
+    }
+
+    suspend fun updateRobotEnabled(enabled: Boolean) {
+        val existing = getEncryptedVaultSession() ?: return
+        if (existing.driver.robotEnabled == enabled) return
+        saveAuthenticatedSession(
+            existing.copy(driver = existing.driver.copy(robotEnabled = enabled))
         )
     }
 

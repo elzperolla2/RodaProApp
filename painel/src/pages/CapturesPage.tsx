@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Camera, RefreshCw, Trash2, X } from 'lucide-react';
 import { ApiError, apiFetch } from '../lib/api';
 import { formatBRL } from '../../shared/rodapro';
@@ -44,9 +44,9 @@ export function CapturesPage({
   const [platform, setPlatform] = useState('');
   const [preview, setPreview] = useState<CaptureRow | null>(null);
   const [drivers, setDrivers] = useState<DriverOption[]>([]);
-  const [driverId, setDriverId] = useState('');
+  const [driverId, setDriverId] = useState('all');
 
-  const pageSize = 24;
+  const pageSize = driverId === 'all' ? 300 : 24;
 
   useEffect(() => {
     let alive = true;
@@ -64,19 +64,13 @@ export function CapturesPage({
 
   const load = useCallback(
     async (targetPage: number) => {
-      if (!driverId) {
-        setItems([]);
-        setTotal(0);
-        setLoading(false);
-        return;
-      }
       setLoading(true);
       try {
         const params = new URLSearchParams({
           page: String(targetPage),
           pageSize: String(pageSize),
-          driverId,
         });
+        if (driverId !== 'all') params.set('driverId', driverId);
         if (platform) params.set('platform', platform);
         const res = await apiFetch<{ total: number; items: CaptureRow[] }>(
           `/api/admin/captures?${params.toString()}`
@@ -90,7 +84,7 @@ export function CapturesPage({
         setLoading(false);
       }
     },
-    [driverId, platform, onToast]
+    [driverId, pageSize, platform, onToast]
   );
 
   useEffect(() => {
@@ -109,6 +103,44 @@ export function CapturesPage({
     }
   }
 
+  async function handleClearAll() {
+    if (
+      !window.confirm(
+        'Apagar TODOS os prints e candidatos de plataforma? Use isso antes de recomeçar o cadastro das plataformas.'
+      )
+    ) {
+      return;
+    }
+    try {
+      const res = await apiFetch<{ captures: number; candidates: number }>('/api/admin/captures', {
+        method: 'DELETE',
+      });
+      onToast('info', `${res.captures} print(s) e ${res.candidates} candidato(s) apagados.`);
+      load(1);
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Erro ao apagar prints.');
+    }
+  }
+
+  const groups = useMemo(() => {
+    const map = new Map<
+      string,
+      { key: string; name: string; username: string; items: CaptureRow[] }
+    >();
+    for (const row of items) {
+      const key = row.driver_id || 'sem-motorista';
+      const current = map.get(key) || {
+        key,
+        name: row.driver_full_name || row.driver_username || 'Motorista não identificado',
+        username: row.driver_username || '',
+        items: [],
+      };
+      current.items.push(row);
+      map.set(key, current);
+    }
+    return Array.from(map.values());
+  }, [items]);
+
   const platformOptions = Array.from(new Set(items.map((i) => i.platform_name))).sort();
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
@@ -121,8 +153,8 @@ export function CapturesPage({
             Prints das Ofertas
           </h2>
           <p className="text-xs text-[#8b93b0]">
-            Escolha o cliente/motorista para ver somente os prints daquele aparelho. Nada é
-            misturado entre contas.
+            Prints do card da oferta e do card pós-aceite, agrupados por motorista. Use só para
+            cadastrar/validar plataformas.
           </p>
         </div>
 
@@ -135,7 +167,7 @@ export function CapturesPage({
             }}
             className="bg-[#141a2a] border border-[#232b42] rounded-lg px-3 py-1.5 text-xs text-[#e6ebff] max-w-[240px]"
           >
-            <option value="">Selecione o cliente...</option>
+            <option value="all">Todos os motoristas (agrupado)</option>
             {drivers.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.full_name} (@{d.username})
@@ -145,7 +177,6 @@ export function CapturesPage({
           <select
             value={platform}
             onChange={(e) => setPlatform(e.target.value)}
-            disabled={!driverId}
             className="bg-[#141a2a] border border-[#232b42] rounded-lg px-3 py-1.5 text-xs text-[#e6ebff] disabled:opacity-50"
           >
             <option value="">Todas as plataformas</option>
@@ -157,6 +188,14 @@ export function CapturesPage({
           </select>
           <button
             type="button"
+            onClick={handleClearAll}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#232b42] hover:border-[#ff4757]/60 text-xs font-medium text-[#e6ebff] hover:text-[#ff4757] cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            Apagar todos
+          </button>
+          <button
+            type="button"
             onClick={() => load(page)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#232b42] hover:border-[#ffd23f]/50 text-xs font-medium text-[#e6ebff] hover:text-[#ffd23f] cursor-pointer"
           >
@@ -166,74 +205,83 @@ export function CapturesPage({
         </div>
       </div>
 
-      {!driverId ? (
-        <div className="bg-[#141a2a] border border-[#232b42] rounded-xl p-8 text-center">
-          <Camera className="w-8 h-8 text-[#8b93b0] mx-auto mb-2" />
-          <p className="text-sm text-[#e6ebff]">Selecione um cliente para abrir os prints.</p>
-          <p className="text-xs text-[#8b93b0] mt-1">
-            Cada motorista tem seu próprio acervo; os prints de um não aparecem no outro.
-          </p>
-        </div>
-      ) : loading && items.length === 0 ? (
+      {loading && items.length === 0 ? (
         <div className="text-xs text-[#8b93b0] py-10 text-center">Carregando prints...</div>
       ) : items.length === 0 ? (
         <div className="bg-[#141a2a] border border-[#232b42] rounded-xl p-8 text-center">
           <Camera className="w-8 h-8 text-[#8b93b0] mx-auto mb-2" />
           <p className="text-sm text-[#e6ebff]">Nenhum print recebido ainda.</p>
           <p className="text-xs text-[#8b93b0] mt-1">
-            O app envia automaticamente ao detectar uma oferta, desde que a captura esteja liberada
-            em Configurações do app.
+            O app envia o card da oferta e o card pós-aceite quando a captura está liberada em
+            Configurações do app.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-          {items.map((row) => (
-            <div
-              key={row.id}
-              className="bg-[#141a2a] border border-[#232b42] rounded-xl overflow-hidden"
-            >
-              <button
-                type="button"
-                onClick={() => setPreview(row)}
-                className="block w-full h-44 bg-[#0a0d14] cursor-pointer"
-                title="Ampliar print"
-              >
-                <img
-                  src={`/api/admin/captures/${row.id}/image`}
-                  alt={`Print ${row.platform_name}`}
-                  loading="lazy"
-                  className="w-full h-full object-cover"
-                />
-              </button>
-              <div className="p-3 space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#e6ebff]">{row.platform_name}</span>
-                  <span className="text-xs font-bold text-[#25D366]">
-                    {formatBRL(row.fare_brl)}
-                  </span>
+        <div className="space-y-6">
+          {groups.map((group) => (
+            <section key={group.key} className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#232b42] pb-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Camera className="w-4 h-4 text-[#ffd23f] shrink-0" />
+                  <p className="text-sm font-semibold text-[#e6ebff] truncate">{group.name}</p>
+                  {group.username && (
+                    <span className="text-[11px] text-[#8b93b0] truncate">@{group.username}</span>
+                  )}
                 </div>
-                <div className="text-[11px] text-[#8b93b0]">
-                  {row.total_km.toFixed(1)} km • {row.duration_minutes} min •{' '}
-                  {formatDateTime(row.captured_at)}
-                </div>
-                <div className="text-[11px] text-[#8b93b0] truncate">
-                  {row.driver_full_name || row.driver_username || 'Motorista não identificado'}
-                </div>
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-[10px] uppercase tracking-wide text-[#ffd23f]">
-                    {row.action || 'CAPTURA'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(row)}
-                    className="p-1 rounded border border-[#232b42] hover:border-[#ff4757] text-[#8b93b0] hover:text-[#ff4757] cursor-pointer"
-                    title="Excluir print"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                <span className="text-[11px] text-[#8b93b0]">
+                  {group.items.length} print(s)
+                </span>
               </div>
-            </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                {group.items.map((row) => (
+                  <div
+                    key={row.id}
+                    className="bg-[#141a2a] border border-[#232b42] rounded-xl overflow-hidden"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setPreview(row)}
+                      className="block w-full h-44 bg-[#0a0d14] cursor-pointer"
+                      title="Ampliar print"
+                    >
+                      <img
+                        src={`/api/admin/captures/${row.id}/image`}
+                        alt={`Print ${row.platform_name}`}
+                        loading="lazy"
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                    <div className="p-3 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#e6ebff]">
+                          {row.platform_name}
+                        </span>
+                        <span className="text-xs font-bold text-[#25D366]">
+                          {formatBRL(row.fare_brl)}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[#8b93b0]">
+                        {row.total_km.toFixed(1)} km • {row.duration_minutes} min •{' '}
+                        {formatDateTime(row.captured_at)}
+                      </div>
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-[10px] uppercase tracking-wide text-[#ffd23f]">
+                          {row.action || 'CAPTURA'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(row)}
+                          className="p-1 rounded border border-[#232b42] hover:border-[#ff4757] text-[#8b93b0] hover:text-[#ff4757] cursor-pointer"
+                          title="Excluir print"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
           ))}
         </div>
       )}

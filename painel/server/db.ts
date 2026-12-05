@@ -132,6 +132,7 @@ export function createDatabase(dbPath?: string): RodaDb {
       client_name          TEXT,
       client_phone         TEXT,
       client_email         TEXT,
+      robot_enabled        INTEGER NOT NULL DEFAULT 1,
       price_brl            REAL,
       discounted_price_brl REAL,
       notes                TEXT,
@@ -158,6 +159,26 @@ export function createDatabase(dbPath?: string): RodaDb {
       updated_at    TEXT NOT NULL,
       updated_by    TEXT REFERENCES admins(id)
     );
+
+    CREATE TABLE IF NOT EXISTS platform_candidates (
+      id            TEXT PRIMARY KEY,
+      driver_id     TEXT REFERENCES drivers(id) ON DELETE CASCADE,
+      hwid_hash     TEXT,
+      device_code   TEXT,
+      package_name  TEXT NOT NULL,
+      app_label     TEXT NOT NULL,
+      raw_text      TEXT,
+      fare_brl      REAL,
+      total_km      REAL,
+      duration_min  INTEGER,
+      image_b64     TEXT,
+      width         INTEGER,
+      height        INTEGER,
+      captured_at   TEXT NOT NULL,
+      created_at    TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_platform_candidates_pkg
+      ON platform_candidates(package_name, captured_at DESC);
 
     CREATE TABLE IF NOT EXISTS offers (
       id                TEXT PRIMARY KEY,
@@ -358,6 +379,7 @@ export function createDatabase(dbPath?: string): RodaDb {
   };
 
   ensureColumn('devices', 'manufacturer', 'TEXT');
+  ensureColumn('licenses', 'robot_enabled', 'INTEGER NOT NULL DEFAULT 1');
   ensureColumn('devices', 'model', 'TEXT');
   ensureColumn('devices', 'battery_pct', 'INTEGER');
   ensureColumn('devices', 'battery_charging', 'INTEGER DEFAULT 0');

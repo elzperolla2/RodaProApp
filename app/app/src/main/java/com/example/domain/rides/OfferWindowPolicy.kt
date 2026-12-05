@@ -11,6 +11,24 @@ package com.example.domain.rides
  */
 object OfferWindowPolicy {
 
+    /** Janelas que nunca são card de oferta, mesmo sem plataforma cadastrada. */
+    private val BLOCKED_PACKAGE_PREFIXES = listOf(
+        "com.android.systemui",
+        "com.android.launcher",
+        "com.android.settings",
+        "com.android.permissioncontroller",
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
+        "com.google.android.apps.maps",
+        "com.google.android.googlequicksearchbox",
+        "com.google.android.inputmethod",
+        "com.android.inputmethod",
+        "com.android.vending"
+    )
+
+    private fun isBlockedWindow(pkg: String): Boolean =
+        BLOCKED_PACKAGE_PREFIXES.any { pkg == it || pkg.startsWith("$it.") }
+
     fun shouldReadOffer(
         isNotificationEvent: Boolean,
         activeWindowPackage: String,
@@ -22,8 +40,14 @@ object OfferWindowPolicy {
         val rootPkg = activeWindowPackage.trim()
         val own = ownPackage.trim()
         if (rootPkg.isBlank() || (own.isNotBlank() && rootPkg == own)) return false
-        if (spec == null) return false
+        if (isBlockedWindow(rootPkg)) return false
+
         val evt = eventPackage.trim()
+        if (spec == null) {
+            // Plataforma ainda não cadastrada: é candidata. Só aceita evento da
+            // própria janela ativa (evita notificação/overlay de outro pacote).
+            return evt.isBlank() || evt == rootPkg
+        }
         return evt.isBlank() || spec.ownsPackage(evt)
     }
 }

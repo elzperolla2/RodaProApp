@@ -39,7 +39,8 @@ data class ReportResponseDto(
     @Json(name = "blocked") val blocked: Boolean = false,
     @Json(name = "blockCode") val blockCode: String? = null,
     @Json(name = "blockMessage") val blockMessage: String? = null,
-    @Json(name = "forceUpdate") val forceUpdate: Boolean = false
+    @Json(name = "forceUpdate") val forceUpdate: Boolean = false,
+    @Json(name = "robotEnabled") val robotEnabled: Boolean? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -65,7 +66,8 @@ data class DriverProfileDto(
     @Json(name = "subscriptionPlan") val subscriptionPlan: String? = null,
     @Json(name = "subscriptionStatus") val subscriptionStatus: String? = null,
     @Json(name = "accountOrigin") val accountOrigin: String? = null,
-    @Json(name = "role") val role: String? = "DRIVER"
+    @Json(name = "role") val role: String? = "DRIVER",
+    @Json(name = "robotEnabled") val robotEnabled: Boolean? = true
 )
 
 @JsonClass(generateAdapter = true)
@@ -127,7 +129,8 @@ data class LicenseCheckResponseDto(
     @Json(name = "needsRegistration") val needsRegistration: Boolean = true,
     @Json(name = "deviceConflict") val deviceConflict: Boolean = false,
     @Json(name = "deviceOwner") val deviceOwner: LicenseDeviceOwnerDto? = null,
-    @Json(name = "driver") val driver: LicenseDriverInfoDto? = null
+    @Json(name = "driver") val driver: LicenseDriverInfoDto? = null,
+    @Json(name = "robotEnabled") val robotEnabled: Boolean? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -355,6 +358,20 @@ data class CaptureUploadRequestDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class PlatformCandidateUploadRequestDto(
+    @Json(name = "packageName") val packageName: String,
+    @Json(name = "appLabel") val appLabel: String,
+    @Json(name = "rawText") val rawText: String = "",
+    @Json(name = "fareBrl") val fareBrl: Double = 0.0,
+    @Json(name = "totalKm") val totalKm: Double = 0.0,
+    @Json(name = "durationMinutes") val durationMinutes: Int = 0,
+    @Json(name = "capturedAtMillis") val capturedAtMillis: Long = System.currentTimeMillis(),
+    @Json(name = "width") val width: Int = 0,
+    @Json(name = "height") val height: Int = 0,
+    @Json(name = "imageJpegBase64") val imageJpegBase64: String? = null
+)
+
+@JsonClass(generateAdapter = true)
 data class AdminUpdateCapturePolicyRequestDto(
     @Json(name = "driverId") val driverId: String? = null,
     @Json(name = "screenCaptureAuthorized") val screenCaptureAuthorized: Boolean
@@ -436,6 +453,12 @@ interface RodaNorteApiService {
     /** Envia o print da oferta detectada para o painel ADM. */
     @POST("api/v1/captures")
     suspend fun uploadCapture(@Body request: CaptureUploadRequestDto): Response<Unit>
+
+    /** Envia uma plataforma ainda não cadastrada (card detectado) para o ADM. */
+    @POST("api/v1/platform-candidates")
+    suspend fun uploadPlatformCandidate(
+        @Body request: PlatformCandidateUploadRequestDto
+    ): Response<Unit>
 
     /** Extracao assistida por IA (NVIDIA NIM via painel). Nao decide aceite. */
     @POST("api/v1/ai/offer-extract")

@@ -1359,35 +1359,61 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
-    fun `platform catalog owns the six built in apps including rapidocar lamove and urban66`() {
+    fun `platform catalog starts empty and is filled by the panel`() {
         val uber = com.example.domain.rides.PlatformCatalog.forPackage("com.ubercab.driver")
         val didi99 = com.example.domain.rides.PlatformCatalog.forPackage("com.didiglobal.driver")
         val indrive = com.example.domain.rides.PlatformCatalog.forPackage("sinet.startup.inDriver")
         val lamove = com.example.domain.rides.PlatformCatalog.forPackage("br.com.lamover.taxi.drivermachine")
         val rapidocar = com.example.domain.rides.PlatformCatalog.forPackage("br.com.devbase.rapidocar.prestador")
         val urban66 = com.example.domain.rides.PlatformCatalog.forPackage("br.com.urban66.taxi.drivermachine")
-        val urbano = com.example.domain.rides.PlatformCatalog.forPackage("br.com.urbanonorte.taxi.drivermachine")
 
-        assertEquals(RidePlatform.UBER, uber?.platform)
-        assertEquals(RidePlatform.NINE_NINE, didi99?.platform)
-        assertEquals(RidePlatform.INDRIVE, indrive?.platform)
-        assertEquals(RidePlatform.LAMOVE, lamove?.platform)
-        assertEquals(RidePlatform.RAPIDOC, rapidocar?.platform)
-        assertEquals(RidePlatform.URBAN66, urban66?.platform)
-        // Urbano Norte saiu do catálogo embutido: só entra pelo painel.
-        assertNull(urbano)
+        // Nenhuma plataforma é embutida: o catálogo nasce vazio e só é
+        // preenchido pelo que o ADM cadastrar no painel.
+        assertNull(uber)
+        assertNull(didi99)
+        assertNull(indrive)
+        assertNull(lamove)
+        assertNull(rapidocar)
+        assertNull(urban66)
 
-        assertEquals(com.example.domain.rides.PlatformBotMode.AUTO, rapidocar?.defaultMode)
-        assertEquals(com.example.domain.rides.PlatformBotMode.MANUAL, uber?.defaultMode)
-        val overridden = com.example.domain.rides.PlatformCatalog.parseOverrides("uber:AUTO,rapidocar:MANUAL")
-        assertEquals(
-            com.example.domain.rides.PlatformBotMode.AUTO,
-            com.example.domain.rides.PlatformCatalog.effectiveMode(uber!!, overridden)
-        )
-        assertEquals(
-            com.example.domain.rides.PlatformBotMode.MANUAL,
-            com.example.domain.rides.PlatformCatalog.effectiveMode(rapidocar!!, overridden)
-        )
+        try {
+            com.example.domain.rides.PlatformCatalog.setRemoteSpecs(
+                listOf(
+                    com.example.domain.rides.PlatformSpec(
+                        id = "uber",
+                        name = "Uber",
+                        platform = RidePlatform.UBER,
+                        packageName = "com.ubercab.driver",
+                        keywords = listOf("uber"),
+                        defaultMode = com.example.domain.rides.PlatformBotMode.MANUAL
+                    ),
+                    com.example.domain.rides.PlatformSpec(
+                        id = "rapidocar",
+                        name = "RápidoCar",
+                        platform = RidePlatform.RAPIDOC,
+                        packageName = "br.com.devbase.rapidocar.prestador",
+                        keywords = listOf("rapidocar"),
+                        defaultMode = com.example.domain.rides.PlatformBotMode.AUTO
+                    )
+                )
+            )
+            val registeredUber = com.example.domain.rides.PlatformCatalog.forPackage("com.ubercab.driver")
+            val registeredRapidocar =
+                com.example.domain.rides.PlatformCatalog.forPackage("br.com.devbase.rapidocar.prestador")
+            assertEquals(com.example.domain.rides.PlatformBotMode.MANUAL, registeredUber?.defaultMode)
+            assertEquals(com.example.domain.rides.PlatformBotMode.AUTO, registeredRapidocar?.defaultMode)
+            val overridden = com.example.domain.rides.PlatformCatalog.parseOverrides("uber:AUTO,rapidocar:MANUAL")
+            assertEquals(
+                com.example.domain.rides.PlatformBotMode.AUTO,
+                com.example.domain.rides.PlatformCatalog.effectiveMode(registeredUber!!, overridden)
+            )
+            assertEquals(
+                com.example.domain.rides.PlatformBotMode.MANUAL,
+                com.example.domain.rides.PlatformCatalog.effectiveMode(registeredRapidocar!!, overridden)
+            )
+        } finally {
+            com.example.domain.rides.PlatformCatalog.setRemoteSpecs(emptyList())
+        }
     }
 
     @Test
@@ -1694,23 +1720,23 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
-    fun `urbano norte card legs feed the evaluation with pickup and trip, not the total`() {
+    fun `local platform card legs feed the evaluation with pickup and trip, not the total`() {
         val parser = RideTextAndRouteParser()
         val engine = RideEvaluationEngine()
-        // Card real do print do motorista: embarque 1,09 km / 3 min e viagem
+        // Card de plataforma local: embarque 1,09 km / 3 min e viagem
         // 6,32 km / 12 min por R$ 13,12.
         val nodes = listOf(
-            "URBANO NORTE",
+            "APP LOCAL",
             "Recusar",
             "R$ 13,12",
             "4,8",
             "3 min (1,09 km) Av. Brasil, N° 300 - Nova Brasília",
             "12 min (6,32 km) R. Dr. Antônio Lázaro de Moura, 578 - Jardim dos Migrantes, Ji-Paraná",
-            "Urbano + Barato",
+            "Local + Barato",
             "Dinheiro",
             "Aceitar (3)"
         )
-        val offer = parser.parseNodes(nodes, "br.com.urbanonorte.taxi.drivermachine")!!
+        val offer = parser.parseNodes(nodes, "br.com.applocal.driver")!!
         assertEquals(13.12, offer.fareBrl, 0.01)
         assertEquals(1.09, offer.pickupDistanceKm, 0.01)
         assertEquals(6.32, offer.tripDistanceKm, 0.01)
@@ -1724,21 +1750,21 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
-    fun `urbano norte card with time first and meters parses pickup and trip`() {
+    fun `local platform card with time first and meters parses pickup and trip`() {
         val parser = RideTextAndRouteParser()
-        // Card real da Urbano Norte: "2 min (667m)" e "4 min (1,76 km)".
+        // Card local: "2 min (667m)" e "4 min (1,76 km)".
         val nodes = listOf(
-            "URBANO NORTE",
+            "APP LOCAL",
             "Recusar",
             "R$ 11,25",
             "4,9",
             "2 min (667m) R. Maringá, 1622 - Nova Brasília",
             "4 min (1,76 km) Casa Belle concep, R. Mis. Gunnar Vingren, 1569 - Nova Brasília, Ji-Paraná",
-            "Urbano + Rápido",
+            "Local + Rápido",
             "Pix",
             "Aceitar (9)"
         )
-        val offer = parser.parseNodes(nodes, "br.com.urbanonorte.taxi.drivermachine")
+        val offer = parser.parseNodes(nodes, "br.com.applocal.driver")
         assertNotNull(offer)
         assertEquals(11.25, offer!!.fareBrl, 0.01)
         assertEquals(0.667, offer.pickupDistanceKm, 0.02)
@@ -1817,27 +1843,73 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
-    fun `urbano norte is registered only from the panel now`() {
-        assertNull(PlatformCatalog.forId("urbano-norte"))
-        assertNull(PlatformCatalog.forAppLabel("Urbano Norte"))
-        assertEquals("rapidocar", PlatformCatalog.forAppLabel("RápidoCar")?.id)
+    fun `unknown package offer passes the generic gate as a platform candidate`() {
+        val parser = RideTextAndRouteParser()
+        val nodes = listOf(
+            "APP LOCAL",
+            "Recusar",
+            "R$ 18,50",
+            "3 min (1,2 km) Rua A, 100 - Centro",
+            "12 min (5,8 km) Rua B, 200 - Nova Brasília, Ji-Paraná",
+            "Aceitar"
+        )
+        val gated = parser.parseAndValidateAutoOffer(nodes, "br.com.applocal.driver")
+        assertTrue(gated is com.example.domain.rides.OfferGateResult.Allowed)
+    }
+
+    @Test
+    fun `offer window allows unknown package but blocks system windows`() {
+        val own = "com.aistudio.rodanorte.jiparana"
+        assertTrue(
+            OfferWindowPolicy.shouldReadOffer(
+                isNotificationEvent = false,
+                activeWindowPackage = "br.com.applocal.driver",
+                eventPackage = "br.com.applocal.driver",
+                ownPackage = own,
+                spec = null
+            )
+        )
+        assertFalse(
+            OfferWindowPolicy.shouldReadOffer(
+                isNotificationEvent = false,
+                activeWindowPackage = "com.android.systemui",
+                eventPackage = "com.android.systemui",
+                ownPackage = own,
+                spec = null
+            )
+        )
+        assertFalse(
+            OfferWindowPolicy.shouldReadOffer(
+                isNotificationEvent = false,
+                activeWindowPackage = "com.google.android.apps.maps",
+                eventPackage = "com.google.android.apps.maps",
+                ownPackage = own,
+                spec = null
+            )
+        )
+    }
+
+    @Test
+    fun `new local platform is registered by the panel`() {
+        assertNull(PlatformCatalog.forId("app-local"))
+        assertNull(PlatformCatalog.forAppLabel("App Local"))
 
         try {
             PlatformCatalog.setRemoteSpecs(
                 listOf(
                     com.example.domain.rides.PlatformSpec(
-                        id = "urbano-norte",
-                        name = "Urbano Norte",
-                        platform = RidePlatform.URBANO,
-                        packageName = "br.com.urbanonorte.taxi.drivermachine",
-                        keywords = listOf("urbano norte", "urbanonorte"),
+                        id = "app-local",
+                        name = "App Local",
+                        platform = RidePlatform.OUTRA,
+                        packageName = "br.com.applocal.driver",
+                        keywords = listOf("app local", "applocal"),
                         defaultMode = com.example.domain.rides.PlatformBotMode.MANUAL
                     )
                 )
             )
-            val remote = PlatformCatalog.forPackage("br.com.urbanonorte.taxi.drivermachine")
-            assertEquals("urbano-norte", remote?.id)
-            assertEquals(RidePlatform.URBANO, remote?.platform)
+            val remote = PlatformCatalog.forPackage("br.com.applocal.driver")
+            assertEquals("app-local", remote?.id)
+            assertEquals(RidePlatform.OUTRA, remote?.platform)
         } finally {
             PlatformCatalog.setRemoteSpecs(emptyList())
         }
@@ -1861,10 +1933,10 @@ class RodaNorteDomainUnitTests {
                 riskLevel = NeighborhoodRisk.MEDIO.name
             )
         )
-        // Card da Urbano Norte: o mapa tem "Av. Brasil" escrito; nao pode
-        // virar "Nova Brasília".
+        // Card local: o mapa tem "Av. Brasil" escrito; nao pode virar
+        // "Nova Brasília".
         val nodes = listOf(
-            "URBANO NORTE",
+            "APP LOCAL",
             "R$ 10,00",
             "(1,38 km) Av. São Paulo, 585 - Nova Brasília",
             "(1,59 km) R. Adeildo Moreira, 2572 - Valparaíso, Ji-Paraná",
@@ -1872,7 +1944,7 @@ class RodaNorteDomainUnitTests {
             "Nova Brasília",
             "Aceitar"
         )
-        val offer = parser.parseNodes(nodes, "br.com.urbanonorte.taxi.drivermachine")!!
+        val offer = parser.parseNodes(nodes, "br.com.applocal.driver")!!
         assertTrue(offer.originText, offer.originText.contains("São Paulo"))
         assertTrue(offer.destinationText, offer.destinationText.contains("Adeildo"))
 

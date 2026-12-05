@@ -58,7 +58,7 @@ Topo da Home: saudação (`Olá, <nome> • Ji-Paraná - RO`), sino de notifica�
 
 ### 4.1 Diálogo "Leitor Origem/Destino & Semáforo"
 - Modos: **Texto capturado** | **Campos manuais**
-- **Modelos rápidos (6 apps + cadastro pelo painel + 3 gates anti-falso-positivo):** `UberX`, `RápidoCar`, `Sem ETA (30 km/h)`, `Gate Pós-Aceite`
+- **Modelos rápidos (catálogo do painel + 3 gates anti-falso-positivo):** `UberX`, `RápidoCar`, `Sem ETA (30 km/h)`, `Gate Pós-Aceite`
 - Campo **"Texto da oferta (nós separados por linha)"** — exemplo:
   ```
   UberX
@@ -118,7 +118,7 @@ Tela `Configurações` com chip **"⚠ Permissões"** no topo e **4 abas**: `Ove
   - Desativado: "Apenas análise visual"
   - Ativado: **"Ativo para corridas dentro das metas"**
 - **Bolha Flutuante do Robô (48dp)** — toggle; "Verde = ativo • Vermelho = travado (toque p/ destravar)"; "Segure 3s p/ ocultar"
-- **Catálogo de Plataformas (Auto vs Manual)** - "1 em Auto • 6 apps + cadastrados no painel"
+- **Catálogo de Plataformas (Auto vs Manual)** - "Plataformas cadastradas no painel"
   - Texto: *"Escolha por app: AUTO (toca e aceita sozinho + Hard-Lock) ou MANUAL (exibe semáforo e detecta aceite)."*
   - Lista (nome + package + toggle):
     | App | Package | Modo |
@@ -182,7 +182,7 @@ O robô/semáforo do app 2.0 depende de **5 permissões** liberadas pelo usuári
 |---|---|---|
 | Stack | Java/Xposed-ish + engine ofuscada | Kotlin + Compose + Room |
 | Robô | 3 gates + hard-lock (native) | Gates + Hard-Lock na UI, catálogo por app |
-| Catálogo de plataformas | Hardcoded | 6 embutidos + catálogo dinâmico do painel |
+| Catálogo de plataformas | Dinâmico | 100% painel; cards de package desconhecido viram candidatos |
 | Backend | Painel + Supabase | API própria `/api/v1/*` (não existe infra ainda) + `/api/admin/*` |
 | Painel ADM | Embutido (simples) | `AdminPanelScreen` embutido (a evoluir) |
 | Overlay | Modelos fixos | 6 modelos (Compacto/Completo/Premium/Vertical/Inteligente/Minimalista) |
@@ -196,7 +196,7 @@ O robô/semáforo do app 2.0 depende de **5 permissões** liberadas pelo usuári
 - Base: `RodaNorteApiService.kt` — auth login, `driver/me`, `journeys|rides|fuelings/sync`, `admin/*`.
 - Login ADMIN e DRIVER são **isolados** (portais diferentes).
 - Room: 11 tabelas, todas com `driverId` (modelo multi-motorista pronto).
-- `PlatformCatalog.kt` — 7 plataformas hardcoded → **migrar para o painel** (endpoint de catálogo).
+- `PlatformCatalog.kt` — catálogo começa vazio; plataformas vêm do painel e cards desconhecidos são enviados como candidatos.
 - `AdminPanelScreen.kt` + `AdminViewModel.kt` — painel ADM embutido atual (a ser substituído/expandido pelo painel novo).
 - Firebase AppCheck + Gemini + Keystore já integrados.
 - `usesCleartextTraffic=false` → **HTTPS obrigatório**.

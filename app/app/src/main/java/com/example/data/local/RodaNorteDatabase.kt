@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MuralPostEntity::class,
         ExpenseEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class RodaNorteDatabase : RoomDatabase() {
@@ -166,13 +166,23 @@ abstract class RodaNorteDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Plataformas antigas que não existem mais viram "Outra".
+                db.execSQL(
+                    "UPDATE rides SET platform = 'OUTRA' WHERE UPPER(platform) NOT IN " +
+                        "('UBER','NINE_NINE','INDRIVE','LAMOVE','URBAN66','RAPIDOC','PARTICULAR','OUTRA')"
+                )
+            }
+        }
+
         fun build(context: Context): RodaNorteDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 RodaNorteDatabase::class.java,
                 "rodanorte_local.db"
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
         }
     }

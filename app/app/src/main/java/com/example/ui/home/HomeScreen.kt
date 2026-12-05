@@ -332,7 +332,7 @@ fun HomeScreen(
             )
         }
 
-        if (uiState.robotRuntime.isHardLocked) {
+        if (uiState.robotRuntime.isHardLocked && uiState.driver?.robotEnabled != false) {
             item {
                 com.example.ui.components.RobotHardLockBanner(
                     runtime = uiState.robotRuntime,

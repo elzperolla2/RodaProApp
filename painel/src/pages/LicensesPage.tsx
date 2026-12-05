@@ -44,6 +44,7 @@ interface LicenseRow {
   client_name: string | null;
   client_phone: string | null;
   client_email: string | null;
+  robot_enabled: number;
   price_brl: number | null;
   discounted_price_brl: number | null;
   notes: string | null;
@@ -87,6 +88,7 @@ export function LicensesPage({
     discountedPriceBrl: '',
     notes: '',
     affiliateId: '',
+    robotEnabled: true,
   });
 
   // Modal Lote
@@ -96,6 +98,7 @@ export function LicensesPage({
     plan: 'monthly' as LicensePlan,
     priceBrl: '49.90',
     notes: 'Lote comercial RodaNorte',
+    robotEnabled: true,
   });
 
   // Modal Exibição Única da Chave Gerada
@@ -182,6 +185,7 @@ export function LicensesPage({
           plan: bulkForm.plan,
           priceBrl: bulkForm.priceBrl,
           notes: bulkForm.notes,
+          robotEnabled: bulkForm.robotEnabled,
         }),
       });
       setBulkOpen(false);
@@ -449,6 +453,15 @@ export function LicensesPage({
                         <p className="text-[11px] font-mono tabular-nums text-[#8b93b0]">
                           {formatBRL(lic.discounted_price_brl ?? lic.price_brl ?? 0)}
                         </p>
+                        <span
+                          className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] ${
+                            lic.robot_enabled
+                              ? 'border-[#25D366]/40 text-[#25D366]'
+                              : 'border-[#232b42] text-[#8b93b0]'
+                          }`}
+                        >
+                          Robô {lic.robot_enabled ? 'on' : 'off'}
+                        </span>
                       </td>
                       <td className="py-3 px-4">
                         <p className="text-[#e6ebff]">{lic.client_name || '—'}</p>
@@ -713,6 +726,23 @@ export function LicensesPage({
             </div>
           </div>
 
+          <label className="flex items-start gap-3 rounded-lg border border-[#232b42] bg-[#0a0d14] px-3 py-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.robotEnabled}
+              onChange={(e) => setForm({ ...form, robotEnabled: e.target.checked })}
+              className="mt-0.5 accent-[#ffd23f]"
+            />
+            <span>
+              <span className="block text-xs font-semibold text-[#e6ebff]">
+                Habilitar robô nesta chave
+              </span>
+              <span className="block text-[11px] text-[#8b93b0]">
+                Se desmarcado, o app esconde Robô & Filtros, não auto-aceita e não exibe a bolha.
+              </span>
+            </span>
+          </label>
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -777,6 +807,20 @@ export function LicensesPage({
               className="w-full bg-[#0a0d14] border border-[#232b42] rounded-lg px-3 py-2 text-xs text-[#e6ebff]"
             />
           </div>
+          <label className="flex items-center gap-3 rounded-lg border border-[#232b42] bg-[#0a0d14] px-3 py-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={bulkForm.robotEnabled}
+              onChange={(e) => setBulkForm({ ...bulkForm, robotEnabled: e.target.checked })}
+              className="accent-[#ffd23f]"
+            />
+            <span className="text-xs text-[#e6ebff]">
+              Habilitar robô no lote
+              <span className="block text-[11px] text-[#8b93b0]">
+                Desmarcado = chaves somente semáforo/registro, sem robô.
+              </span>
+            </span>
+          </label>
           <div className="flex justify-end gap-2">
             <button
               type="button"

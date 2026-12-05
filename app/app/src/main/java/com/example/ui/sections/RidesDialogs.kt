@@ -59,6 +59,7 @@ import com.example.core.network.RouteCalculationResult
 import com.example.data.local.CaptureSource
 import com.example.data.local.RideEntity
 import com.example.data.local.RidePlatform
+import com.example.domain.rides.PlatformCatalog
 import com.example.ui.components.RodaFormatters
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertRed
@@ -75,6 +76,11 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
 
+/** Plataformas vêm do painel; "Particular/Outra" existem sempre. */
+private fun availablePlatforms(): List<RidePlatform> =
+    (PlatformCatalog.allSpecs.map { it.platform } + RidePlatform.PARTICULAR + RidePlatform.OUTRA)
+        .distinct()
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun AddRideDialog(
@@ -83,7 +89,7 @@ internal fun AddRideDialog(
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var selectedPlatform by remember { mutableStateOf(RidePlatform.UBER) }
+    var selectedPlatform by remember { mutableStateOf(RidePlatform.OUTRA) }
     var selectedSource by remember { mutableStateOf(CaptureSource.MANUAL) }
     var grossInput by remember { mutableStateOf("") }
     var feeInput by remember { mutableStateOf("0") }
@@ -111,16 +117,7 @@ internal fun AddRideDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    listOf(
-                        RidePlatform.UBER,
-                        RidePlatform.NINE_NINE,
-                        RidePlatform.INDRIVE,
-                        RidePlatform.LAMOVE,
-                        RidePlatform.RAPIDOC,
-                        RidePlatform.URBAN66,
-                        RidePlatform.URBANO,
-                        RidePlatform.PARTICULAR
-                    ).forEach { p ->
+                    availablePlatforms().forEach { p ->
                         FilterChip(
                             selected = selectedPlatform == p,
                             onClick = { selectedPlatform = p },
@@ -328,7 +325,7 @@ internal fun OfferReaderAndSimulatorDialog(
             "UberX\nR$ 18,50\n1,2 km até passageiro\n5,8 km • 14 min\nOrigem: Av. Brasil - Nova Brasília\nDestino: Rua Amazonas - Centro\nAceitar"
         )
     }
-    var platform by remember { mutableStateOf(RidePlatform.UBER) }
+    var platform by remember { mutableStateOf(RidePlatform.OUTRA) }
     var fareInput by remember { mutableStateOf("18,50") }
     var pickupInput by remember { mutableStateOf("1,2") }
     var tripInput by remember { mutableStateOf("5,8") }
@@ -519,15 +516,7 @@ internal fun OfferReaderAndSimulatorDialog(
                     }
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(
-                            RidePlatform.UBER,
-                            RidePlatform.NINE_NINE,
-                            RidePlatform.INDRIVE,
-                            RidePlatform.LAMOVE,
-                            RidePlatform.RAPIDOC,
-                            RidePlatform.URBAN66,
-                            RidePlatform.URBANO
-                        ).forEach { p ->
+                        availablePlatforms().forEach { p ->
                             FilterChip(
                                 selected = platform == p,
                                 onClick = { platform = p },

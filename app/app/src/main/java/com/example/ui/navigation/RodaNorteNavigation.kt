@@ -320,6 +320,9 @@ fun RodaNorteRoot(
         container.driverRepository.refreshPlatformLogos()
         while (true) {
             container.authRepository.reportHeartbeat()
+            // Catálogo pode mudar no painel (cadastro por detecção); recarrega
+            // junto ao heartbeat para o app reconhecer a plataforma nova.
+            runCatching { container.driverRepository.refreshPlatformLogos() }
             // Avisos do painel e mural entram junto ao heartbeat (~1 min).
             runCatching { container.driverRepository.syncMuralAndNotifications(driverId) }
             delay(60_000L)

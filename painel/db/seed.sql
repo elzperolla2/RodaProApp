@@ -1,14 +1,6 @@
 -- RodaPro 2.0 (RodaNorte) — Seed SQL Inicial (PostgreSQL)
--- Catálogo inicial de plataformas (§13) + configuração padrão do app.
-
-INSERT INTO platforms (id, name, package_name, keywords, logo, mode, active, notes) VALUES
-  ('uber', 'Uber', 'com.ubercab.driver', 'uber|ubercab', 'ic_logo_uber', 'manual', TRUE, 'App Uber Motorista padrão'),
-  ('99', '99 Motorista', 'com.taxis99', '99|taxis99|didi|99pop|99app', 'ic_logo_99', 'manual', TRUE, '99Pop / 99 Táxi'),
-  ('indrive', 'inDrive', 'sinet.startup.inDriver', 'indrive|indriver', 'ic_logo_indrive', 'manual', TRUE, 'Negociação direta inDrive'),
-  ('lamove', 'La Move', 'br.com.lamover.taxi.drivermachine', 'la move|lamove|lamover', 'ic_logo_lamove', 'manual', TRUE, 'Operação regional La Move'),
-  ('rapidocar', 'RápidoCar', 'br.com.devbase.rapidocar.prestador', 'rapidocar|rapido car|rapidoc', 'ic_logo_rapidocar', 'auto', TRUE, 'Única plataforma com aceite automático padrão'),
-  ('urban66', 'Urban66', 'br.com.urban66.taxi.drivermachine', 'urban66|urban 66', 'ic_logo_urban66', 'manual', TRUE, 'Operação regional Urban66')
-ON CONFLICT (id) DO NOTHING;
+-- Catálogo de plataformas começa vazio: cada app é cadastrado pelo painel
+-- (inclusive por detecção de card). Aqui ficam apenas as configurações padrão.
 
 INSERT INTO app_config (key, value) VALUES
   ('maintenance_mode', 'false'::jsonb),

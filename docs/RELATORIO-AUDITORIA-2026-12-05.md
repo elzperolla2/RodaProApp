@@ -108,7 +108,7 @@ sideload com ressalvas.
   `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
   SHA-256 e chama o instalador do Android via FileProvider.
 - Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
-- `versionCode` 257 / `versionName` 2.8.6.
+- `versionCode` 258 / `versionName` 2.8.7.
 - Teste real no BlueStacks: release temporária 999 publicada, notificação
   “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
   removida em seguida e dados do app limpos para não envenenar a próxima versão.
@@ -221,8 +221,8 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 257, 19,00 MB (build de produção otimizado), SHA-256
-  `430e04e7b23d4ee986c8486053c1054a5b2b9bda184855e211f7018f1179eefd`.
+- APK público: release 258, 19,01 MB (build de produção otimizado), SHA-256
+  `f86600da9522254f95e5cf9d7106ee148674bd35b3b6024f361b8adc4ac92499`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Validar
   novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu `+55 69 99317-7676`.
 - BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, bolinha verde de
@@ -301,7 +301,7 @@ fluxo de licença e da trava do robô.
 
 ## 10. Próximos passos recomendados
 
-1. Instalar a versão 257 uma vez (o 240 não tem o auto-update); depois a 258 já notifica.
+1. Instalar a versão 258 uma vez (o 240 não tem o auto-update); depois a 259 já notifica.
 2. Testar o APK em celular físico, mesma versão do BlueStacks.
 3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
 4. Revisar os sub-painéis de Configurações com dados reais (bairros, plataformas e parâmetros do robô).
@@ -372,7 +372,7 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   destino, bairros, risco, custo, lucro, auto-aceite, observações e o turno. O painel grava tudo.
 - O painel ganhou a seção **Histórico de Turnos** em três níveis: escolha do motorista, lista de
   dias com turnos fechados e detalhe do dia com todas as corridas individuais (origem/destino,
-  bairros, risco, valores, km, custo, lucro e auto-aceite). **Removida da navegação em 2.8.6:**
+  bairros, risco, valores, km, custo, lucro e auto-aceite). **Removida da navegação em 2.8.7:**
   com milhares de motoristas, a leitura por turno ficou cara; a aba **Corridas & Base IA** cobre
   aceitas, tocadas e visão total com filtro por motorista.
 - Exportações: CSV/Excel e JSON do mês para IA, **Copiar mês (IA)** e, dentro do dia,
@@ -422,7 +422,7 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 - Publicado como **248 / 2.7.7** no túnel; `/api/v1/app/latest` responde 248 e o app 247 no
   BlueStacks gerou a notificação “Atualização RodaNorte 248 disponível”.
 - A leitura de ofertas também passou a ignorar a barra de notificações (janela ativa manda),
-  evitando o segundo semáforo com dados do aviso; coberto por testes do card Urbano Norte.
+  evitando o segundo semáforo com dados do aviso; coberto por testes de card local.
 
 ## 16. Correções visuais e de bairros (2026-12-05)
 
@@ -494,7 +494,7 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   cima. É a maior melhoria de fluidez: menos overhead de debug, recursos otimizados e sem
   `debuggable`. A chave usada é uma cópia local do `debug.keystore` com alias `upload` (mesmo
   certificado); continua **não** sendo uma chave de produção.
-- Publicado como **257 / 2.8.6**; a 256 recebeu a notificação “Atualização RodaNorte 257 disponível” no BlueStacks.
+- Publicado como **258 / 2.8.7**. A notificação de atualização foi validada antes (256 → 257).
 
 ## 19. Painel Roda Norte, cadastro de plataformas e leitura em viagem (2026-12-05)
 
@@ -502,7 +502,7 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 
 - Marca unificada para **Roda Norte** (título, login, sidebar e metadados), com o logo do app e a
   foto das torres/caixa d'água como wallpaper no login e no fundo do painel.
-- O botão de atualização no topo mostra **Atualização v2.8.6** (versão real + tamanho no tooltip),
+- O botão de atualização no topo mostra **Atualização v2.8.7** (versão real + tamanho no tooltip),
   facilitando identificar o APK antes de baixar.
 - “Parâmetros do cálculo” saiu da aba Ofertas: o painel não edita mais custo/R$/km/R$/h por ali;
   os valores continuam vindo da configuração e o app mantém seus próprios pisos.
@@ -510,9 +510,8 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   e visão total com filtro por motorista/plataforma e exportação CSV/JSON.
 - **Prints** agora exige escolher o cliente/motorista; a lista abre somente os prints daquele
   aparelho, sem misturar contas. Endpoint de apoio: `GET /api/admin/drivers/options`.
-- **Urbano Norte** foi removida do catálogo embutido do app, do seed do painel e do banco local.
-  Ela pode ser recadastrada em **Plataformas**; o app sincroniza a lista do painel e passa a
-  reconhecer o package sem atualizar o APK.
+- **Catálogo de plataformas** começa vazio no app e no painel. Cada app é cadastrado
+  individualmente pelo ADM (inclusive a partir do card detectado); nada é embutido no APK.
 - Cadastro de motorista no painel e no app exige **WhatsApp com DDD**; o nome de usuário continua
   único (verificação explícita + índice `UNIQUE`).
 
@@ -538,11 +537,61 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 
 ### Build
 
-- `versionCode` 257 / `versionName` 2.8.6.
-- APK release: 18.996.598 bytes (19,00 MB), SHA-256
-  `430e04e7b23d4ee986c8486053c1054a5b2b9bda184855e211f7018f1179eefd`.
-- `gradlew test`, `npm test` (13/13), `npm run lint` e `npm run build` passaram; release instalado
-  sobre a 254 no BlueStacks mantendo a sessão e a licença.
+- `versionCode` 258 / `versionName` 2.8.7.
+- APK release: 19.012.982 bytes (19,01 MB), SHA-256
+  `f86600da9522254f95e5cf9d7106ee148674bd35b3b6024f361b8adc4ac92499`.
+- `gradlew test`, `npm test` (13/13), `npm run lint` e `npm run build` passaram; release 258
+  instalado no BlueStacks mantendo a sessão e a licença.
+
+## 20. Detecção de plataformas, prints por motorista e robô por licença (2026-12-05)
+
+### Catálogo vazio e detecção de package desconhecido
+
+- Nenhuma plataforma é embutida no APK, no seed ou no banco: `PlatformCatalog.defaultSpecs` está
+  vazio e a tabela `platforms` do painel foi zerada. Toda plataforma é cadastrada manualmente.
+- O serviço de acessibilidade deixou de exigir package conhecido. Ele lê a janela ativa de
+  qualquer app não sistêmico, aplica os gates de oferta e, se o package não tiver regra, cria um
+  candidato com o label do app, package, texto do card, valores e print (quando autorizado).
+- `POST /api/v1/platform-candidates` grava o candidato em `platform_candidates`. O painel mostra
+  em **Plataformas → Cadastramento via Captura**, com imagem, package, texto e botão
+  **Cadastrar via Captura**, que preenche ID, nome, package e keywords.
+- Depois de cadastrar, o app recarrega `/api/v1/platforms` no heartbeat (~1 min) e passa a
+  reconhecer o package sem atualizar o APK.
+- Teste de API no painel: candidato `br.com.applocal.driver` apareceu como “Nova captura”; teste
+  automatizado cobre o fluxo com `br.com.boraja.driver`.
+- **Limitação do BlueStacks:** o host desativa serviços de acessibilidade de terceiros
+  (`BstCommandProcessor` marca o componente como desabilitado), então o card real não pôde ser
+  lido no emulador. O fluxo de candidato foi validado por API/painel e testes JVM; a leitura real
+  fica para o aparelho do motorista.
+
+### Prints para cadastro/validação
+
+- Além do card da oferta, o app captura o card **pós-aceite** (`ACEITE_CONFIRMADO`), para comparar
+  como a plataforma mostra a corrida aceita.
+- A tela **Prints** agrupa por motorista (com filtro por cliente), mostra ação, valor, km, minutos
+  e hora; o botão **Apagar todos** limpa `captures` e `platform_candidates`.
+- Os 66 prints antigos e os candidatos de teste foram apagados; o painel ficou com zero prints e
+  zero plataformas.
+
+### Robô habilitado por licença
+
+- Nova coluna `robot_enabled` em `licenses` (padrão 1 para licenças antigas).
+- **Gerar Chave** e **Gerar Lote** perguntam “Habilitar robô nesta chave”; a lista mostra o badge
+  `Robô on/off`.
+- `robotEnabled` vai no login, registro, `license-check` e heartbeat. No app:
+  - sem robô, **Robô & Filtros** não aparece em Configurações;
+  - auto-aceite fica bloqueado no serviço;
+  - a bolha flutuante não é exibida;
+  - o banner de hard-lock também é ocultado.
+- Validado no BlueStacks: licença com `robot_enabled=0` fez o item **Robô & Filtros** desaparecer
+  de Configurações; API `/auth/license-check` devolveu `robotEnabled=false`. A licença de teste
+  foi removida e a licença real restaurada para robô ligado.
+
+### Build
+
+- `versionCode` 258 / `versionName` 2.8.7.
+- APK release: 19.012.982 bytes (19,01 MB), SHA-256
+  `f86600da9522254f95e5cf9d7106ee148674bd35b3b6024f361b8adc4ac92499`.
 
 
 

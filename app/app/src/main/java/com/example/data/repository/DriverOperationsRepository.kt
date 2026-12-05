@@ -10,6 +10,7 @@ import com.example.core.network.HttpsClientFactory
 import com.example.core.network.JourneySyncDto
 import com.example.core.network.NetworkMonitor
 import com.example.core.network.PlatformLogoCache
+import com.example.core.network.PlatformCandidateUploadRequestDto
 import com.example.core.network.RideSyncDto
 import com.example.core.security.SecureSessionStore
 import com.example.data.local.CaptureSource
@@ -917,6 +918,44 @@ class DriverOperationsRepository(
                     durationMinutes = durationMinutes,
                     action = action,
                     reason = reason,
+                    capturedAtMillis = capturedAtMillis,
+                    width = width,
+                    height = height,
+                    imageJpegBase64 = imageJpegBase64
+                )
+            )
+            response.isSuccessful
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Envia ao painel uma plataforma que ainda não está cadastrada. Pode ir
+     * sem imagem (detecção rápida) ou com o print do card (registro visual).
+     */
+    suspend fun uploadPlatformCandidate(
+        packageName: String,
+        appLabel: String,
+        rawText: String,
+        fareBrl: Double,
+        totalKm: Double,
+        durationMinutes: Int,
+        width: Int = 0,
+        height: Int = 0,
+        imageJpegBase64: String? = null,
+        capturedAtMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
+        if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) return false
+        if (!networkMonitor.hasActiveInternet()) return false
+        return runCatching {
+            val response = httpsClientFactory.createService(baseUrl).uploadPlatformCandidate(
+                PlatformCandidateUploadRequestDto(
+                    packageName = packageName,
+                    appLabel = appLabel,
+                    rawText = rawText.take(4_000),
+                    fareBrl = fareBrl,
+                    totalKm = totalKm,
+                    durationMinutes = durationMinutes,
                     capturedAtMillis = capturedAtMillis,
                     width = width,
                     height = height,

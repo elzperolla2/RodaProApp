@@ -35,56 +35,11 @@ data class PlatformSpec(
 }
 
 object PlatformCatalog {
-    val defaultSpecs: List<PlatformSpec> = listOf(
-        PlatformSpec(
-            id = "uber",
-            name = "Uber",
-            platform = RidePlatform.UBER,
-            packageName = "com.ubercab.driver",
-            keywords = listOf("uber", "ubercab"),
-            defaultMode = PlatformBotMode.MANUAL
-        ),
-        PlatformSpec(
-            id = "99",
-            name = "99 Motorista",
-            platform = RidePlatform.NINE_NINE,
-            packageName = "com.taxis99",
-            keywords = listOf("taxis99", "didi", "didiglobal", "99pop", "99app"),
-            defaultMode = PlatformBotMode.MANUAL
-        ),
-        PlatformSpec(
-            id = "indrive",
-            name = "inDrive",
-            platform = RidePlatform.INDRIVE,
-            packageName = "sinet.startup.inDriver",
-            keywords = listOf("indrive", "indriver"),
-            defaultMode = PlatformBotMode.MANUAL
-        ),
-        PlatformSpec(
-            id = "lamove",
-            name = "La Move",
-            platform = RidePlatform.LAMOVE,
-            packageName = "br.com.lamover.taxi.drivermachine",
-            keywords = listOf("la move", "lamove", "lamover"),
-            defaultMode = PlatformBotMode.MANUAL
-        ),
-        PlatformSpec(
-            id = "rapidocar",
-            name = "RápidoCar",
-            platform = RidePlatform.RAPIDOC,
-            packageName = "br.com.devbase.rapidocar.prestador",
-            keywords = listOf("rapidocar", "rapido car", "rapidoc"),
-            defaultMode = PlatformBotMode.AUTO
-        ),
-        PlatformSpec(
-            id = "urban66",
-            name = "Urban66",
-            platform = RidePlatform.URBAN66,
-            packageName = "br.com.urban66.taxi.drivermachine",
-            keywords = listOf("urban66", "urban 66"),
-            defaultMode = PlatformBotMode.MANUAL
-        )
-    )
+    /**
+     * Nenhuma plataforma é embutida. O catálogo é 100% remoto: o ADM cadastra
+     * pelo painel e o app sincroniza em [setRemoteSpecs].
+     */
+    val defaultSpecs: List<PlatformSpec> = emptyList()
 
     /**
      * Plataformas cadastradas no painel. O app sincroniza esta lista em

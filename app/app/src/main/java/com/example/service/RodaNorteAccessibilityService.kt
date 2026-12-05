@@ -3,19 +3,17 @@ package com.example.service
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.util.Base64
-import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.AppContainer
 import com.example.RodaNorteApp
+import com.example.data.local.RidePlatform
 import com.example.data.repository.DetectedOfferOutcome
 import com.example.domain.rides.OfferGateResult
 import com.example.domain.rides.OfferWindowPolicy
@@ -26,7 +24,6 @@ import com.example.domain.rides.PlatformSpec
 import com.example.domain.rides.RideRecordState
 import com.example.domain.rides.RobotRuntimeController
 import com.example.domain.rides.TextNormalizer
-import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,6 +53,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     /** Ultimo instante em que o Google Maps esteve em primeiro plano. */
     @Volatile
     private var lastMapsForegroundAt: Long = 0L
+
+    /** Throttle do envio de candidatos (por package, 60s). */
+    private val lastCandidateSentAtByPackage = mutableMapOf<String, Long>()
 
     /** Janela anterior, usada para saber quando o Maps foi fechado/trocado. */
     private var lastRootPackage: String = ""
@@ -153,14 +153,15 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     }
 
     private fun processSettledWindow(expectedPkg: String, retry: Boolean, cachedTexts: List<String>? = null) {
-        val expectedSpec = resolvePlatformSpec(expectedPkg) ?: return
+        val expectedSpec = resolvePlatformSpec(expectedPkg) ?: candidateSpec(expectedPkg) ?: return
         val root = rootInActiveWindow
         val activePkg = root?.packageName?.toString()
         // Usa a tela atual apenas se ela ainda for da mesma plataforma. Caso
         // outra plataforma tenha assumido a tela, aproveita o texto capturado
         // no evento para nao perder a oferta.
+        val activeSpec = activePkg?.let { resolvePlatformSpec(it) ?: candidateSpec(it) }
         val activeMatches = root != null && !activePkg.isNullOrBlank() &&
-            resolvePlatformSpec(activePkg)?.id == expectedSpec.id
+            activeSpec?.id == expectedSpec.id
         val nodeTexts = if (activeMatches) {
             mutableListOf<String>().also { collectTexts(root, it, depth = 0) }
         } else {
@@ -168,7 +169,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         }
         val pkg = if (activeMatches) activePkg.orEmpty() else expectedPkg
         val spec = if (activeMatches) {
-            resolvePlatformSpec(activePkg.orEmpty()) ?: expectedSpec
+            activeSpec ?: expectedSpec
         } else {
             expectedSpec
         }
@@ -178,6 +179,10 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         val runtime = container.robotRuntimeController
 
         if (nodeTexts.isEmpty()) return
+        // Package desconhecido: só continua se o texto tem sinal forte de
+        // oferta (valor ou botão de aceite). Evita varrer teclado, launcher,
+        // mapas e outros apps a cada evento.
+        if (isCandidateSpec(spec) && !hasOfferSignal(nodeTexts)) return
 
         // Durante uma corrida o aceite automatico fica desligado, mas a oferta
         // continua sendo registrada (TOCADA) e exibida para o motorista. Antes
@@ -234,8 +239,10 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 if (isDuplicateOrTooSoon(spec.id, offer)) return
 
                 scope.launch {
-                    val driverId = container.authRepository.activeSessionFlow.firstOrNull()?.driver?.id
+                    val session = container.authRepository.activeSessionFlow.firstOrNull()
                         ?: return@launch
+                    val driverId = session.driver.id
+                    val robotEnabled = session.driver.robotEnabled
                     val config = container.overlayRobotConfigStore.getCurrent()
                     // Atualiza apenas o cache de captura; o aceite NAO depende
                     // de o ADM permitir prints.
@@ -272,6 +279,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         // Antes o app gravava ACEITA mesmo sem clicar.
                         promoteImmediatelyIfRobotAccepts = false
                     )
+                    registerCandidateIfNeeded(spec, offer, container)
 
                     // Em viagem com o Google Maps em primeiro plano, a oferta
                     // que cair por cima do mapa é recusada após 5s e o mapa
@@ -285,7 +293,10 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
                             durationMinutes = offer.durationMinutes,
                             action = "RECUSANDO_EM_VIAGEM",
-                            reason = "Oferta durante navegação; recusa automática em 5s"
+                            reason = "Oferta durante navegação; recusa automática em 5s",
+                            candidatePackage = spec.packageName.takeIf { isCandidateSpec(spec) },
+                            candidateAppLabel = spec.name.takeIf { isCandidateSpec(spec) },
+                            candidateRawText = offer.rawText.takeIf { isCandidateSpec(spec) }
                         )
                         scheduleDuringRideReject(spec, offer, runtime, container)
                         return@launch
@@ -293,6 +304,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
 
                     val hasAutoAcceptInFlight = pendingOffers.any { it.autoAccepted }
                     val shouldAutoTap = allowAutoForPlatform &&
+                        robotEnabled &&
                         passesPlatformFare &&
                         !duringRide &&
                         !hasAutoAcceptInFlight &&
@@ -305,7 +317,10 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
                         durationMinutes = offer.durationMinutes,
                         action = if (shouldAutoTap) "AUTO_ACEITA" else "MANUAL_DETECTADA",
-                        reason = outcome.evaluation.autoAcceptReason
+                        reason = outcome.evaluation.autoAcceptReason,
+                        candidatePackage = spec.packageName.takeIf { isCandidateSpec(spec) },
+                        candidateAppLabel = spec.name.takeIf { isCandidateSpec(spec) },
+                        candidateRawText = offer.rawText.takeIf { isCandidateSpec(spec) }
                     )
 
                     mainHandler.post {
@@ -474,6 +489,21 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         }
                         pendingOffers.removeAll { it.spec.id == spec.id }
                         refreshPendingOfferLabel()
+
+                        // Print do card pós-aceite, antes de abrir o Maps, para
+                        // o ADM comparar oferta x corrida aceita da plataforma.
+                        captureAndUpload(
+                            platformName = chosen.spec.name,
+                            fareBrl = chosen.outcome.offer.fareBrl,
+                            totalKm = chosen.outcome.offer.tripDistanceKm +
+                                chosen.outcome.offer.pickupDistanceKm,
+                            durationMinutes = chosen.outcome.offer.durationMinutes,
+                            action = "ACEITE_CONFIRMADO",
+                            reason = "Tela pós-aceite da plataforma (card aceito)",
+                            candidatePackage = chosen.spec.packageName.takeIf { isCandidateSpec(chosen.spec) },
+                            candidateAppLabel = chosen.spec.name.takeIf { isCandidateSpec(chosen.spec) },
+                            candidateRawText = chosen.outcome.offer.rawText.takeIf { isCandidateSpec(chosen.spec) }
+                        )
 
                         val chosenOutcome = chosen.outcome
                         val chosenSpec = chosen.spec
@@ -741,11 +771,72 @@ class RodaNorteAccessibilityService : AccessibilityService() {
 
     private fun resolvePlatformSpec(pkg: String): PlatformSpec? {
         PlatformCatalog.forPackage(pkg)?.let { return it }
-        val label = runCatching {
-            val pm = packageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-        }.getOrNull()
+        val label = resolveAppLabel(pkg)
         return PlatformCatalog.forAppLabel(label)
+    }
+
+    private fun resolveAppLabel(pkg: String): String? = runCatching {
+        val pm = packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+    }.getOrNull()
+
+    /**
+     * Plataforma ainda não cadastrada. O package vira a identidade temporária;
+     * o nome exibido é o label do app instalado. Quando o ADM cadastra o
+     * package no painel, o app passa a usar a regra oficial e o candidato some.
+     */
+    private fun candidateSpec(pkg: String): PlatformSpec? {
+        val clean = pkg.trim()
+        if (clean.isBlank()) return null
+        return PlatformSpec(
+            id = CANDIDATE_PREFIX + clean,
+            name = resolveAppLabel(clean) ?: clean,
+            platform = RidePlatform.OUTRA,
+            packageName = clean,
+            keywords = emptyList(),
+            defaultMode = PlatformBotMode.MANUAL
+        )
+    }
+
+    private fun isCandidateSpec(spec: PlatformSpec): Boolean =
+        spec.id.startsWith(CANDIDATE_PREFIX)
+
+    private fun hasOfferSignal(nodes: List<String>): Boolean =
+        nodes.any { text ->
+            text.contains("R$", ignoreCase = true) ||
+                text.contains("aceitar", ignoreCase = true) ||
+                text.contains("recusar", ignoreCase = true) ||
+                text.contains("rejeitar", ignoreCase = true)
+        }
+
+    /**
+     * Manda para o painel os dados do card de um app desconhecido. Sem print,
+     * para não depender da autorização de captura; o print (quando liberado)
+     * vai em paralelo pelo captureAndUpload.
+     */
+    private fun registerCandidateIfNeeded(
+        spec: PlatformSpec,
+        offer: ParsedRideOffer,
+        container: AppContainer
+    ) {
+        if (!isCandidateSpec(spec)) return
+        val now = System.currentTimeMillis()
+        val last = lastCandidateSentAtByPackage[spec.packageName] ?: 0L
+        if (now - last < CANDIDATE_THROTTLE_MS) return
+        lastCandidateSentAtByPackage[spec.packageName] = now
+        val raw = offer.rawText.ifBlank { offer.rawNodes.joinToString("\n") }
+        scope.launch {
+            runCatching {
+                container.driverRepository.uploadPlatformCandidate(
+                    packageName = spec.packageName,
+                    appLabel = spec.name,
+                    rawText = raw,
+                    fareBrl = offer.fareBrl,
+                    totalKm = offer.pickupDistanceKm + offer.tripDistanceKm,
+                    durationMinutes = offer.durationMinutes
+                )
+            }
+        }
     }
 
     /** Numeros usados na avaliacao, gravados no Log de Capturas do painel. */
@@ -801,6 +892,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     promoteImmediatelyIfRobotAccepts = false
                 )
             }.getOrNull() ?: return@launch
+            registerCandidateIfNeeded(spec, offer, container)
             runtime.recordCapture(
                 platformName = spec.name,
                 fareBrl = offer.fareBrl,
@@ -840,91 +932,47 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         totalKm: Double,
         durationMinutes: Int,
         action: String,
-        reason: String
+        reason: String,
+        candidatePackage: String? = null,
+        candidateAppLabel: String? = null,
+        candidateRawText: String? = null
     ) {
         // Captura de print e um recurso separado: se o ADM desligou, o robo
-        // continua avaliando e aceitando normalmente.
+        // continua avaliando e aceitando normalmente. As APIs de screenshot
+        // ficam isoladas em ScreenshotCaptureApi30 (Android 11+).
         if (!adminCaptureAuthorizedCache) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
-        runCatching {
-            takeScreenshot(
-                Display.DEFAULT_DISPLAY,
-                mainExecutor,
-                object : TakeScreenshotCallback {
-                    override fun onSuccess(screenshot: ScreenshotResult) {
-                        handleScreenshot(
-                            screenshot,
-                            platformName,
-                            fareBrl,
-                            totalKm,
-                            durationMinutes,
-                            action,
-                            reason
+        ScreenshotCaptureApi30.capture(this) { encoded, width, height ->
+            if (encoded.isNullOrBlank()) return@capture
+            scope.launch {
+                runCatching {
+                    val app = application as? RodaNorteApp ?: return@launch
+                    if (candidatePackage != null) {
+                        app.container.driverRepository.uploadPlatformCandidate(
+                            packageName = candidatePackage,
+                            appLabel = candidateAppLabel ?: platformName,
+                            rawText = candidateRawText.orEmpty(),
+                            fareBrl = fareBrl,
+                            totalKm = totalKm,
+                            durationMinutes = durationMinutes,
+                            width = width,
+                            height = height,
+                            imageJpegBase64 = encoded
+                        )
+                    } else {
+                        app.container.driverRepository.uploadScreenCapture(
+                            platformName = platformName,
+                            fareBrl = fareBrl,
+                            totalKm = totalKm,
+                            durationMinutes = durationMinutes,
+                            action = action,
+                            reason = reason,
+                            width = width,
+                            height = height,
+                            imageJpegBase64 = encoded
                         )
                     }
-
-                    override fun onFailure(errorCode: Int) = Unit
                 }
-            )
-        }
-    }
-
-    private fun handleScreenshot(
-        screenshot: ScreenshotResult,
-        platformName: String,
-        fareBrl: Double,
-        totalKm: Double,
-        durationMinutes: Int,
-        action: String,
-        reason: String
-    ) {
-        val buffer = screenshot.hardwareBuffer ?: return
-        val bitmap = runCatching {
-            Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
-        }.getOrNull()
-        buffer.close()
-        if (bitmap == null) return
-
-        scope.launch {
-            runCatching {
-                val software = if (bitmap.config == Bitmap.Config.HARDWARE) {
-                    bitmap.copy(Bitmap.Config.ARGB_8888, false)
-                } else {
-                    bitmap
-                } ?: return@launch
-
-                val maxWidth = 720
-                val scale = if (software.width > maxWidth) {
-                    maxWidth.toFloat() / software.width
-                } else {
-                    1f
-                }
-                val outWidth = (software.width * scale).toInt().coerceAtLeast(1)
-                val outHeight = (software.height * scale).toInt().coerceAtLeast(1)
-                val scaled = if (scale < 1f) {
-                    Bitmap.createScaledBitmap(software, outWidth, outHeight, true)
-                } else {
-                    software
-                }
-                val bytes = ByteArrayOutputStream().use { out ->
-                    scaled.compress(Bitmap.CompressFormat.JPEG, 60, out)
-                    out.toByteArray()
-                }
-                if (bytes.size > 1_500_000) return@launch
-                val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
-
-                val app = application as? RodaNorteApp ?: return@launch
-                app.container.driverRepository.uploadScreenCapture(
-                    platformName = platformName,
-                    fareBrl = fareBrl,
-                    totalKm = totalKm,
-                    durationMinutes = durationMinutes,
-                    action = action,
-                    reason = reason,
-                    width = outWidth,
-                    height = outHeight,
-                    imageJpegBase64 = encoded
-                )
             }
         }
     }
@@ -1232,6 +1280,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         const val REJECT_DELAY_MS = 5_000L
         const val NAVIGATION_RECENT_MS = 5 * 60 * 1000L
         const val MAPS_PACKAGE = "com.google.android.apps.maps"
+        const val CANDIDATE_PREFIX = "candidate:"
+        const val CANDIDATE_THROTTLE_MS = 60_000L
         private val RATING_ANCHORS = listOf(
             "avalie o passageiro", "avaliar passageiro", "avaliacao do passageiro",
             "como foi a viagem", "como foi sua viagem", "enviar avaliacao", "enviar avaliação",

@@ -383,22 +383,20 @@ test('API End-to-End: Bootstrap, RBAC, Licenças, Sync Idempotente, Isolamento e
     });
     assert.equal(enableDiagRes.status, 200);
 
-    // Agora oferta de plataforma ainda não cadastrada é enviada e aparece em captured-candidates
-    const allowedOffer = await fetch(`${baseUrl}/api/v1/offer`, {
+    // Agora uma plataforma ainda não cadastrada é enviada como candidata.
+    const allowedOffer = await fetch(`${baseUrl}/api/v1/platform-candidates`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${tokenA}`,
       },
       body: JSON.stringify({
-        platformId: 'desconhecida',
-        platformName: 'BoraJa Motorista',
         packageName: 'br.com.boraja.driver',
-        fareCents: 2600,
-        pickupKm: 1.0,
-        dropKm: 7.0,
-        etaMin: 16,
+        appLabel: 'BoraJa Motorista',
         rawText: 'BoraJa | R$ 26,00 | 1 km coleta | 7 km corrida | Aceitar',
+        fareBrl: 26.0,
+        totalKm: 8.0,
+        durationMinutes: 16,
       }),
     });
     assert.equal(allowedOffer.status, 201);

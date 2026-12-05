@@ -345,6 +345,7 @@ fun SettingsScreen(
                     consumptionKmPerLiter = profile?.referenceConsumptionKmPerL,
                     config = config,
                     permissionsOk = permissionsSnapshot.allCriticalGranted,
+                    robotEnabled = uiState.driver?.robotEnabled ?: true,
                     onUpdateFullGoalConfig = onUpdateFullGoalConfig,
                     onSelect = { selectedPage = it }
                 )

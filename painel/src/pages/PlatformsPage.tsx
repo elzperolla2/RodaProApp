@@ -381,6 +381,15 @@ export function PlatformsPage({
                     )}
                   </div>
 
+                  {cand.has_image && cand.latest_offer_id && (
+                    <img
+                      src={`/api/admin/platform-candidates/${cand.latest_offer_id}/image`}
+                      alt={`Card detectado de ${cand.package_name}`}
+                      loading="lazy"
+                      className="w-full h-36 object-cover rounded border border-[#232b42]"
+                    />
+                  )}
+
                   {cand.sample_raw_text && (
                     <pre className="p-2 rounded bg-[#0f1422] border border-[#232b42] text-[10px] font-mono text-[#8b93b0] whitespace-pre-wrap break-words line-clamp-3">
                       {cand.sample_raw_text}

@@ -28,15 +28,16 @@ chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `h
 
 | Método | Rota | Descrição |
 |---|---|---|
-| POST | `/report` | Heartbeat (~1 min); devolve `blocked`, `blockCode`, `blockMessage` |
+| POST | `/report` | Heartbeat (~1 min); devolve `blocked`, `blockCode`, `blockMessage` e `robotEnabled` |
 | POST | `/journeys/sync` | Sincroniza jornadas locais |
 | POST | `/fuelings/sync` | Sincroniza abastecimentos |
 | POST | `/rides/sync` | Sincroniza corridas; envia `rideState` e grava `status=tocada` para oferta detectada e `aceita` após confirmação (upsert idempotente por `driverId + localId`) |
 | POST | `/offer` | Envia captura de oferta (offline por padrão; exige `diagnostic_on`) |
-| POST | `/captures` | Registro de capturas/prints |
+| POST | `/captures` | Envia print do card (oferta/pós-aceite) para o painel; CSV/print é usado só para cadastro/validação de plataforma |
+| POST | `/platform-candidates` | Envia um card de package ainda não cadastrado (`packageName`, `appLabel`, texto, valores e print opcional). O ADM cadastra a plataforma no painel |
 | GET | `/mural` | Mural de recados |
 | GET | `/notifications` | Notificações |
-| GET | `/platforms` | Catálogo dinâmico de plataformas cadastradas no painel (Uber, 99, inDrive, etc.) |
+| GET | `/platforms` | Catálogo dinâmico de plataformas cadastradas no painel; começa vazio (nenhuma plataforma embutida) |
 | POST | `/ai/offer-extract` | Extração assistida por IA (NVIDIA NIM) do texto da oferta; retorna somente `extraction` + `injecao`, nunca decisão de aceite; limite de 40/hora/motorista |
 | GET | `/health` | Health check (sem autenticação) |
 | GET | `/public-key` | Chave pública Ed25519 |
@@ -75,7 +76,15 @@ pelas demais rotas de `/api/admin/*` implementadas em `painel/server/app.ts`. De
 - `POST /api/admin/drivers` exige `fullName`, `username` único, `email`, `phone` (WhatsApp com DDD)
   e `password`.
 - `GET /api/admin/drivers/options` retorna `id`, `full_name` e `username` para o seletor de prints.
-- `GET /api/admin/captures?driverId=...` só devolve os prints do cliente escolhido no painel.
+- `GET /api/admin/captures?driverId=...` só devolve os prints do cliente escolhido no painel;
+  sem `driverId` (ou `all`) a UI agrupa por motorista.
+- `DELETE /api/admin/captures` apaga todos os prints e candidatos de plataforma (botão
+  “Apagar todos” em Prints).
+- `GET /api/admin/platforms/captured-candidates` lista os packages detectados e ainda não
+  cadastrados, com amostra do texto e imagem; `POST /api/admin/platforms` cria a regra.
+- `GET /api/admin/platform-candidates/:id/image` serve o print de um candidato.
+- `robotEnabled` é definido na geração da licença; login, registro e heartbeat devolvem o
+  valor. Sem robô, o app esconde Robô & Filtros, não auto-aceita e não exibe a bolha.
 - `GET /api/admin/rides-data` inclui `status` e `ride_state`; a UI separa **Aceitas**,
   **Tocadas / não aceitas** e **Visão total**.
 - `POST /api/admin/offers/calc` e `/policy` continuam existindo para configuração, mas a edição de

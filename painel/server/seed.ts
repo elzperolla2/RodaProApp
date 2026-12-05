@@ -46,78 +46,12 @@ function buildOfferSvgPrint(params: {
 export function seedDatabaseIfEmpty(db: RodaDb, options?: { skipMediaFiles?: boolean }) {
   const nowIso = new Date().toISOString();
 
-  // 1. Catálogo inicial de plataformas (§13)
-  const platformCount = (db.prepare('SELECT COUNT(*) as c FROM platforms').get() as { c: number }).c;
-  // Base realmente nova: só nela os dados de demonstração são criados. Depois
-  // de um reset no painel (que mantém platforms/config/releases), um banco com
-  // 0 motoristas continua vazio em vez de ressuscitar os dados de exemplo.
-  const isFreshDatabase = platformCount === 0;
-  if (platformCount === 0) {
-    const initialPlatforms = [
-      {
-        id: 'uber',
-        name: 'Uber',
-        package_name: 'com.ubercab.driver',
-        keywords: 'uber|ubercab',
-        logo: 'ic_logo_uber',
-        mode: 'manual',
-        notes: 'App Uber Motorista padrão',
-      },
-      {
-        id: '99',
-        name: '99 Motorista',
-        package_name: 'com.taxis99',
-        keywords: '99|taxis99|didi|99pop|99app',
-        logo: 'ic_logo_99',
-        mode: 'manual',
-        notes: '99Pop / 99 Táxi',
-      },
-      {
-        id: 'indrive',
-        name: 'inDrive',
-        package_name: 'sinet.startup.inDriver',
-        keywords: 'indrive|indriver',
-        logo: 'ic_logo_indrive',
-        mode: 'manual',
-        notes: 'Negociação direta inDrive',
-      },
-      {
-        id: 'lamove',
-        name: 'La Move',
-        package_name: 'br.com.lamover.taxi.drivermachine',
-        keywords: 'la move|lamove|lamover',
-        logo: 'ic_logo_lamove',
-        mode: 'manual',
-        notes: 'Operação regional La Move',
-      },
-      {
-        id: 'rapidocar',
-        name: 'RápidoCar',
-        package_name: 'br.com.devbase.rapidocar.prestador',
-        keywords: 'rapidocar|rapido car|rapidoc',
-        logo: 'ic_logo_rapidocar',
-        mode: 'auto',
-        notes: 'Aceite automático habilitado por padrão (§7)',
-      },
-      {
-        id: 'urban66',
-        name: 'Urban66',
-        package_name: 'br.com.urban66.taxi.drivermachine',
-        keywords: 'urban66|urban 66',
-        logo: 'ic_logo_urban66',
-        mode: 'manual',
-        notes: 'Operação regional Urban66',
-      },
-    ];
-
-    const insertPlat = db.prepare(
-      `INSERT INTO platforms (id, name, package_name, keywords, logo, mode, min_fare_brl, max_fare_brl, active, notes, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 1, ?, ?)`
-    );
-    for (const p of initialPlatforms) {
-      insertPlat.run(p.id, p.name, p.package_name, p.keywords, p.logo, p.mode, p.notes, nowIso);
-    }
-  }
+  // 1. Catálogo de plataformas: começa vazio. O ADM cadastra cada app pelo
+  // painel (inclusive por captura/detecção); nenhuma plataforma é embutida.
+  // Base realmente nova: só nela os dados de demonstração são criados. O
+  // marcador é app_config, que sobrevive a um reset operacional.
+  const isFreshDatabase =
+    (db.prepare('SELECT COUNT(*) as c FROM app_config').get() as { c: number }).c === 0;
 
   // 2. Configuração padrão (§13)
   const cfgCount = (db.prepare('SELECT COUNT(*) as c FROM app_config').get() as { c: number }).c;

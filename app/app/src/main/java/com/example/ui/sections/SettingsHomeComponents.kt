@@ -145,6 +145,7 @@ fun SettingsHomeSections(
     consumptionKmPerLiter: Double?,
     config: RideEvaluationConfig,
     permissionsOk: Boolean,
+    robotEnabled: Boolean,
     onUpdateFullGoalConfig: (
         monthlyGoalBrl: Double,
         plannedWorkDays: Int,
@@ -154,11 +155,11 @@ fun SettingsHomeSections(
     ) -> Unit,
     onSelect: (SettingsPage) -> Unit
 ) {
-    val operationItems = listOf(
-        SettingsPage.OVERLAY to overlaySubtitle,
-        SettingsPage.ROBOT to "Regras de R$/km e plataformas",
-        SettingsPage.NEIGHBORHOODS to "Classificação de regiões • $neighborhoodCount cadastrado(s)"
-    )
+    val operationItems = buildList {
+        add(SettingsPage.OVERLAY to overlaySubtitle)
+        if (robotEnabled) add(SettingsPage.ROBOT to "Regras de R$/km e plataformas")
+        add(SettingsPage.NEIGHBORHOODS to "Classificação de regiões • $neighborhoodCount cadastrado(s)")
+    }
     val vehicleItems = listOf(
         SettingsPage.VEHICLE to if (consumptionKmPerLiter != null && consumptionKmPerLiter > 0.0) {
             "${String.format("%.1f", consumptionKmPerLiter).replace('.', ',')} km/L • Custos operacionais"

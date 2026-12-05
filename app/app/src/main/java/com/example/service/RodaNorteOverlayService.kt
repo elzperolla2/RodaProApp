@@ -51,6 +51,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 
 class RodaNorteOverlayService : Service() {
@@ -187,13 +188,14 @@ class RodaNorteOverlayService : Service() {
         bubbleObserverJob = scope.launch {
             combine(
                 container.overlayRobotConfigStore.configFlow,
-                container.robotRuntimeController.state
-            ) { config, runtime ->
-                config to runtime
-            }.collect { (config, runtime) ->
+                container.robotRuntimeController.state,
+                container.authRepository.activeSessionFlow
+            ) { config, runtime, session ->
+                Triple(config, runtime, session?.driver?.robotEnabled ?: true)
+            }.collect { (config, runtime, robotEnabled) ->
                 mainHandler.post {
                     if (!Settings.canDrawOverlays(this@RodaNorteOverlayService)) return@post
-                    if (config.floatingBotBubbleEnabled) {
+                    if (config.floatingBotBubbleEnabled && robotEnabled) {
                         val visualState = when {
                             runtime.isHardLocked -> BotBubbleColorState.RED
                             config.autoAcceptEnabled -> BotBubbleColorState.GREEN
@@ -214,8 +216,9 @@ class RodaNorteOverlayService : Service() {
         scope.launch {
             val config = container.overlayRobotConfigStore.getCurrent()
             val runtime = container.robotRuntimeController.state.value
+            val robotEnabled = container.authRepository.activeSessionFlow.firstOrNull()?.driver?.robotEnabled ?: true
             mainHandler.post {
-                if (config.floatingBotBubbleEnabled) {
+                if (config.floatingBotBubbleEnabled && robotEnabled) {
                     val visualState = when {
                         runtime.isHardLocked -> BotBubbleColorState.RED
                         config.autoAcceptEnabled -> BotBubbleColorState.GREEN

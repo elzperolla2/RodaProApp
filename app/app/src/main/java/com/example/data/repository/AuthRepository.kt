@@ -354,7 +354,8 @@ class AuthRepository(
             subscriptionPlan = body.driver.subscriptionPlan,
             subscriptionStatus = body.driver.subscriptionStatus,
             accountOrigin = body.driver.accountOrigin ?: "Administrador RodaNorte",
-            role = returnedRole
+            role = returnedRole,
+            robotEnabled = body.driver.robotEnabled ?: true
         )
         val session = AuthenticatedSession(
             accessToken = body.accessToken,
@@ -787,6 +788,10 @@ class AuthRepository(
                     null
                 }
                 _accessBlockFlow.value = block
+
+                body?.robotEnabled?.let { enabled ->
+                    runCatching { sessionStore.updateRobotEnabled(enabled) }
+                }
 
                 val rotated = body?.token
                 if (block == null && !rotated.isNullOrBlank()) {
