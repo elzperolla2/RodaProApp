@@ -47,6 +47,10 @@ sideload com ressalvas.
   botão **Alterar**.
 - O rodapé "Desenvolvido por Eliezer Nardi" fica fixo logo acima da curva da rodovia; é ocultado
   apenas no cadastro em telas muito baixas, para não cobrir o botão.
+- A marca "RodaNorte" foi centralizada no rodapé da foto, com uma bolinha de status do servidor
+  ao lado: verde quando o túnel responde, vermelha quando não responde. Tocar na bolinha abre a
+  configuração do servidor. A URL longa saiu do cartão de login.
+- O WhatsApp ficou só com o botão "Fale com o ADM pelo WhatsApp"; o número não aparece mais.
 - Validado no BlueStacks em 720x1280 (480x853dp) e 540x960 (360x640dp): abertura, login,
   conflito de aparelho e cadastro completo sem cortes.
 
@@ -104,7 +108,7 @@ sideload com ressalvas.
   `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
   SHA-256 e chama o instalador do Android via FileProvider.
 - Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
-- `versionCode` 242 / `versionName` 2.7.1.
+- `versionCode` 243 / `versionName` 2.7.2.
 - Teste real no BlueStacks: release temporária 999 publicada, notificação
   “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
   removida em seguida e dados do app limpos para não envenenar a próxima versão.
@@ -132,8 +136,8 @@ sideload com ressalvas.
 
 ### Pendente
 
-- O app 240 atual não tem o recurso; é preciso instalar a 242 uma vez manualmente. A partir da
-  243, a notificação automática funciona.
+- O app 240 atual não tem o recurso; é preciso instalar a 243 uma vez manualmente. A partir da
+  244, a notificação automática funciona.
 - A notificação de aviso do painel foi implementada, mas não validada manualmente com um
   motorista logado no BlueStacks.
 
@@ -213,13 +217,13 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 242, download pelo túnel validado, 26,09 MB, SHA-256
-  `ede8086f3e6ed188cb79af4bcd62a7164f73715847f4d629205ac993d3b6db43`.
+- APK público: release 243, download pelo túnel validado, 26,0 MB, SHA-256
+  `ee6ba92e9cfe2a9f096efb15d51af0cadf053b30728eef1b5c883d1e0636bc56`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Validar
   novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu `+55 69 99317-7676`.
-- BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, cadastro
-  completo visível (o rodapé e o link do servidor saem de cena em 360x640dp) e login curto
-  centralizado.
+- BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, bolinha verde de
+  servidor ao lado da marca abrindo a configuração, cadastro completo visível (o rodapé sai de
+  cena em 360x640dp) e login curto centralizado.
 - BlueStacks: notificação de atualização confirmada via `dumpsys notification`
   (“Atualização RodaNorte 999 disponível”) com a release temporária 999, depois removida.
 - Notificação de oferta: implementada; não validada com oferta real (BlueStacks sem apps de
@@ -280,6 +284,7 @@ fluxo de licença e da trava do robô.
 - `1c05622` — atualização automática com notificação/instalador e avisos do painel.
 - `93cd127` — login compacto e fixo em telas de até 1000dp.
 - `be7e386` — foto das torres quase inteira, marca no canto inferior e cadastro sem cortes em telas pequenas.
+- `e4391f8` — marca centralizada, bolinha de status do servidor e WhatsApp sem número.
 - `905bc11` — notificação de oferta com rota e canais de segundo plano silenciosos.
 - `16b9646` — tabela de corridas com CSV/JSON para IA.
 - `7ea6e83` — actions de mapa exclusivas por oferta.
@@ -288,7 +293,7 @@ fluxo de licença e da trava do robô.
 
 ## 10. Próximos passos recomendados
 
-1. Instalar a versão 242 uma vez (o 240 não tem o auto-update); depois a 243 já notifica.
+1. Instalar a versão 243 uma vez (o 240 não tem o auto-update); depois a 244 já notifica.
 2. Testar o APK em celular físico, mesma versão do BlueStacks.
 3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
 4. Implementar as 6 abas de Configurações do desenho aprovado.
