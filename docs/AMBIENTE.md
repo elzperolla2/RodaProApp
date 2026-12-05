@@ -4,7 +4,7 @@
 
 | Ferramenta | Versão | Uso |
 |---|---|---|
-| JDK | 17+ | Build do app Android (AGP 9.1.1) |
+| JDK | 21+ | Build do app (AGP 9.1.1) e testes Robolectric (SDK 36 exige 21) |
 | Android Studio | recente, com SDK 36 | App, emulador, inspeção |
 | Node.js | 24+ | Painel (`engines` em `painel/package.json`) |
 | npm | incluso no Node | Dependências do painel |

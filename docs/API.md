@@ -19,8 +19,8 @@ chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `h
 | POST | `/auth/logout` | Encerra a sessão |
 | POST | `/auth/register` | Cadastro de motorista a partir de `licenseKey`, `hwid`, `fullName`, `email`, `phone`, `username` e `password`; ao concluir, vincula licença + aparelho + motorista e devolve a sessão |
 | POST | `/auth/password-recovery` | Recuperação de senha |
-| POST | `/auth/reset-access` | Reset de acesso/dispositivo |
-| POST | `/auth/license-check` | Valida licença sem autenticar |
+| POST | `/auth/reset-access` | Desativado (403): o desvínculo do aparelho é exclusivo do ADM no painel |
+| POST | `/auth/license-check` | Valida licença sem autenticar; devolve `deviceConflict` e `deviceOwner` se o HWID já pertence a outra conta |
 | POST | `/activate` | Ativação inicial do aparelho |
 | GET | `/driver/me` | Perfil do motorista autenticado |
 
