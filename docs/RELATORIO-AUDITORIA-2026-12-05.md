@@ -287,6 +287,7 @@ fluxo de licença e da trava do robô.
 - `e4391f8` — marca centralizada, bolinha de status do servidor e WhatsApp sem número.
 - `ed8c956` — fallback de sessão no BlueStacks, mojibake corrigido, aviso de IA e textos do perfil.
 - `0a856a8` — Configurações em lista vertical com sub-telas e metas financeiras.
+- `1ce6afe` — Configurações em abas, Custos & Consumo compacto, biometria/URL removidas e histórico de turnos por dia.
 - `6e9bc17` — arquivamento de corridas por turno e histórico mensal no painel.
 - `905bc11` — notificação de oferta com rota e canais de segundo plano silenciosos.
 - `16b9646` — tabela de corridas com CSV/JSON para IA.
