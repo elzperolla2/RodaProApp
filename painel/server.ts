@@ -44,14 +44,10 @@ async function startServer() {
     }
   }
 
-  // Rota para download do APK (testes locais via tunel)
-  const apkPath = 'C:\\Users\\elzperolla2\\Desktop\\RodaNorte\\rodapro-app\\app\\build\\outputs\\apk\\debug\\app-debug.apk';
-  app.get('/download/apk', (req, res) => {
-    res.download(apkPath, 'RodaPro-241.apk', (err) => {
-      if (err) {
-        res.status(500).send('Erro ao baixar APK');
-      }
-    });
+  // Atalho legado de download: redireciona para a rota oficial, que resolve o
+  // APK em painel/data/uploads/releases (ou no Postgres) sem caminhos externos.
+  app.get('/download/apk', (_req, res) => {
+    res.redirect(302, '/api/v1/app/latest.apk');
   });
 
   app.listen(port, '0.0.0.0', () => {

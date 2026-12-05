@@ -100,13 +100,11 @@ Pontos de atenção:
 - Para persistir, mude para plano pago e anexe disco em `RODAPRO_DATA_DIR`.
 - `ADMIN_PASSCODE` e `LICENSE_SEAL_KEY` são gerados pelo Render (`generateValue: true`); guarde-os.
 
-## Dados herdados (backup)
+## Dados locais do painel (backup)
 
-A cópia local mais antiga do painel está em
-`Desktop\RodaNorte\Painel-RodaPro\`, incluindo:
+Tudo fica dentro desta pasta:
 
-- `data/rodapro.db` (+ `-shm`, `-wal`) — base SQLite com dados reais;
-- `data/uploads/` — capturas de oferta e releases (ex.: `RodaPro-241.apk`).
-
-Nada disso foi copiado para este repositório (é ignorado pelo Git). Faça backup em local seguro
-antes de remover a pasta antiga.
+- `painel/data/rodapro.db` (+ `-shm`, `-wal`) — base SQLite local;
+- `painel/data/uploads/` — capturas de oferta e releases (APKs);
+- `painel/data/` é ignorado pelo Git — faça backup periódico em local seguro;
+- `painel/server/backup.ts` gera snapshots automáticos da base (`BACKUP_INTERVAL_SECONDS`).

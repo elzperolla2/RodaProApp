@@ -3,9 +3,8 @@
 Plataforma de gestão para motoristas de aplicativo em Ji-Paraná / Rondônia, composta por um
 **app Android** para o motorista e um **painel web + API** para a operação.
 
-> Este repositório começou em 04/12/2026 a partir do conteúdo de `Desktop\RodaProApp`.
-> O histórico anterior era compartilhado com a pasta de usuário do Windows e não existe mais;
-> o painel foi recuperado da cópia local em `Desktop\RodaNorte\Painel-RodaPro`.
+> Repositório criado em 04/12/2026. O projeto é **autossuficiente**: app, painel e documentação
+> vivem apenas nesta pasta, sem depender de caminhos externos.
 
 ## Estrutura
 
@@ -78,9 +77,8 @@ Sem `DATABASE_URL`/Postgres configurado, o painel usa o SQLite local em `painel/
   efêmero: SQLite e uploads são perdidos em deploy/restart.
 - **Integração incompleta:** o app chama `/api/v1/admin/*` (`overview`, `drivers`, `mural`,
   `capture-policy`) e o painel só expõe `/api/admin/*`. Ver [docs/API.md](docs/API.md).
-- **Dados do painel antigo:** a base SQLite e os uploads ficaram em
-  `Desktop\RodaNorte\Painel-RodaPro\data\` e **não** foram copiados para cá. Faça backup antes de
-  apagar essa pasta.
+- **Dados locais do painel:** ficam em `painel/data/` (SQLite + uploads), ignorados pelo Git.
+  Faça backup periódico dessa pasta.
 - **Credenciais de debug** (`master`/`admin`) estão documentadas em `app/docs/` e devem ser
   trocadas antes de qualquer release pública.
 

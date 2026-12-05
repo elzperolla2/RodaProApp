@@ -7,8 +7,8 @@ Instruções para agentes de IA que trabalharem neste repositório. Leia antes d
 RodaPro/RodaNorte: app Android (motorista) + painel web/API (operação), para Ji-Paraná/RO.
 Monorepo em dois projetos independentes: `app/` (Gradle/Kotlin) e `painel/` (Node/React/Express).
 
-A raiz deste repositório é `Desktop\RodaProApp`. Não confunda com o repositório antigo da pasta
-de usuário do Windows — ele foi abandonado e este projeto tem `.git` próprio.
+Este projeto é **autossuficiente**: tudo que ele usa está dentro desta pasta. Não leia nem grave
+fora dela. A única exceção é `~/.secrets/github-token`, usado apenas pelo OpenCode.
 
 ## Mapa rápido
 
@@ -32,8 +32,7 @@ de usuário do Windows — ele foi abandonado e este projeto tem `.git` próprio
    atualização dos aparelhos existentes.
 3. **`versionCode` só cresce.** Nunca reutilize nem diminua.
 4. **Nunca** versione `.env`, `.jks`, `.keystore`, `local.properties`, `painel/data/`.
-5. Não apague `painel/data/` nem a pasta herdada `Desktop\RodaNorte\` sem confirmação — contêm
-   dados reais e releases.
+5. Não apague `painel/data/` sem confirmação — contém a base SQLite, uploads e releases do painel.
 6. Textos de UI e documentação em **português**; identificadores de código em inglês.
 
 ## Comandos

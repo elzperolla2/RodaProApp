@@ -3,7 +3,9 @@
 ## Serviço
 
 - **URL pública:** https://painel-rodapro.onrender.com
-- **Blueprint:** `elzperolla2/Painel-RodaPro` (branch `main`, arquivo `render.yaml`)
+- **Blueprint:** `painel/render.yaml` deste repositório (branch `main`). O serviço no Render ainda
+  aponta para o repositório antigo `Painel-RodaPro`, que foi apagado — é preciso reconectar ao
+  repositório novo assim que ele for publicado.
 - **Plano atual:** Free (sem cartão)
 
 ## Login do painel
