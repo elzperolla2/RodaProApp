@@ -270,10 +270,11 @@ class RodaNorteOverlayService : Service() {
             )
             val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_compass)
-                .setContentTitle("RodaNorte Semáforo Ativo")
-                .setContentText("Analisando ofertas de corrida em tempo real")
+                .setContentTitle("RodaNorte • Semáforo")
+                .setContentText("Ativo em segundo plano")
                 .setOngoing(true)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setSilent(true)
+                .setPriority(NotificationCompat.PRIORITY_MIN)
                 .setContentIntent(openAppIntent)
                 .build()
 
@@ -299,8 +300,8 @@ class RodaNorteOverlayService : Service() {
             val mgr = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             val ch = NotificationChannel(
                 CHANNEL_ID,
-                "Semáforo RodaNorte",
-                NotificationManager.IMPORTANCE_LOW
+                "Semáforo em segundo plano",
+                NotificationManager.IMPORTANCE_MIN
             )
             mgr.createNotificationChannel(ch)
         }

@@ -303,6 +303,17 @@ object GoogleMapsIntentHelper {
         return "https://www.google.com/maps/search/?api=1&query=$encoded"
     }
 
+    /**
+     * Rota atual -> embarque -> destino. O origin é omitido de propósito para o
+     * Google Maps usar a localização atual do motorista.
+     */
+    fun buildMultiStopRouteUrl(pickup: String, destination: String): String? {
+        if (pickup.isBlank() || destination.isBlank()) return null
+        val waypoint = java.net.URLEncoder.encode(pickup.trim(), "UTF-8").replace("+", "%20")
+        val dest = java.net.URLEncoder.encode(destination.trim(), "UTF-8").replace("+", "%20")
+        return "https://www.google.com/maps/dir/?api=1&destination=$dest&waypoints=$waypoint&travelmode=driving"
+    }
+
     fun buildCoordinatesUrl(latitude: Double, longitude: Double, label: String = ""): String {
         val coords = "%.6f,%.6f".format(Locale.US, latitude, longitude)
         return if (label.isNotBlank()) {

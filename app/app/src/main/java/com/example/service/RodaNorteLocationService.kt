@@ -115,7 +115,8 @@ class RodaNorteLocationService : Service() {
             .setContentText("Distância GPS hoje: $formattedKm km$speedSuffix")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .setContentIntent(openAppIntent)
             .build()
     }
@@ -126,8 +127,8 @@ class RodaNorteLocationService : Service() {
             mgr.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID,
-                    "Rastreamento GPS da Jornada",
-                    NotificationManager.IMPORTANCE_LOW
+                    "GPS da jornada em segundo plano",
+                    NotificationManager.IMPORTANCE_MIN
                 )
             )
         }

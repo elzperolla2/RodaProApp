@@ -443,11 +443,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                 }) + offerDiagnostics(chosenOutcome.offer)
                             )
                             mainHandler.post {
-                                AcceptNotifier.notifyAccepted(
-                                    context = this@RodaNorteAccessibilityService,
-                                    outcome = chosenOutcome,
-                                    isManualDetected = !chosen.autoAccepted
-                                )
                                 showCardOrRecord(
                                     chosenOutcome,
                                     chosenOutcome.offer,
@@ -714,6 +709,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         runtime: com.example.domain.rides.RobotRuntimeController
     ): Boolean {
         val shown = RodaNorteOverlayService.showOffer(this, outcome)
+        // Notificação discreta com detalhes e atalhos de mapa. O card flutuante
+        // continua sendo o alerta principal.
+        runCatching { RideOfferNotifier.notifyOffer(this, spec.name, outcome) }
         if (!shown) {
             runtime.recordCapture(
                 platformName = spec.name,
