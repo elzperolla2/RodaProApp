@@ -108,7 +108,7 @@ sideload com ressalvas.
   `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
   SHA-256 e chama o instalador do Android via FileProvider.
 - Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
-- `versionCode` 245 / `versionName` 2.7.4.
+- `versionCode` 246 / `versionName` 2.7.5.
 - Teste real no BlueStacks: release temporária 999 publicada, notificação
   “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
   removida em seguida e dados do app limpos para não envenenar a próxima versão.
@@ -136,8 +136,8 @@ sideload com ressalvas.
 
 ### Pendente
 
-- O app 240 atual não tem o recurso; é preciso instalar a 245 uma vez manualmente. A partir da
-  246, a notificação automática funciona.
+- O app 240 atual não tem o recurso; é preciso instalar a 246 uma vez manualmente. A partir da
+  247, a notificação automática funciona.
 - A notificação de aviso do painel foi implementada, mas não validada manualmente com um
   motorista logado no BlueStacks.
 
@@ -217,8 +217,8 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 245, download pelo túnel validado, 26,02 MB, SHA-256
-  `db8ab3cdef3d0f80e72edbcc67f0b37085383d730c5acc9c17998902b17e4de1`.
+- APK público: release 246, download pelo túnel validado, 26,03 MB, SHA-256
+  `67171d8d8dd17e39d41f3fa21ab5077651e7ed63218e333820504dd38575ffdb`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Validar
   novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu `+55 69 99317-7676`.
 - BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, bolinha verde de
@@ -287,6 +287,7 @@ fluxo de licença e da trava do robô.
 - `e4391f8` — marca centralizada, bolinha de status do servidor e WhatsApp sem número.
 - `ed8c956` — fallback de sessão no BlueStacks, mojibake corrigido, aviso de IA e textos do perfil.
 - `0a856a8` — Configurações em lista vertical com sub-telas e metas financeiras.
+- `6e9bc17` — arquivamento de corridas por turno e histórico mensal no painel.
 - `905bc11` — notificação de oferta com rota e canais de segundo plano silenciosos.
 - `16b9646` — tabela de corridas com CSV/JSON para IA.
 - `7ea6e83` — actions de mapa exclusivas por oferta.
@@ -295,7 +296,7 @@ fluxo de licença e da trava do robô.
 
 ## 10. Próximos passos recomendados
 
-1. Instalar a versão 245 uma vez (o 240 não tem o auto-update); depois a 246 já notifica.
+1. Instalar a versão 246 uma vez (o 240 não tem o auto-update); depois a 247 já notifica.
 2. Testar o APK em celular físico, mesma versão do BlueStacks.
 3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
 4. Revisar os sub-painéis de Configurações com dados reais (bairros, plataformas e parâmetros do robô).
@@ -353,5 +354,23 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   automática e mínimos de R$/km e R$/h.
 - Visual validado no BlueStacks: lista principal com a barra inferior, abertura de Overlay, Robô,
   Bairros, Consumo, Metas, Permissões e Licença, com a barra oculta e o botão voltar funcionando.
+
+## 13. Histórico de turnos (2026-12-05)
+
+- Ao encerrar a jornada, o app mantém as corridas no banco, cria o vínculo com o turno
+  (`journeyLocalId`), zera a visão do dia, a meta, o tempo ativo e os totais do cockpit. O próximo
+  turno começa do zero sem apagar o histórico.
+- O sync de corrida passou a enviar plataforma, valores, taxas, km, minutos, embarque, origem,
+  destino, bairros, risco, custo, lucro, auto-aceite, observações e o turno. O painel grava tudo.
+- O painel ganhou a seção **Histórico de Turnos**: filtro por mês e motorista, resumo de turnos e
+  corridas aceitas, tabela de turnos e detalhe com as corridas do turno.
+- Exportações: CSV/Excel e JSON para IA, além de **Copiar IA**. O JSON inclui totais e todas as
+  corridas do turno.
+- Endpoints: `GET /api/admin/shift-history`, `GET /api/admin/shift-history/:id` e
+  `GET /api/admin/shift-history/export?format=json|csv`.
+- Teste ponta a ponta no BlueStacks: turno aberto com 10.000 km, uma corrida de R$ 25,50 (taxa
+  R$ 5,00), fechado com 10.012 km. O painel mostrou 1 turno, 1 corrida, R$ 20,50 líquido e 12 km;
+  CSV e JSON saíram completos. Depois do teste o painel foi zerado novamente e ficou só o ADM.
+
 
 
