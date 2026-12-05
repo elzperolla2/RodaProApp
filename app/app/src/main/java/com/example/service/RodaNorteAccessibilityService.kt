@@ -545,6 +545,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         val container = app.container
         val runtime = container.robotRuntimeController
         val parser = container.driverRepository.rideTextParser
+        val startedAt = System.currentTimeMillis()
         var ridePromoted = false
 
         val runnable = object : Runnable {
@@ -620,6 +621,10 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 // pode estar voltando ao mapa durante a corrida. O destravamento
                 // automatico so acontece na tela de avaliacao (fim real) e com
                 // aviso de 5s; fora isso, somente o toque manual na bolha.
+                if (System.currentTimeMillis() - startedAt >= RIDE_WATCH_MAX_MS) {
+                    stopRideEndWatch()
+                    return
+                }
                 mainHandler.postDelayed(this, RIDE_WATCH_MS)
             }
         }
@@ -1008,6 +1013,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         const val PENDING_TIMEOUT_MS = 150_000L
         const val AUTO_CONFIRM_TIMEOUT_MS = 6_000L
         const val RIDE_WATCH_MS = 5_000L
+        const val RIDE_WATCH_MAX_MS = 4 * 60 * 60 * 1000L
         private val RATING_ANCHORS = listOf(
             "avalie o passageiro", "avaliar passageiro", "avaliacao do passageiro",
             "como foi a viagem", "como foi sua viagem", "enviar avaliacao", "enviar avaliação",

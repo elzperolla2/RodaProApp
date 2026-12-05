@@ -48,10 +48,9 @@ class MainActivity : FragmentActivity() {
         if (!Settings.canDrawOverlays(this)) return
         val container = (application as RodaNorteApp).container
         CoroutineScope(Dispatchers.IO).launch {
-            val config = runCatching { container.overlayRobotConfigStore.getCurrent() }.getOrNull()
-            if (config?.autoAcceptEnabled == true) {
-                RodaNorteOverlayService.warmUp(applicationContext)
-            }
+            // Aquece o overlay sempre que a permissão existe: o primeiro card
+            // aparece mais rápido, mesmo com o aceite automático desligado.
+            runCatching { RodaNorteOverlayService.warmUp(applicationContext) }
         }
         // Checagem ao abrir o app: se o painel publicou versão nova, notifica
         // imediatamente (a notificação abre a UpdateActivity).
