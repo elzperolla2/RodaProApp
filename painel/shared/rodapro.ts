@@ -28,6 +28,7 @@ export type NavSection =
   | 'platforms'
   | 'offers'
   | 'rides-data'
+  | 'shift-history'
   | 'devices'
   | 'captures'
   | 'app-config'
@@ -72,6 +73,7 @@ export const ROLE_PERMISSIONS: Record<AdminRole, Set<NavSection>> = {
     'platforms',
     'offers',
     'rides-data',
+    'shift-history',
     'devices',
     'captures',
     'app-config',
@@ -87,6 +89,7 @@ export const ROLE_PERMISSIONS: Record<AdminRole, Set<NavSection>> = {
     'platforms',
     'offers',
     'rides-data',
+    'shift-history',
     'devices',
     'captures',
     'app-config',
@@ -100,12 +103,13 @@ export const ROLE_PERMISSIONS: Record<AdminRole, Set<NavSection>> = {
     'platforms',
     'offers',
     'rides-data',
+    'shift-history',
     'devices',
     'captures',
     'app-config',
     'mural',
   ]),
-  finance: new Set(['dashboard', 'licenses', 'financeiro']),
+  finance: new Set(['dashboard', 'licenses', 'financeiro', 'shift-history']),
   support: new Set(['dashboard', 'drivers', 'devices', 'captures', 'offers', 'mural']),
   whitelabel: new Set(['licenses']),
 };

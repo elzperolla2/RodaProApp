@@ -206,6 +206,12 @@ export function createDatabase(dbPath?: string): RodaDb {
       quality_rating           TEXT,
       auto_accepted            INTEGER DEFAULT 0,
       status                   TEXT DEFAULT 'aceita',
+      journey_local_id         INTEGER,
+      estimated_cost           REAL,
+      net_profit               REAL,
+      notes                    TEXT,
+      capture_source           TEXT,
+      ride_state               TEXT,
       captured_at              TEXT,
       created_at               TEXT NOT NULL,
       UNIQUE(driver_id, local_id)
@@ -364,6 +370,13 @@ export function createDatabase(dbPath?: string): RodaDb {
   ensureColumn('devices', 'activated_at', 'TEXT');
   ensureColumn('devices', 'license_key_prefix', 'TEXT');
   ensureColumn('rides', 'status', "TEXT DEFAULT 'aceita'");
+  ensureColumn('rides', 'journey_local_id', 'INTEGER');
+  ensureColumn('rides', 'estimated_cost', 'REAL');
+  ensureColumn('rides', 'net_profit', 'REAL');
+  ensureColumn('rides', 'notes', 'TEXT');
+  ensureColumn('rides', 'capture_source', 'TEXT');
+  ensureColumn('rides', 'ride_state', 'TEXT');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_rides_driver_journey ON rides(driver_id, journey_local_id);');
   // Vinculo direto chave RA-... -> motorista (resgate da chave no app).
   ensureColumn('licenses', 'driver_id', 'TEXT REFERENCES drivers(id) ON DELETE SET NULL');
   // Logo enviada pelo painel (base64 curto) exibida no app.

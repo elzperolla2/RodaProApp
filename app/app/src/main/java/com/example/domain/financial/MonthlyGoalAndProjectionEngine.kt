@@ -54,7 +54,8 @@ class MonthlyGoalAndProjectionEngine {
         allJourneys: List<JourneyEntity>,
         config: RideEvaluationConfig,
         useRealMode: Boolean,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        dayStartMillis: Long = 0L
     ): MonthlyGoalAnalytics {
         val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
         val currentMonth = cal.get(Calendar.MONTH)
@@ -79,7 +80,9 @@ class MonthlyGoalAndProjectionEngine {
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
-        val todayStartMillis = todayStartCal.timeInMillis
+        // O fechamento do turno avança esta marca; a meta "de hoje" recomeça
+        // no novo turno sem perder o histórico do mês.
+        val todayStartMillis = dayStartMillis.takeIf { it > 0L } ?: todayStartCal.timeInMillis
 
         val monthRides = allRegisteredRides.filter {
             it.rideState != RideRecordState.TOCADA.name && it.timestampMillis >= monthStartMillis

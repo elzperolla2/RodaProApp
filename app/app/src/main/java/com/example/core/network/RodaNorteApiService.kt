@@ -185,12 +185,26 @@ data class FuelingSyncDto(
 @JsonClass(generateAdapter = true)
 data class RideSyncDto(
     @Json(name = "localId") val localId: Long,
+    @Json(name = "journeyLocalId") val journeyLocalId: Long? = null,
     @Json(name = "platform") val platform: String,
     @Json(name = "grossAmount") val grossAmount: Double,
     @Json(name = "platformFeeAmount") val platformFeeAmount: Double,
     @Json(name = "netPlatformAmount") val netPlatformAmount: Double,
     @Json(name = "distanceKm") val distanceKm: Double,
     @Json(name = "durationMinutes") val durationMinutes: Int,
+    @Json(name = "pickupDistanceKm") val pickupDistanceKm: Double = 0.0,
+    @Json(name = "originText") val originText: String = "",
+    @Json(name = "destinationText") val destinationText: String = "",
+    @Json(name = "originNeighborhood") val originNeighborhood: String = "",
+    @Json(name = "destinationNeighborhood") val destinationNeighborhood: String = "",
+    @Json(name = "destinationRisk") val destinationRisk: String = "",
+    @Json(name = "qualityRating") val qualityRating: String = "",
+    @Json(name = "autoAccepted") val autoAccepted: Boolean = false,
+    @Json(name = "estimatedCostBrl") val estimatedCostBrl: Double = 0.0,
+    @Json(name = "estimatedNetProfitBrl") val estimatedNetProfitBrl: Double = 0.0,
+    @Json(name = "notes") val notes: String = "",
+    @Json(name = "captureSource") val captureSource: String = "",
+    @Json(name = "rideState") val rideState: String = "",
     @Json(name = "timestampMillis") val timestampMillis: Long
 )
 

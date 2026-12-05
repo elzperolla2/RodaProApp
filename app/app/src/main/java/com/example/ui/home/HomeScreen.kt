@@ -1,4 +1,4 @@
-﻿package com.example.ui.home
+package com.example.ui.home
 
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -245,7 +245,7 @@ fun HomeScreen(
         }
     }
 
-    // Inicia rastreamento GPS com seguranÃ§a mÃ¡xima (nunca causa crash FGS)
+    // Inicia rastreamento GPS com segurança máxima (nunca causa crash FGS)
     LaunchedEffect(
         uiState.journeyStatus,
         uiState.useGpsJourneyTracking,
@@ -285,14 +285,14 @@ fun HomeScreen(
             (endRef - openJourney.startedAtMillis - openJourney.totalPausedMillis).coerceAtLeast(0L)
         }
     }
-    val todayFinishedJourneysMs = remember(uiState.journeyHistory) {
+    val todayFinishedJourneysMs = remember(uiState.journeyHistory, uiState.dayViewStartMillis) {
         val dayStartCal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
         }
-        val dayStart = dayStartCal.timeInMillis
+        val dayStart = uiState.dayViewStartMillis.takeIf { it > 0L } ?: dayStartCal.timeInMillis
         uiState.journeyHistory
             .filter { it.endedAtMillis != null && it.startedAtMillis >= dayStart }
             .sumOf { ((it.endedAtMillis ?: it.startedAtMillis) - it.startedAtMillis - it.totalPausedMillis).coerceAtLeast(0L) }
@@ -316,7 +316,7 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 92.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. CabeÃ§alho limpo sem "RodaNorte" e sem "Pronto"
+        // 1. Cabeçalho limpo sem "RodaNorte" e sem "Pronto"
         item {
             HomeHeader(
                 driverName = uiState.driver?.fullName ?: "Motorista",
@@ -341,7 +341,7 @@ fun HomeScreen(
             }
         }
 
-        // Enrollment biomÃ©trico opcional
+        // Enrollment biométrico opcional
         if (uiState.shouldOfferBiometricPrompt) {
             item {
                 AnimatedVisibility(
@@ -388,7 +388,7 @@ fun HomeScreen(
             }
         }
 
-        // 2. Painel Financeiro Hero com EstatÃ­sticas Extras e GrÃ¡fico de Meta Aprimorado
+        // 2. Painel Financeiro Hero com Estatísticas Extras e Gráfico de Meta Aprimorado
         item {
             HeroTodayPanelCard(
                 uiState = uiState,
@@ -435,7 +435,7 @@ fun HomeScreen(
             )
         }
 
-        // 4. AÃ§Ãµes RÃ¡pidas (Abastecer | Gastos | Corridas | MÃ©tricas)
+        // 4. Ações Rápidas (Abastecer | Gastos | Corridas | Métricas)
         item {
             QuickActionsStrip(
                 isEv = uiState.vehicleProfile?.propulsionType == VehiclePropulsionType.ELECTRIC.name,
@@ -446,7 +446,7 @@ fun HomeScreen(
             )
         }
 
-        // 4.5 Card de Gastos Extras de Hoje (CafÃ©, Lanche, Pneus, ManutenÃ§Ã£o...)
+        // 4.5 Card de Gastos Extras de Hoje (Café, Lanche, Pneus, Manutenção...)
         item {
             DailyExpensesSummaryCard(
                 todayExpensesCount = uiState.todayExpenses.size,
@@ -457,7 +457,7 @@ fun HomeScreen(
             )
         }
 
-        // 5. Resumo sutil da Ãºltima energia/abastecimento
+        // 5. Resumo sutil da última energia/abastecimento
         uiState.latestFueling?.let { latest ->
             item {
                 val unitSuffix = if (latest.isElectricCharge) "/kWh" else "/L"

@@ -4993,27 +4993,47 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     const id = crypto.randomUUID();
     const nowIso = new Date().toISOString();
     const rideStatus = req.body?.status === 'ignorada' ? 'ignorada' : 'aceita';
+    const journeyLocalId = Number(req.body?.journeyLocalId);
+    const capturedAt = req.body?.timestampMillis
+      ? new Date(Number(req.body.timestampMillis)).toISOString()
+      : req.body?.capturedAt ?? nowIso;
     db.prepare(
-      `INSERT INTO rides (id, driver_id, local_id, platform, gross_amount, platform_fee, net_amount, distance_km, duration_min, pickup_dist_km, origin_text, destination_text, origin_neighborhood, destination_neighborhood, destination_risk, quality_rating, auto_accepted, status, captured_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO rides (id, driver_id, local_id, platform, gross_amount, platform_fee, net_amount, distance_km, duration_min, pickup_dist_km, origin_text, destination_text, origin_neighborhood, destination_neighborhood, destination_risk, quality_rating, auto_accepted, status, journey_local_id, estimated_cost, net_profit, notes, capture_source, ride_state, captured_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(driver_id, local_id) DO UPDATE SET
+         platform = excluded.platform,
          gross_amount = excluded.gross_amount,
          platform_fee = excluded.platform_fee,
          net_amount = excluded.net_amount,
          distance_km = excluded.distance_km,
          duration_min = excluded.duration_min,
-         status = excluded.status`
+         pickup_dist_km = excluded.pickup_dist_km,
+         origin_text = excluded.origin_text,
+         destination_text = excluded.destination_text,
+         origin_neighborhood = excluded.origin_neighborhood,
+         destination_neighborhood = excluded.destination_neighborhood,
+         destination_risk = excluded.destination_risk,
+         quality_rating = excluded.quality_rating,
+         auto_accepted = excluded.auto_accepted,
+         status = excluded.status,
+         journey_local_id = excluded.journey_local_id,
+         estimated_cost = excluded.estimated_cost,
+         net_profit = excluded.net_profit,
+         notes = excluded.notes,
+         capture_source = excluded.capture_source,
+         ride_state = excluded.ride_state,
+         captured_at = excluded.captured_at`
     ).run(
       id,
       driverId,
       localId,
       req.body?.platform ?? 'Uber',
       Number(req.body?.grossAmount ?? 0),
-      Number(req.body?.platformFee ?? 0),
-      Number(req.body?.netAmount ?? 0),
+      Number(req.body?.platformFeeAmount ?? req.body?.platformFee ?? 0),
+      Number(req.body?.netPlatformAmount ?? req.body?.netAmount ?? 0),
       Number(req.body?.distanceKm ?? 0),
-      Number(req.body?.durationMin ?? 0),
-      req.body?.pickupDistKm ?? null,
+      Number(req.body?.durationMinutes ?? req.body?.durationMin ?? 0),
+      req.body?.pickupDistanceKm ?? req.body?.pickupDistKm ?? null,
       req.body?.originText ?? null,
       req.body?.destinationText ?? null,
       req.body?.originNeighborhood ?? null,
@@ -5022,7 +5042,13 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       req.body?.qualityRating ?? null,
       req.body?.autoAccepted ? 1 : 0,
       rideStatus,
-      req.body?.capturedAt ?? nowIso,
+      Number.isFinite(journeyLocalId) ? journeyLocalId : null,
+      Number(req.body?.estimatedCostBrl ?? 0),
+      Number(req.body?.estimatedNetProfitBrl ?? 0),
+      req.body?.notes ?? null,
+      req.body?.captureSource ?? null,
+      req.body?.rideState ?? null,
+      capturedAt,
       nowIso
     );
 
@@ -5301,6 +5327,218 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       res.json({ total: items.length, items });
     }
   );
+  // =========================================================================
+  // HISTÓRICO DE TURNOS (fechamento de jornada)
+  // =========================================================================
+  const shiftMonthBounds = (year: number, month: number) => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const start = `${year}-${pad(month)}-01`;
+    const end = month === 12 ? `${year + 1}-01-01` : `${year}-${pad(month + 1)}-01`;
+    return { start, end };
+  };
+
+  const shiftSummaryRows = (
+    year: number,
+    month: number,
+    driverId: string
+  ): Array<Record<string, unknown>> => {
+    const { start, end } = shiftMonthBounds(year, month);
+    const params: string[] = [start, end];
+    const driverFilter = driverId ? ' AND j.driver_id = ?' : '';
+    if (driverId) params.push(driverId);
+    return db
+      .prepare(
+        `SELECT j.id AS shift_id,
+                j.local_id AS journey_local_id,
+                j.driver_id,
+                d.username AS driver_username,
+                d.full_name AS driver_full_name,
+                j.started_at,
+                j.ended_at,
+                j.status,
+                j.start_odometer,
+                j.end_odometer,
+                COALESCE(j.distance_km, 0) AS journey_distance_km,
+                COUNT(r.id) AS rides_count,
+                COALESCE(SUM(r.gross_amount), 0) AS gross_amount,
+                COALESCE(SUM(r.platform_fee), 0) AS platform_fee,
+                COALESCE(SUM(r.net_amount), 0) AS net_amount,
+                COALESCE(SUM(r.estimated_cost), 0) AS estimated_cost,
+                COALESCE(SUM(r.net_profit), 0) AS net_profit,
+                COALESCE(SUM(r.distance_km), 0) AS rides_distance_km,
+                COALESCE(SUM(r.duration_min), 0) AS rides_duration_min,
+                COALESCE(SUM(r.auto_accepted), 0) AS auto_accepted
+           FROM journeys j
+           LEFT JOIN drivers d ON d.id = j.driver_id
+           LEFT JOIN rides r
+             ON r.driver_id = j.driver_id
+            AND r.journey_local_id = j.local_id
+            AND COALESCE(r.status, 'aceita') = 'aceita'
+          WHERE j.status = 'FINISHED'
+            AND date(j.started_at, '-3 hours') >= ?
+            AND date(j.started_at, '-3 hours') < ?${driverFilter}
+          GROUP BY j.id
+          ORDER BY j.started_at DESC`
+      )
+      .all(...params) as Array<Record<string, unknown>>;
+  };
+
+  const shiftRides = (driverId: string, journeyLocalId: number): Array<Record<string, unknown>> =>
+    db
+      .prepare(
+        `SELECT id, local_id, platform, gross_amount, platform_fee, net_amount, distance_km,
+                duration_min, pickup_dist_km, origin_text, destination_text, origin_neighborhood,
+                destination_neighborhood, destination_risk, quality_rating, auto_accepted, status,
+                estimated_cost, net_profit, notes, capture_source, ride_state, captured_at
+           FROM rides
+          WHERE driver_id = ? AND journey_local_id = ? AND COALESCE(status, 'aceita') = 'aceita'
+          ORDER BY captured_at ASC`
+      )
+      .all(driverId, journeyLocalId) as Array<Record<string, unknown>>;
+
+  app.get(
+    '/api/admin/shift-history/export',
+    requireAdmin,
+    requireAdminPermission((r) => canAccessSection(r, 'rides-data') || canAccessSection(r, 'dashboard')),
+    (req: AdminRequest, res) => {
+      const now = new Date();
+      const year = Math.max(2000, Math.min(2100, Number(req.query.year) || now.getFullYear()));
+      const month = Math.max(1, Math.min(12, Number(req.query.month) || now.getMonth() + 1));
+      const driverId = String(req.query.driverId || '').trim();
+      const format = String(req.query.format || 'json').toLowerCase();
+      const shifts: any[] = shiftSummaryRows(year, month, driverId).map((raw) => {
+        const shift = raw as Record<string, any>;
+        return {
+          ...shift,
+          rides: shiftRides(String(shift.driver_id), Number(shift.journey_local_id)),
+        };
+      });
+      const totals = shifts.reduce(
+        (acc, shift) => {
+          acc.rides += Number(shift.rides_count || 0);
+          acc.grossBrl += Number(shift.gross_amount || 0);
+          acc.netBrl += Number(shift.net_amount || 0);
+          acc.feesBrl += Number(shift.platform_fee || 0);
+          acc.costBrl += Number(shift.estimated_cost || 0);
+          acc.profitBrl += Number(shift.net_profit || 0);
+          acc.km += Number(shift.journey_distance_km || 0);
+          return acc;
+        },
+        { rides: 0, grossBrl: 0, netBrl: 0, feesBrl: 0, costBrl: 0, profitBrl: 0, km: 0 }
+      );
+      const archive = {
+        generatedAt: new Date().toISOString(),
+        year,
+        month,
+        driverId: driverId || null,
+        totals,
+        shifts,
+      };
+
+      if (format === 'csv') {
+        const header = [
+          'shift_id', 'inicio_turno', 'fim_turno', 'motorista', 'plataforma',
+          'bruto', 'taxa', 'liquido', 'km', 'minutos', 'embarque_km', 'origem', 'destino',
+          'bairro_origem', 'bairro_destino', 'risco', 'auto_aceite', 'custo', 'lucro',
+          'capturada_em',
+        ];
+        const csvCell = (value: unknown) => {
+          const text = value == null ? '' : String(value);
+          return /[",;\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+        };
+        const lines = [header.join(';')];
+        for (const shift of shifts) {
+          for (const ride of shift.rides as Array<Record<string, unknown>>) {
+            lines.push(
+              [
+                shift.shift_id,
+                shift.started_at,
+                shift.ended_at,
+                shift.driver_full_name || shift.driver_username || shift.driver_id,
+                ride.platform,
+                ride.gross_amount,
+                ride.platform_fee,
+                ride.net_amount,
+                ride.distance_km,
+                ride.duration_min,
+                ride.pickup_dist_km,
+                ride.origin_text,
+                ride.destination_text,
+                ride.origin_neighborhood,
+                ride.destination_neighborhood,
+                ride.destination_risk,
+                ride.auto_accepted,
+                ride.estimated_cost,
+                ride.net_profit,
+                ride.captured_at,
+              ].map(csvCell).join(';')
+            );
+          }
+        }
+        const safeDriver = driverId ? `-${driverId.slice(0, 8)}` : '';
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="rodanorte-turnos-${year}-${String(month).padStart(2, '0')}${safeDriver}.csv"`
+        );
+        return res.send(`\uFEFF${lines.join('\n')}`);
+      }
+
+      const safeDriver = driverId ? `-${driverId.slice(0, 8)}` : '';
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="rodanorte-turnos-${year}-${String(month).padStart(2, '0')}${safeDriver}.json"`
+      );
+      res.send(JSON.stringify(archive, null, 2));
+    }
+  );
+
+  app.get(
+    '/api/admin/shift-history',
+    requireAdmin,
+    requireAdminPermission((r) => canAccessSection(r, 'rides-data') || canAccessSection(r, 'dashboard')),
+    (req: AdminRequest, res) => {
+      const now = new Date();
+      const year = Math.max(2000, Math.min(2100, Number(req.query.year) || now.getFullYear()));
+      const month = Math.max(1, Math.min(12, Number(req.query.month) || now.getMonth() + 1));
+      const driverId = String(req.query.driverId || '').trim();
+      const items = shiftSummaryRows(year, month, driverId).map((shift) => ({
+        ...shift,
+        rides_count: Number(shift.rides_count || 0),
+        gross_amount: Number(shift.gross_amount || 0),
+        platform_fee: Number(shift.platform_fee || 0),
+        net_amount: Number(shift.net_amount || 0),
+        estimated_cost: Number(shift.estimated_cost || 0),
+        net_profit: Number(shift.net_profit || 0),
+        journey_distance_km: Number(shift.journey_distance_km || 0),
+        rides_distance_km: Number(shift.rides_distance_km || 0),
+        rides_duration_min: Number(shift.rides_duration_min || 0),
+        auto_accepted: Number(shift.auto_accepted || 0),
+      }));
+      res.json({ year, month, driverId: driverId || null, items });
+    }
+  );
+
+  app.get(
+    '/api/admin/shift-history/:shiftId',
+    requireAdmin,
+    requireAdminPermission((r) => canAccessSection(r, 'rides-data') || canAccessSection(r, 'dashboard')),
+    (req: AdminRequest, res) => {
+      const shift = db
+        .prepare(
+          `SELECT j.*, d.username AS driver_username, d.full_name AS driver_full_name
+             FROM journeys j
+             LEFT JOIN drivers d ON d.id = j.driver_id
+            WHERE j.id = ?`
+        )
+        .get(req.params.shiftId) as Record<string, unknown> | undefined;
+      if (!shift) return res.status(404).json({ error: 'Turno não encontrado.' });
+      const rides = shiftRides(String(shift.driver_id), Number(shift.local_id));
+      res.json({ shift, rides });
+    }
+  );
+
   app.get('/api/v1/app/latest', v1Limiter, (_req, res) => {
     const latest = db
       .prepare('SELECT * FROM app_releases ORDER BY version DESC LIMIT 1')

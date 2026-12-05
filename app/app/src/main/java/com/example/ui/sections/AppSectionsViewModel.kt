@@ -286,7 +286,8 @@ class AppSectionsViewModel(
                     allJourneys = base.journeys,
                     config = base.config,
                     useRealMode = prefs.showRealMode,
-                    nowMillis = now
+                    nowMillis = now,
+                    dayStartMillis = base.dayViewStartMillis
                 )
 
                 val calendarReport = calendarEngine.buildMonthReport(

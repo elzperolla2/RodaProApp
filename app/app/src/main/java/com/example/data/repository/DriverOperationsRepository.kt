@@ -977,12 +977,26 @@ class DriverOperationsRepository(
             val resp = api.syncRide(
                 RideSyncDto(
                     localId = ride.id,
+                    journeyLocalId = ride.journeyId,
                     platform = ride.platform,
                     grossAmount = ride.grossAmount,
                     platformFeeAmount = ride.platformFeeAmount,
                     netPlatformAmount = ride.netPlatformAmount,
                     distanceKm = ride.distanceKm,
                     durationMinutes = ride.durationMinutes,
+                    pickupDistanceKm = ride.pickupDistanceKm,
+                    originText = ride.originText,
+                    destinationText = ride.destinationText,
+                    originNeighborhood = ride.originNeighborhood,
+                    destinationNeighborhood = ride.destinationNeighborhood,
+                    destinationRisk = ride.destinationRisk,
+                    qualityRating = ride.qualityRating,
+                    autoAccepted = ride.autoAcceptedByRobot,
+                    estimatedCostBrl = ride.estimatedCostBrl,
+                    estimatedNetProfitBrl = ride.estimatedNetProfitBrl,
+                    notes = ride.notes,
+                    captureSource = ride.captureSource,
+                    rideState = ride.rideState,
                     timestampMillis = ride.timestampMillis
                 )
             )
@@ -1051,12 +1065,26 @@ class DriverOperationsRepository(
             val resp = httpsClientFactory.createService(baseUrl).syncRide(
                 RideSyncDto(
                     localId = ride.id,
+                    journeyLocalId = ride.journeyId,
                     platform = ride.platform,
                     grossAmount = ride.grossAmount,
                     platformFeeAmount = ride.platformFeeAmount,
                     netPlatformAmount = ride.netPlatformAmount,
                     distanceKm = ride.distanceKm,
                     durationMinutes = ride.durationMinutes,
+                    pickupDistanceKm = ride.pickupDistanceKm,
+                    originText = ride.originText,
+                    destinationText = ride.destinationText,
+                    originNeighborhood = ride.originNeighborhood,
+                    destinationNeighborhood = ride.destinationNeighborhood,
+                    destinationRisk = ride.destinationRisk,
+                    qualityRating = ride.qualityRating,
+                    autoAccepted = ride.autoAcceptedByRobot,
+                    estimatedCostBrl = ride.estimatedCostBrl,
+                    estimatedNetProfitBrl = ride.estimatedNetProfitBrl,
+                    notes = ride.notes,
+                    captureSource = ride.captureSource,
+                    rideState = ride.rideState,
                     timestampMillis = ride.timestampMillis
                 )
             )

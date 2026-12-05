@@ -671,7 +671,7 @@ private fun RideHistorySemaphoreCard(
                                 Icon(Icons.Filled.Route, contentDescription = null, tint = RodaPurple, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "${ride.originText.ifBlank { "Embarque" }} â†’ ${ride.destinationText.ifBlank { "Destino" }}",
+                                    text = "${ride.originText.ifBlank { "Embarque" }} → ${ride.destinationText.ifBlank { "Destino" }}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextSecondary,
                                     maxLines = 1,

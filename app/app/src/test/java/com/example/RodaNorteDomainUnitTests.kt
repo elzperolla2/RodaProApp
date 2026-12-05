@@ -441,6 +441,63 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
+    fun `monthly goal today restarts when the shift is closed`() {
+        val engine = MonthlyGoalAndProjectionEngine()
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, 2026)
+            set(Calendar.MONTH, Calendar.DECEMBER)
+            set(Calendar.DAY_OF_MONTH, 5)
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val nowMillis = cal.timeInMillis
+        val beforeShiftClose = nowMillis - 3_600_000L
+        val afterShiftClose = nowMillis - 600_000L
+        val config = RideEvaluationConfig(
+            monthlyGoalBrl = 5200.0,
+            plannedWorkDaysPerMonth = 26,
+            enableGoalCarryover = false
+        )
+        fun ride(id: Long, earned: Double, timestamp: Long) = RideEntity(
+            id = id,
+            driverId = "drv_1",
+            platform = RidePlatform.UBER.name,
+            grossAmount = earned,
+            platformFeeAmount = 0.0,
+            netPlatformAmount = earned,
+            estimatedNetProfitBrl = earned,
+            distanceKm = 10.0,
+            durationMinutes = 30,
+            timestampMillis = timestamp
+        )
+        val rides = listOf(
+            ride(1L, 100.0, beforeShiftClose),
+            ride(2L, 25.0, afterShiftClose)
+        )
+
+        val fullDay = engine.calculate(
+            allRegisteredRides = rides,
+            allJourneys = emptyList(),
+            config = config,
+            useRealMode = true,
+            nowMillis = nowMillis
+        )
+        assertEquals(125.0, fullDay.todayEarnedBrl, 0.01)
+
+        val newShift = engine.calculate(
+            allRegisteredRides = rides,
+            allJourneys = emptyList(),
+            config = config,
+            useRealMode = true,
+            nowMillis = nowMillis,
+            dayStartMillis = afterShiftClose - 60_000L
+        )
+        assertEquals(25.0, newShift.todayEarnedBrl, 0.01)
+    }
+
+    @Test
     fun `financial engine computes EV km per kWh battery autonomy and full cost per km`() {
         val engine = FinancialEngine()
         val now = 1_763_200_000_000L

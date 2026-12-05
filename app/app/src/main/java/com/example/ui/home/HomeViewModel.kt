@@ -51,6 +51,7 @@ data class HomeUiState(
     val currentOpenJourney: JourneyEntity? = null,
     val journeyStatus: JourneyStatus = JourneyStatus.IDLE,
     val journeyHistory: List<JourneyEntity> = emptyList(),
+    val dayViewStartMillis: Long = 0L,
     val latestFueling: FuelingEntity? = null,
     val fuelingHistory: List<FuelingEntity> = emptyList(),
     val vehicleProfile: VehicleProfileEntity? = null,
@@ -194,7 +195,8 @@ class HomeViewModel(
                     allRegisteredRides = ops.allRides,
                     allJourneys = ops.journeys,
                     config = meta.overlayConfig,
-                    useRealMode = meta.useRealGoals
+                    useRealMode = meta.useRealGoals,
+                    dayStartMillis = ops.dayStartMillis
                 )
 
                 val offerBio = !meta.bioEnabled && !meta.dismissedBio &&
@@ -207,6 +209,7 @@ class HomeViewModel(
                     currentOpenJourney = ops.openJourney,
                     journeyStatus = status,
                     journeyHistory = ops.journeys,
+                    dayViewStartMillis = ops.dayStartMillis,
                     latestFueling = ops.fuelings.firstOrNull(),
                     fuelingHistory = ops.fuelings,
                     vehicleProfile = ops.vehicleProfile,

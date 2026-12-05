@@ -10,6 +10,7 @@ import { LicensesPage } from './pages/LicensesPage';
 import { PlatformsPage, PlatformDraftPrefill } from './pages/PlatformsPage';
 import { OffersPage } from './pages/OffersPage';
 import { RidesDataPage } from './pages/RidesDataPage';
+import { ShiftHistoryPage } from './pages/ShiftHistoryPage';
 import { DevicesPage } from './pages/DevicesPage';
 import { CapturesPage } from './pages/CapturesPage';
 import { AppConfigPage } from './pages/AppConfigPage';
@@ -24,6 +25,8 @@ const VALID_SECTIONS: NavSection[] = [
   'licenses',
   'platforms',
   'offers',
+  'rides-data',
+  'shift-history',
   'devices',
   'captures',
   'app-config',
@@ -186,6 +189,7 @@ export default function App() {
           />
         )}
         {section === 'rides-data' && <RidesDataPage onToast={pushToast} />}
+        {section === 'shift-history' && <ShiftHistoryPage onToast={pushToast} />}
         {section === 'devices' && (
           <DevicesPage
             role={user.role}

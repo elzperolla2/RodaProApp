@@ -14,6 +14,7 @@ import {
   Settings,
   Shield,
   Smartphone,
+  History,
   X,
 } from 'lucide-react';
 import { NavSection, ROLE_LABELS, canAccessSection } from '../../shared/rodapro';
@@ -33,6 +34,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'platforms', label: 'Plataformas', icon: Layers },
   { id: 'offers', label: 'Ofertas', icon: Camera },
   { id: 'rides-data', label: 'Dados de Corridas', icon: ScrollText },
+  { id: 'shift-history', label: 'Histórico de Turnos', icon: History },
   { id: 'devices', label: 'Dispositivos', icon: Smartphone },
   { id: 'captures', label: 'Prints', icon: Camera },
   { id: 'app-config', label: 'Config do App & OTA', icon: Settings },
