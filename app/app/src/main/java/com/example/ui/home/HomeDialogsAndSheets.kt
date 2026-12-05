@@ -43,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.ExpenseCategory
@@ -745,6 +747,8 @@ fun RegisterFuelingDialog(
 ) {
     var pricePerUnitInput by remember { mutableStateOf("") }
     var totalPaidInput by remember { mutableStateOf("") }
+    var litersInput by remember { mutableStateOf("") }
+    var litersEdited by remember { mutableStateOf(false) }
     var odometerInput by remember {
         mutableStateOf(defaultOdometerKm?.let { "%.1f".format(it).replace(',', '.') } ?: "")
     }
@@ -767,10 +771,23 @@ fun RegisterFuelingDialog(
         selectedFuel.contains("EV", ignoreCase = true)
     val pricePerUnitVal = pricePerUnitInput.replace(',', '.').toDoubleOrNull()
     val paidVal = totalPaidInput.replace(',', '.').toDoubleOrNull()
-    val computedAmount = com.example.domain.financial.FuelingMath.amountFromTotalAndUnitPrice(
+    val litersVal = litersInput.replace(',', '.').toDoubleOrNull()
+    val computedLiters = com.example.domain.financial.FuelingMath.amountFromTotalAndUnitPrice(
         totalPaidBrl = paidVal ?: 0.0,
         unitPriceBrl = pricePerUnitVal ?: 0.0
     )
+    val unit = if (isElectricCharge) "kWh" else "L"
+    val computedUnitPrice = if (litersVal != null && litersVal > 0.0 && (paidVal ?: 0.0) > 0.0) {
+        paidVal!! / litersVal
+    } else {
+        null
+    }
+
+    LaunchedEffect(computedLiters) {
+        if (!litersEdited && computedLiters != null) {
+            litersInput = "%.2f".format(computedLiters).replace('.', ',')
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -822,10 +839,16 @@ fun RegisterFuelingDialog(
                     OutlinedTextField(
                         value = pricePerUnitInput,
                         onValueChange = { pricePerUnitInput = it; error = null },
-                        label = { Text(if (isElectricCharge) "Preco por kWh (R$)" else "Preco por litro (R$)") },
+                        label = {
+                            Text(
+                                if (isElectricCharge) "Preço por kWh (opcional)" else "Preço por litro (opcional)",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
-                        modifier = Modifier.weight(1f).testTag("fueling_liters_input"),
+                        modifier = Modifier.weight(1f).testTag("fueling_price_input"),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = RodaYellow,
                             unfocusedBorderColor = RodaPurpleBorder,
@@ -836,7 +859,13 @@ fun RegisterFuelingDialog(
                     OutlinedTextField(
                         value = totalPaidInput,
                         onValueChange = { totalPaidInput = it; error = null },
-                        label = { Text("Valor abastecido (R$)") },
+                        label = {
+                            Text(
+                                "Valor pago (R$)",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("fueling_total_input"),
@@ -849,12 +878,47 @@ fun RegisterFuelingDialog(
                     )
                 }
 
-                if (computedAmount != null) {
-                    val unit = if (isElectricCharge) "kWh" else "L"
+                OutlinedTextField(
+                    value = litersInput,
+                    onValueChange = {
+                        litersInput = it
+                        litersEdited = true
+                        error = null
+                    },
+                    label = {
+                        Text(
+                            text = if (isElectricCharge) "kWh abastecidos" else "Litros abastecidos",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    placeholder = { Text("Calculado automático") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("fueling_liters_input"),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = RodaYellow,
+                        unfocusedBorderColor = RodaPurpleBorder,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary
+                    )
+                )
+
+                if (computedUnitPrice != null) {
                     Text(
-                        text = "Quantidade estimada: ${"%.2f".format(computedAmount).replace('.', ',')} $unit (calculado automático)",
+                        text = "Preço calculado: R$ ${"%.2f".format(computedUnitPrice).replace('.', ',')}/$unit",
                         style = MaterialTheme.typography.labelMedium,
-                        color = ProfitGreen
+                        color = ProfitGreen,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                } else if (computedLiters != null) {
+                    Text(
+                        text = "Quantidade calculada: ${"%.2f".format(computedLiters).replace('.', ',')} $unit",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ProfitGreen,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -895,21 +959,21 @@ fun RegisterFuelingDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val amount = computedAmount
                     val paid = totalPaidInput.replace(',', '.').toDoubleOrNull()
-                    val odo = odometerInput.replace(',', '.').toDoubleOrNull()
+                    val liters = litersInput.replace(',', '.').toDoubleOrNull()
+                        ?: computedLiters
                     when {
-                        amount == null || amount <= 0.0 ->
+                        paid == null || paid <= 0.0 -> error = "Informe o valor pago."
+                        liters == null || liters <= 0.0 ->
                             error = if (isElectricCharge) {
-                                "Informe o preço por kWh válido."
+                                "Informe os kWh abastecidos (ou o preço por kWh)."
                             } else {
-                                "Informe o preço por litro válido."
+                                "Informe os litros abastecidos (ou o preço por litro)."
                             }
-                        paid == null || paid <= 0.0 -> error = "Informe o valor pago válido."
                         else -> onConfirm(
-                            amount,
+                            liters,
                             paid,
-                            odo,
+                            odometerInput.replace(',', '.').toDoubleOrNull(),
                             selectedFuel,
                             stationInput,
                             System.currentTimeMillis(),

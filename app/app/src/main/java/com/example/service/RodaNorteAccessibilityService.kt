@@ -545,9 +545,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         val container = app.container
         val runtime = container.robotRuntimeController
         val parser = container.driverRepository.rideTextParser
-        val startedAt = System.currentTimeMillis()
-        var idleTicks = 0
-        var sawRideScreen = false
         var ridePromoted = false
 
         val runnable = object : Runnable {
@@ -584,15 +581,18 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         RATING_ANCHORS.any { anchor -> line.contains(anchor, ignoreCase = true) }
                     }
                     if (ratingScreen) {
-                        runtime.forceUnlock("Corrida finalizada (tela de avaliacao)")
+                        RodaNorteOverlayService.requestUnlock(
+                            this@RodaNorteAccessibilityService,
+                            "Corrida finalizada (tela de avaliação)"
+                        )
                         runtime.recordCapture(
                             platformName = spec.name,
                             fareBrl = 0.0,
                             totalKm = 0.0,
                             durationMinutes = 0,
                             etaEstimated = false,
-                            action = "DESTRAVADO",
-                            reason = "Tela de avaliacao do passageiro (corrida encerrada)"
+                            action = "DESTRAVANDO",
+                            reason = "Tela de avaliacao detectada; aviso de 5s antes de destravar"
                         )
                         stopRideEndWatch()
                         return
@@ -600,7 +600,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
 
                     val onHome = parser.isHomeOrWalletScreen(nodes)
                     if (parser.isPostAcceptScreen(nodes)) {
-                        sawRideScreen = true
                         // Plataforma confirmou a corrida: só agora o registro
                         // vira ACEITA (antes era gravado antes do aceite).
                         if (!ridePromoted && rideId > 0L) {
@@ -615,42 +614,13 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             }
                         }
                     }
-                    val idleScreen = !parser.isPostAcceptScreen(nodes) && !parser.hasAcceptAnchors(nodes)
-                    idleTicks = when {
-                        onHome -> idleTicks + 2
-                        idleScreen -> idleTicks + 1
-                        else -> 0
-                    }
                 }
 
-                val elapsed = System.currentTimeMillis() - startedAt
-                when {
-                    idleTicks >= RIDE_IDLE_TICKS -> {
-                        if (!sawRideScreen) {
-                            runtime.forceUnlock("Corrida nao confirmada (outro motorista)")
-                            runtime.recordCapture(
-                                platformName = spec.name,
-                                fareBrl = 0.0,
-                                totalKm = 0.0,
-                                durationMinutes = 0,
-                                etaEstimated = false,
-                                action = "PERDIDA",
-                                reason = "Nenhuma confirmacao de corrida em 15s (outro motorista ficou com ela)"
-                            )
-                            stopRideEndWatch()
-                            return
-                        }
-                        runtime.forceUnlock("Corrida finalizada detectada (tela inicial da plataforma)")
-                        stopRideEndWatch()
-                        return
-                    }
-                    elapsed >= MAX_HARD_LOCK_MS -> {
-                        runtime.forceUnlock("Tempo máximo de bloqueio atingido")
-                        stopRideEndWatch()
-                        return
-                    }
-                    else -> mainHandler.postDelayed(this, RIDE_WATCH_MS)
-                }
+                // A tela inicial da plataforma NAO destrava o bot: o motorista
+                // pode estar voltando ao mapa durante a corrida. O destravamento
+                // automatico so acontece na tela de avaliacao (fim real) e com
+                // aviso de 5s; fora isso, somente o toque manual na bolha.
+                mainHandler.postDelayed(this, RIDE_WATCH_MS)
             }
         }
         rideWatchRunnable = runnable
@@ -1038,8 +1008,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         const val PENDING_TIMEOUT_MS = 150_000L
         const val AUTO_CONFIRM_TIMEOUT_MS = 6_000L
         const val RIDE_WATCH_MS = 5_000L
-        const val RIDE_IDLE_TICKS = 3
-        const val MAX_HARD_LOCK_MS = 90 * 60 * 1000L
         private val RATING_ANCHORS = listOf(
             "avalie o passageiro", "avaliar passageiro", "avaliacao do passageiro",
             "como foi a viagem", "como foi sua viagem", "enviar avaliacao", "enviar avaliação",

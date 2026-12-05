@@ -108,7 +108,7 @@ sideload com ressalvas.
   `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
   SHA-256 e chama o instalador do Android via FileProvider.
 - Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
-- `versionCode` 249 / `versionName` 2.7.8.
+- `versionCode` 250 / `versionName` 2.7.9.
 - Teste real no BlueStacks: release temporária 999 publicada, notificação
   “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
   removida em seguida e dados do app limpos para não envenenar a próxima versão.
@@ -217,8 +217,8 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 249, 28,45 MB, SHA-256
-  `643635cc6606579a4419dab361a984a64af33e2eba051cc60bc3706060e46b78`.
+- APK público: release 250, 27,28 MB, SHA-256
+  `17a8f93c8870fea5abbb8f6347b731333ee8901f477cc391625ec79038f010d4`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Validar
   novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu `+55 69 99317-7676`.
 - BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, bolinha verde de
@@ -297,7 +297,7 @@ fluxo de licença e da trava do robô.
 
 ## 10. Próximos passos recomendados
 
-1. Instalar a versão 249 uma vez (o 240 não tem o auto-update); depois a 250 já notifica.
+1. Instalar a versão 250 uma vez (o 240 não tem o auto-update); depois a 251 já notifica.
 2. Testar o APK em celular físico, mesma versão do BlueStacks.
 3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
 4. Revisar os sub-painéis de Configurações com dados reais (bairros, plataformas e parâmetros do robô).
@@ -431,6 +431,27 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 - Removido o atalho “Aceitar corrida no caminho durante a corrida (engatilhado)” das regras do
   robô; o serviço já não executava a segunda corrida.
 - Publicado como **249 / 2.7.8**; a 248 no BlueStacks recebeu a notificação da 249.
+
+## 17. Trava do bot, overlay e abastecimento (2026-12-05)
+
+- **Hard-Lock:** o destravamento automático por tela inicial, inatividade (15s) ou tempo máximo
+  foi removido. O bot continua travado durante a corrida e só sai da trava na tela de avaliação
+  (fim real) ou por ação manual; `endRide` continua NO-OP.
+- **Aviso de 5s:** antes de destravar aparece um overlay “BOT SERÁ DESTRAVADO” com contagem,
+  barra, motivo, som (ToneGenerator) e “toque para manter travado”. A bolha vermelha também
+  passa por esse aviso; tocar no cartão cancela o destravamento.
+- **Overlay:** novo slider “Tamanho do overlay” (75–110%) aplicado por wrapper com escala
+  uniforme, sem reflow; largura/altura da janela acompanham o tamanho. O card Compacto ganhou
+  linha de destino e o Completo perdeu linhas redundantes que se sobrepunham em tela estreita.
+  Destino vazio mostra “Destino não mapeado”, nunca o bairro de embarque.
+- **Abastecimento:** o diálogo pede valor pago e litros/kWh (o preço por litro é opcional);
+  litros são calculados automaticamente quando o preço é informado, o preço calculado aparece
+  no diálogo e o lançamento entra em Gastos.
+- **Encerrar turno:** botões Pausar/Encerrar com padding reduzido, ícone 16dp e texto em uma
+  linha para não cortar em telas estreitas.
+- Testado no BlueStacks: Hard-Lock após oferta auto-aceita, bolha vermelha, aviso de 5s com
+  progresso e destravamento, preview Compacto/Completo e notificação da 250 no app 249.
+- Publicado como **250 / 2.7.9**.
 
 
 

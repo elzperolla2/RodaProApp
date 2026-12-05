@@ -11,14 +11,25 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.View.MeasureSpec
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import com.example.core.network.PlatformLogoCache
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
@@ -55,6 +66,12 @@ class RodaNorteOverlayService : Service() {
 
     private var floatingBotOverlay: FloatingBotBubbleOverlay? = null
     private var bubbleObserverJob: Job? = null
+    private var unlockWarningRoot: View? = null
+    private var unlockCountdownRunnable: Runnable? = null
+    private var unlockCountdownLabel: TextView? = null
+    private var unlockCountdownProgress: ProgressBar? = null
+    private var unlockWarningReason: String = ""
+    private var unlockWarningAnimator: ObjectAnimator? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -98,6 +115,11 @@ class RodaNorteOverlayService : Service() {
                 if (Settings.canDrawOverlays(this)) {
                     syncBubbleNow()
                 }
+                return START_STICKY
+            }
+
+            ACTION_REQUEST_UNLOCK -> {
+                showUnlockWarning(intent.getStringExtra(EXTRA_UNLOCK_REASON).orEmpty())
                 return START_STICKY
             }
         }
@@ -219,8 +241,10 @@ class RodaNorteOverlayService : Service() {
                 onShortTap = { tappedState ->
                     when (tappedState) {
                         BotBubbleColorState.RED -> {
-                            container.robotRuntimeController.forceUnlock("Destravado pela bolha vermelha")
-                            Toast.makeText(this, "Bot destravado", Toast.LENGTH_SHORT).show()
+                            RodaNorteOverlayService.requestUnlock(
+                                this,
+                                "Destravado pela bolha vermelha"
+                            )
                         }
                         BotBubbleColorState.GREEN -> {
                             scope.launch {
@@ -259,6 +283,182 @@ class RodaNorteOverlayService : Service() {
         floatingBotOverlay?.detach()
         (application as? RodaNorteApp)?.container?.robotRuntimeController?.setFloatingBubbleAttached(false)
     }
+
+    private fun showUnlockWarning(reason: String) {
+        val runtime = (application as? RodaNorteApp)?.container?.robotRuntimeController ?: return
+        if (!runtime.isBlockedByHardLock()) return
+        if (!Settings.canDrawOverlays(this)) {
+            runtime.forceUnlock(reason.ifBlank { "Destravado (sem permissão de overlay)" })
+            return
+        }
+        val wm = windowManager ?: return
+        removeUnlockWarning()
+        unlockWarningReason = reason.ifBlank { "Corrida finalizada" }
+        playBeep(ToneGenerator.TONE_PROP_BEEP2)
+
+        val danger = Color.parseColor("#F59E0B")
+        val yellow = Color.parseColor("#F5B800")
+        val textSecondary = Color.parseColor("#94A3B8")
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F2131A2E"))
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(2), danger)
+            }
+            isClickable = true
+            contentDescription = "O bot será destravado em 5 segundos. Toque para manter travado."
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = TextView(this).apply {
+            text = "BOT SERÁ DESTRAVADO"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(danger)
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.08f
+        }
+        val countdown = TextView(this).apply {
+            text = "5s"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            setTextColor(yellow)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.END
+        }
+        header.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(countdown, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        card.addView(header)
+
+        val reasonView = TextView(this).apply {
+            text = unlockWarningReason
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(textSecondary)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(2), 0, dp(6))
+        }
+        card.addView(reasonView)
+
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 5000
+            this.progress = 5000
+            progressTintList = android.content.res.ColorStateList.valueOf(yellow)
+            progressBackgroundTintList =
+                android.content.res.ColorStateList.valueOf(Color.parseColor("#1E293B"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(4)
+            )
+        }
+        card.addView(progress)
+
+        val hint = TextView(this).apply {
+            text = "Toque para manter o bot travado"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+            setTextColor(textSecondary)
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        card.addView(hint)
+
+        card.setOnClickListener { cancelUnlockWarning() }
+
+        val params = WindowManager.LayoutParams(
+            minOf(dp(300), resources.displayMetrics.widthPixels - dp(24)),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(96)
+        }
+
+        runCatching {
+            wm.addView(card, params)
+            unlockWarningRoot = card
+            unlockCountdownLabel = countdown
+            unlockCountdownProgress = progress
+        }.onFailure { err ->
+            Log.e(TAG, "Falha ao exibir aviso de destravamento", err)
+            runtime.forceUnlock(unlockWarningReason)
+            return
+        }
+
+        card.alpha = 0f
+        card.translationY = -dp(18).toFloat()
+        card.animate().alpha(1f).translationY(0f).setDuration(220).start()
+
+        var remaining = 5
+        val tick = object : Runnable {
+            override fun run() {
+                if (unlockWarningRoot !== card) return
+                if (!runtime.isBlockedByHardLock()) {
+                    removeUnlockWarning()
+                    return
+                }
+                remaining -= 1
+                unlockCountdownLabel?.text = "${remaining.coerceAtLeast(0)}s"
+                unlockCountdownProgress?.progress = (remaining.coerceAtLeast(0) * 1000)
+                if (remaining <= 0) {
+                    runtime.forceUnlock(unlockWarningReason)
+                    playBeep(ToneGenerator.TONE_PROP_ACK)
+                    mainHandler.postDelayed({ removeUnlockWarning() }, 350L)
+                } else {
+                    unlockCountdownLabel?.animate()?.scaleX(1.18f)?.scaleY(1.18f)
+                        ?.setDuration(120)?.withEndAction {
+                            unlockCountdownLabel?.animate()?.scaleX(1f)?.scaleY(1f)
+                                ?.setDuration(140)?.start()
+                        }?.start()
+                    mainHandler.postDelayed(this, 1000L)
+                }
+            }
+        }
+        unlockCountdownRunnable = tick
+        mainHandler.postDelayed(tick, 1000L)
+    }
+
+    private fun cancelUnlockWarning() {
+        removeUnlockWarning()
+        runCatching {
+            Toast.makeText(this, "Trava mantida no bot", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun removeUnlockWarning() {
+        unlockCountdownRunnable?.let { mainHandler.removeCallbacks(it) }
+        unlockCountdownRunnable = null
+        unlockWarningAnimator?.cancel()
+        unlockWarningAnimator = null
+        unlockCountdownLabel?.animate()?.cancel()
+        unlockCountdownLabel = null
+        unlockCountdownProgress = null
+        unlockWarningRoot?.let { view ->
+            runCatching { windowManager?.removeViewImmediate(view) }
+        }
+        unlockWarningRoot = null
+    }
+
+    private fun playBeep(tone: Int) {
+        runCatching {
+            val generator = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 85)
+            generator.startTone(tone, 180)
+            mainHandler.postDelayed({ runCatching { generator.release() } }, 320L)
+        }
+    }
+
+    private fun overlayWindowType(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
 
     private fun startForegroundSafely(): Boolean {
         return try {
@@ -333,20 +533,42 @@ class RodaNorteOverlayService : Service() {
                 return
             }
         }
-        val root = built.root
+        val content = built.root
+        val dm = resources.displayMetrics
+        val naturalWidthPx = dp(built.widthDp).coerceAtMost(dm.widthPixels - dp(8))
+        val scale = spec.scalePercent.coerceIn(75, 110) / 100f
 
-        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        if (spec.regMode == OverlayRegistrationMode.TAP_TO_REGISTER && spec.rideId > 0L) {
+            content.setOnClickListener {
+                scope.launch {
+                    (application as? RodaNorteApp)?.container?.driverRepository
+                        ?.acceptTouchedRide(spec.rideId, autoAcceptedByRobot = false)
+                }
+                removeCurrentOverlay()
+            }
         } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
+            content.isClickable = false
         }
 
-        val dm = resources.displayMetrics
-        val overlayWidthPx = dp(built.widthDp).coerceAtMost(dm.widthPixels - dp(8))
-        // Reserva a altura maxima real dos estilos (nao 180dp) para o card
-        // nunca ser empurrado para fora da parte de baixo da tela.
-        val estimatedHeightPx = dp(360)
+        val wrapper = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+        }
+        content.layoutParams = FrameLayout.LayoutParams(naturalWidthPx, FrameLayout.LayoutParams.WRAP_CONTENT)
+        wrapper.addView(content)
+        wrapper.measure(
+            MeasureSpec.makeMeasureSpec(naturalWidthPx, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        )
+        val contentHeight = content.measuredHeight.takeIf { it > 0 } ?: dp(320)
+        content.pivotX = 0f
+        content.pivotY = 0f
+        content.scaleX = scale
+        content.scaleY = scale
+
+        val overlayWidthPx = (naturalWidthPx * scale).toInt().coerceAtLeast(dp(120))
+        val overlayHeightPx = (contentHeight * scale).toInt().coerceAtLeast(dp(80))
+        val estimatedHeightPx = overlayHeightPx
         val availWidth = (dm.widthPixels - overlayWidthPx).coerceAtLeast(0)
         val maxY = (dm.heightPixels - estimatedHeightPx).coerceAtLeast(0)
         val minY = dp(24).coerceAtMost(maxY)
@@ -355,8 +577,8 @@ class RodaNorteOverlayService : Service() {
         // Posição fixa conforme configuração exata do usuário (arraste desabilitado).
         val params = WindowManager.LayoutParams(
             overlayWidthPx,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            layoutType,
+            overlayHeightPx,
+            overlayWindowType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -365,17 +587,9 @@ class RodaNorteOverlayService : Service() {
             y = ((spec.positionYPercent / 100f) * availHeight).toInt().coerceIn(minY, maxY)
         }
 
-        if (spec.regMode == OverlayRegistrationMode.TAP_TO_REGISTER && spec.rideId > 0L) {
-            root.setOnClickListener {
-                scope.launch {
-                    (application as? RodaNorteApp)?.container?.driverRepository
-                        ?.acceptTouchedRide(spec.rideId, autoAcceptedByRobot = false)
-                }
-                removeCurrentOverlay()
-            }
-        } else {
-            root.isClickable = false
-        }
+        // A raiz da janela é o wrapper já reduzido; o card interno é escalado
+        // uniformemente para caber sem reflow de texto.
+        val root = wrapper
 
         runCatching {
             windowManager?.addView(root, params)
@@ -456,6 +670,7 @@ class RodaNorteOverlayService : Service() {
         bubbleObserverJob?.cancel()
         detachFloatingBotBubble()
         removeCurrentOverlay()
+        removeUnlockWarning()
         scope.cancel()
         super.onDestroy()
     }
@@ -471,6 +686,7 @@ class RodaNorteOverlayService : Service() {
         private const val ACTION_DISMISS = "com.example.action.DISMISS"
         private const val ACTION_SYNC_FLOATING_BOT = "com.example.action.SYNC_FLOATING_BOT"
         private const val ACTION_HIDE_FLOATING_BOT = "com.example.action.HIDE_FLOATING_BOT"
+        private const val ACTION_REQUEST_UNLOCK = "com.example.action.REQUEST_UNLOCK"
 
         private const val EXTRA_RIDE_ID = "ride_id"
         private const val EXTRA_PLATFORM = "platform"
@@ -495,6 +711,7 @@ class RodaNorteOverlayService : Service() {
         private const val EXTRA_OVERLAY_STYLE = "overlay_style"
         private const val EXTRA_OVERLAY_OPACITY = "overlay_opacity"
         private const val EXTRA_OVERLAY_SCALE = "overlay_scale"
+        private const val EXTRA_UNLOCK_REASON = "unlock_reason"
         private const val EXTRA_POS_X = "overlay_pos_x"
         private const val EXTRA_POS_Y = "overlay_pos_y"
         private const val EXTRA_TARGET_PER_KM = "target_per_km"
@@ -657,6 +874,23 @@ class RodaNorteOverlayService : Service() {
                 action = ACTION_DISMISS
             }
             startCompat(context, intent)
+        }
+
+        fun requestUnlock(context: Context, reason: String) {
+            val runtime = (context.applicationContext as? RodaNorteApp)
+                ?.container
+                ?.robotRuntimeController
+            if (!Settings.canDrawOverlays(context)) {
+                runtime?.forceUnlock(reason)
+                return
+            }
+            val intent = Intent(context, RodaNorteOverlayService::class.java).apply {
+                action = ACTION_REQUEST_UNLOCK
+                putExtra(EXTRA_UNLOCK_REASON, reason)
+            }
+            if (!startCompat(context, intent)) {
+                runtime?.forceUnlock(reason)
+            }
         }
 
         @Volatile

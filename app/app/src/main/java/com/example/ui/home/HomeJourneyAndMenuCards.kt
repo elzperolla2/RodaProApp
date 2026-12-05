@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -254,22 +255,34 @@ internal fun JourneyControlCard(
                             onClick = onPauseClick,
                             modifier = Modifier.weight(1f).height(48.dp).testTag("journey_pause_button"),
                             shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
                             border = BorderStroke(1.2.dp, AlertAmber),
                             colors = ButtonDefaults.outlinedButtonColors(containerColor = AlertAmberContainer.copy(alpha = 0.35f), contentColor = AlertAmber)
                         ) {
-                            Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Pausar", fontWeight = FontWeight.Bold)
+                            Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                "Pausar",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                         Button(
                             onClick = onFinishClick,
                             modifier = Modifier.weight(1f).height(48.dp).testTag("journey_finish_button"),
                             shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = TextPrimary)
                         ) {
-                            Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Encerrar", fontWeight = FontWeight.Bold)
+                            Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                "Encerrar",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                         HistorySquareButton(onClick = onHistoryClick)
                     }

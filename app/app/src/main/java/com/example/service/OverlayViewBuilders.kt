@@ -69,7 +69,7 @@ internal object OverlayViewBuilders {
         if (spec.costPerKmBrl > 0.0) {
             "Custo R$ ${"%.2f".format(spec.costBrl).replace('.', ',')} • R$ ${"%.2f".format(spec.costPerKmBrl).replace('.', ',')}/km"
         } else {
-            "Custo do veículo não configurado"
+            "Custo não configurado"
         }
 
     private fun costLineColor(spec: OverlayRenderSpec): Int =
@@ -152,18 +152,43 @@ internal object OverlayViewBuilders {
                 Color.parseColor("#E3E5F5"),
                 11.5f,
                 true,
-                padTopDp = 1
+                padTopDp = 1,
+                maxLines = 1
             )
         )
         mainRow.addView(centerCol)
 
-        val profitBox = createProfitBox(ctx, accentColor, profitStr, profitColor, costLineText(spec), costLineColor(spec))
+        val profitBox = createProfitBox(
+            ctx,
+            accentColor,
+            profitStr,
+            profitColor,
+            "",
+            costLineColor(spec),
+            showCost = false
+        )
         mainRow.addView(profitBox)
         mainRow.addView(closeButton(ctx, onClose))
         root.addView(mainRow)
 
         val tripDist = (spec.distanceKm - spec.pickupDistanceKm).coerceAtLeast(0.0)
         val durLabel = formatDurationLabel(spec.durationMin, spec.etaEstimated, compact = false)
+        val destColor = riskColor(spec.risk)
+        val destRow = row(ctx, Gravity.CENTER_VERTICAL, padTopDp = 6)
+        destRow.addView(hudIcon(ctx, R.drawable.ic_hud_pin, destColor, 12))
+        destRow.addView(
+            text(
+                ctx,
+                " ${spec.neighborhoodLabel.ifBlank { "Destino não mapeado" }}",
+                destColor,
+                10.5f,
+                true,
+                maxLines = 1
+            ).apply {
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+        )
+        root.addView(destRow)
         val perHourLabel = if (spec.perHour > 0.0) "R$ ${"%.0f".format(spec.perHour)}/h" else "—/h"
         val footer = row(ctx, Gravity.CENTER_VERTICAL, padTopDp = 7)
         footer.addView(hudIcon(ctx, R.drawable.ic_hud_car, Color.parseColor("#C7C9E2"), 13))
@@ -218,10 +243,9 @@ internal object OverlayViewBuilders {
         val leftCol = col(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f)
         }
-        leftCol.addView(text(ctx, "R$ ${"%.2f".format(spec.fareBrl).replace('.', ',')}", accentColor, 20f, true))
-        leftCol.addView(text(ctx, "Lucro: $profitStr", profitColor, 11.5f, true, padTopDp = 2))
-        leftCol.addView(text(ctx, "Margem ${"%.0f".format(spec.marginPct)}%", Color.parseColor("#9DA2C7"), 10f, false))
-        leftCol.addView(text(ctx, costLineText(spec), costLineColor(spec), 9f, false, padTopDp = 1))
+        leftCol.addView(text(ctx, "R$ ${"%.2f".format(spec.fareBrl).replace('.', ',')}", accentColor, 20f, true, maxLines = 1))
+        leftCol.addView(text(ctx, "Lucro: $profitStr", profitColor, 11.5f, true, padTopDp = 2, maxLines = 1))
+        leftCol.addView(text(ctx, "Margem ${"%.0f".format(spec.marginPct)}%", Color.parseColor("#9DA2C7"), 10f, false, maxLines = 1))
         mid.addView(leftCol)
 
         val telCol = col(ctx).apply {
@@ -268,17 +292,6 @@ internal object OverlayViewBuilders {
         )
         mid.addView(destBox)
         root.addView(mid)
-
-        if (spec.originDest.isNotBlank()) {
-            val routeRow = row(ctx, Gravity.CENTER_VERTICAL, padTopDp = 7)
-            routeRow.addView(hudIcon(ctx, R.drawable.ic_hud_pin, Color.parseColor("#FFC800"), 12))
-            routeRow.addView(
-                text(ctx, " ${spec.originDest}", Color.parseColor("#C7C9E2"), 10.5f, false).apply {
-                    maxLines = 1
-                }
-            )
-            root.addView(routeRow)
-        }
 
         val progress = progressBar(ctx, heightDp = 3, padTopDp = 6)
         root.addView(progress)
@@ -611,7 +624,8 @@ internal object OverlayViewBuilders {
         profitStr: String,
         profitColor: Int,
         costText: String,
-        costColor: Int
+        costColor: Int,
+        showCost: Boolean = true
     ): LinearLayout {
         return col(ctx).apply {
             gravity = Gravity.CENTER
@@ -621,9 +635,11 @@ internal object OverlayViewBuilders {
                 setStroke(dp(ctx, 1), applyOpacity(accentColor, 65))
             }
             setPadding(dp(ctx, 9), dp(ctx, 5), dp(ctx, 9), dp(ctx, 5))
-            addView(text(ctx, "Lucro", Color.parseColor("#C7C9E2"), 9.5f, false))
-            addView(text(ctx, profitStr, profitColor, 13.5f, true))
-            addView(text(ctx, costText, costColor, 8f, false))
+            addView(text(ctx, "Lucro", Color.parseColor("#C7C9E2"), 9.5f, false, maxLines = 1))
+            addView(text(ctx, profitStr, profitColor, 13.5f, true, maxLines = 1))
+            if (showCost && costText.isNotBlank()) {
+                addView(text(ctx, costText, costColor, 8f, false, maxLines = 1))
+            }
         }
     }
 
@@ -709,14 +725,16 @@ internal object OverlayViewBuilders {
         color: Int,
         sp: Float,
         bold: Boolean,
-        padTopDp: Int = 0
+        padTopDp: Int = 0,
+        maxLines: Int = 2
     ): TextView {
         return TextView(ctx).apply {
             text = value
             setTextColor(color)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
             if (bold) typeface = Typeface.DEFAULT_BOLD
-            maxLines = 2
+            this.maxLines = maxLines
+            ellipsize = android.text.TextUtils.TruncateAt.END
             if (padTopDp > 0) setPadding(0, dp(ctx, padTopDp), 0, 0)
         }
     }

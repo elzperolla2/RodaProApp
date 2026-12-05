@@ -384,6 +384,36 @@ private fun OverlayModelSection(
         colors = overlaySliderColors(),
         modifier = Modifier.testTag("settings_overlay_opacity_slider")
     )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("Tamanho do overlay", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+        Text(
+            text = "${config.overlayScalePercent}%",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = OverlayAccent
+        )
+    }
+    Slider(
+        value = config.overlayScalePercent.toFloat(),
+        onValueChange = { v ->
+            onUpdateOverlayConfig { it.copy(overlayScalePercent = v.roundToInt().coerceIn(75, 110)) }
+        },
+        valueRange = 75f..110f,
+        steps = 6,
+        colors = overlaySliderColors(),
+        modifier = Modifier.testTag("settings_overlay_scale_slider")
+    )
+    Text(
+        text = "Menor = menos espaço sobre o mapa.",
+        style = MaterialTheme.typography.labelSmall,
+        color = TextMuted,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 /** CARD 2: posição na tela (atalhos, visualizador compacto e sliders X/Y). */
