@@ -1,0 +1,524 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+
+export type RodaDb = DatabaseSync;
+
+// Em produção (ex.: Render) use RODAPRO_DATA_DIR apontando para o disco
+// persistente, pois o filesystem padrão do Render é efêmero.
+const DATA_DIR = path.resolve(
+  process.env.RODAPRO_DATA_DIR || path.join(process.cwd(), 'data')
+);
+export const UPLOADS_OFFERS_DIR = path.resolve(DATA_DIR, 'uploads', 'offers');
+export const UPLOADS_RELEASES_DIR = path.resolve(DATA_DIR, 'uploads', 'releases');
+
+export function ensureDataDirs() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(UPLOADS_OFFERS_DIR, { recursive: true });
+  fs.mkdirSync(UPLOADS_RELEASES_DIR, { recursive: true });
+}
+
+/** Caminho padrao do banco SQLite (usado pelo backup/restore). */
+export function getDatabasePath(): string {
+  return path.resolve(DATA_DIR, 'rodapro.db');
+}
+
+export function createDatabase(dbPath?: string): RodaDb {
+  const resolved = dbPath ?? getDatabasePath();
+  if (resolved !== ':memory:') {
+    ensureDataDirs();
+  }
+  const db = new DatabaseSync(resolved);
+  db.exec('PRAGMA foreign_keys = ON;');
+  if (resolved !== ':memory:') {
+    db.exec('PRAGMA journal_mode = WAL;');
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS admins (
+      id            TEXT PRIMARY KEY,
+      username      TEXT UNIQUE NOT NULL,
+      email         TEXT,
+      password_hash TEXT NOT NULL,
+      role          TEXT NOT NULL DEFAULT 'admin',
+      active        INTEGER DEFAULT 1,
+      created_by    TEXT REFERENCES admins(id),
+      created_at    TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS affiliates (
+      id              TEXT PRIMARY KEY,
+      name            TEXT NOT NULL,
+      code            TEXT UNIQUE NOT NULL,
+      email           TEXT,
+      phone           TEXT,
+      commission_pct  REAL DEFAULT 20.0,
+      active          INTEGER DEFAULT 1,
+      created_at      TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS drivers (
+      id                  TEXT PRIMARY KEY,
+      full_name           TEXT NOT NULL,
+      username            TEXT UNIQUE NOT NULL,
+      email               TEXT UNIQUE NOT NULL,
+      phone               TEXT,
+      city                TEXT DEFAULT 'Ji-Paraná - RO',
+      password_hash       TEXT NOT NULL,
+      role                TEXT NOT NULL DEFAULT 'DRIVER',
+      subscription_plan   TEXT DEFAULT 'Pro',
+      subscription_status TEXT DEFAULT 'Ativo',
+      plan_expires_at     TEXT,
+      active              INTEGER DEFAULT 1,
+      last_seen_at        TEXT,
+      created_at          TEXT NOT NULL,
+      created_by          TEXT REFERENCES admins(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_drivers_status_city ON drivers(subscription_status, city);
+
+    CREATE TABLE IF NOT EXISTS devices (
+      id                  TEXT PRIMARY KEY,
+      driver_id           TEXT REFERENCES drivers(id) ON DELETE CASCADE,
+      hwid_hash           TEXT UNIQUE NOT NULL,
+      device_code         TEXT,
+      label               TEXT,
+      manufacturer        TEXT,
+      model               TEXT,
+      platform            TEXT DEFAULT 'android',
+      app_version         TEXT,
+      battery_pct         INTEGER,
+      battery_charging    INTEGER DEFAULT 0,
+      accessibility_ok    INTEGER DEFAULT 1,
+      overlay_ok          INTEGER DEFAULT 1,
+      is_rooted           INTEGER DEFAULT 0,
+      lat                 REAL,
+      lng                 REAL,
+      location_updated_at TEXT,
+      activated_at        TEXT,
+      license_key_prefix  TEXT,
+      last_seen_at        TEXT,
+      online              INTEGER DEFAULT 0,
+      created_at          TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_devices_driver ON devices(driver_id);
+
+    CREATE TABLE IF NOT EXISTS device_events (
+      id            TEXT PRIMARY KEY,
+      hwid_hash     TEXT NOT NULL,
+      driver_id     TEXT REFERENCES drivers(id) ON DELETE CASCADE,
+      decision      TEXT NOT NULL,
+      platform_id   TEXT,
+      platform_name TEXT,
+      fare_brl      REAL,
+      created_at    TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_device_events_hwid ON device_events(hwid_hash, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS licenses (
+      id                   TEXT PRIMARY KEY,
+      key_hash             TEXT UNIQUE NOT NULL,
+      key_sealed           TEXT,
+      key_prefix           TEXT NOT NULL,
+      plan                 TEXT NOT NULL,
+      duration_days        INTEGER,
+      seats                INTEGER DEFAULT 1,
+      status               TEXT NOT NULL DEFAULT 'unused',
+      bound_devices        TEXT DEFAULT '[]',
+      bound_at             TEXT,
+      expiry_ts            INTEGER,
+      revoked              INTEGER DEFAULT 0,
+      revoked_reason       TEXT,
+      client_name          TEXT,
+      client_phone         TEXT,
+      client_email         TEXT,
+      price_brl            REAL,
+      discounted_price_brl REAL,
+      notes                TEXT,
+      affiliate_id         TEXT REFERENCES affiliates(id),
+      driver_id            TEXT REFERENCES drivers(id) ON DELETE SET NULL,
+      created_by           TEXT REFERENCES admins(id),
+      created_at           TEXT NOT NULL,
+      updated_at           TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_licenses_status_plan ON licenses(status, plan);
+    CREATE INDEX IF NOT EXISTS idx_licenses_expiry ON licenses(expiry_ts);
+
+    CREATE TABLE IF NOT EXISTS platforms (
+      id            TEXT PRIMARY KEY,
+      name          TEXT NOT NULL,
+      package_name  TEXT NOT NULL,
+      keywords      TEXT,
+      logo          TEXT,
+      mode          TEXT NOT NULL DEFAULT 'manual',
+      min_fare_brl  REAL,
+      max_fare_brl  REAL,
+      active        INTEGER DEFAULT 1,
+      notes         TEXT,
+      updated_at    TEXT NOT NULL,
+      updated_by    TEXT REFERENCES admins(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS offers (
+      id                TEXT PRIMARY KEY,
+      driver_id         TEXT NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,
+      hwid_hash         TEXT,
+      device_code       TEXT,
+      driver_key_prefix TEXT,
+      platform_id       TEXT,
+      platform_name     TEXT,
+      package_name      TEXT,
+      fare_cents        INTEGER,
+      pickup_km         REAL,
+      drop_km           REAL,
+      eta_min           INTEGER,
+      pickup_address    TEXT,
+      drop_address      TEXT,
+      raw_text          TEXT,
+      card_bounds       TEXT,
+      image_path        TEXT,
+      image_bytes       INTEGER,
+      lat               REAL,
+      lng               REAL,
+      calc              TEXT,
+      captured_at       TEXT,
+      created_at        TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_offers_driver ON offers(driver_id, captured_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_offers_device ON offers(hwid_hash, captured_at DESC);
+
+    CREATE TABLE IF NOT EXISTS rides (
+      id                       TEXT PRIMARY KEY,
+      driver_id                TEXT NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,
+      local_id                 INTEGER,
+      platform                 TEXT,
+      gross_amount             REAL,
+      platform_fee             REAL,
+      net_amount               REAL,
+      distance_km              REAL,
+      duration_min             INTEGER,
+      pickup_dist_km           REAL,
+      origin_text              TEXT,
+      destination_text         TEXT,
+      origin_neighborhood      TEXT,
+      destination_neighborhood TEXT,
+      destination_risk         TEXT,
+      quality_rating           TEXT,
+      auto_accepted            INTEGER DEFAULT 0,
+      status                   TEXT DEFAULT 'aceita',
+      captured_at              TEXT,
+      created_at               TEXT NOT NULL,
+      UNIQUE(driver_id, local_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_rides_driver_captured ON rides(driver_id, captured_at DESC);
+
+    CREATE TABLE IF NOT EXISTS journeys (
+      id             TEXT PRIMARY KEY,
+      driver_id      TEXT NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,
+      local_id       INTEGER,
+      status         TEXT,
+      start_odometer REAL,
+      end_odometer   REAL,
+      distance_km    REAL,
+      started_at     TEXT,
+      ended_at       TEXT,
+      UNIQUE(driver_id, local_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS fuelings (
+      id                 TEXT PRIMARY KEY,
+      driver_id          TEXT NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,
+      local_id           INTEGER,
+      liters             REAL,
+      total_paid         REAL,
+      price_per_liter    REAL,
+      odometer_km        REAL,
+      fuel_type          TEXT,
+      station_name       TEXT,
+      is_electric_charge INTEGER DEFAULT 0,
+      timestamp_millis   INTEGER,
+      UNIQUE(driver_id, local_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS device_flags (
+      hwid_hash         TEXT PRIMARY KEY,
+      diagnostic_on     INTEGER DEFAULT 0,
+      robot_auto_accept INTEGER DEFAULT 1,
+      robot_hard_locked INTEGER DEFAULT 0,
+      updated_at        TEXT NOT NULL,
+      updated_by        TEXT REFERENCES admins(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS app_config (
+      key        TEXT PRIMARY KEY,
+      value      TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      updated_by TEXT REFERENCES admins(id)
+    );
+
+    -- Segredos que precisam sobreviver a restart/deploy (o Render free recria o
+    -- processo e, sem isso, todo token de app era invalidado a cada boot).
+    CREATE TABLE IF NOT EXISTS server_secrets (
+      name       TEXT PRIMARY KEY,
+      value      TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    -- Prints (screenshots) das ofertas detectadas no app do motorista.
+    CREATE TABLE IF NOT EXISTS captures (
+      id               TEXT PRIMARY KEY,
+      driver_id        TEXT,
+      platform_name    TEXT NOT NULL,
+      fare_brl         REAL NOT NULL DEFAULT 0,
+      total_km         REAL NOT NULL DEFAULT 0,
+      duration_minutes INTEGER NOT NULL DEFAULT 0,
+      action           TEXT NOT NULL DEFAULT '',
+      reason           TEXT NOT NULL DEFAULT '',
+      width            INTEGER NOT NULL DEFAULT 0,
+      height           INTEGER NOT NULL DEFAULT 0,
+      image_b64        TEXT NOT NULL,
+      captured_at      TEXT NOT NULL,
+      created_at       TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_captures_created_at ON captures(created_at);
+
+    -- Cache do servico de mapas proprio (enderecos e rotas).
+    CREATE TABLE IF NOT EXISTS geo_cache (
+      query_key  TEXT PRIMARY KEY,
+      payload    TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS mural_posts (
+      id           TEXT PRIMARY KEY,
+      author_name  TEXT,
+      author_role  TEXT,
+      title        TEXT NOT NULL,
+      content      TEXT NOT NULL,
+      priority     TEXT DEFAULT 'NORMAL',
+      published_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS notifications (
+      id         TEXT PRIMARY KEY,
+      driver_id  TEXT REFERENCES drivers(id) ON DELETE CASCADE,
+      title      TEXT,
+      body       TEXT,
+      category   TEXT DEFAULT 'SISTEMA',
+      is_read    INTEGER DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS panel_logs (
+      id         TEXT PRIMARY KEY,
+      actor_id   TEXT,
+      actor_name TEXT,
+      actor_role TEXT,
+      action     TEXT NOT NULL,
+      flag       TEXT,
+      meta       TEXT,
+      ts         INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_panel_logs_ts ON panel_logs(ts DESC);
+
+    CREATE TABLE IF NOT EXISTS app_releases (
+      version      INTEGER PRIMARY KEY,
+      file_name    TEXT NOT NULL,
+      size_bytes   INTEGER,
+      sha256       TEXT,
+      changelog    TEXT,
+      mandatory    INTEGER DEFAULT 0,
+      published_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS refresh_tokens (
+      id         TEXT PRIMARY KEY,
+      driver_id  TEXT NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,
+      token_hash TEXT UNIQUE NOT NULL,
+      hwid_hash  TEXT,
+      expires_at TEXT NOT NULL,
+      revoked    INTEGER DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  // Migração idempotente de colunas em bases já existentes
+  const ensureColumn = (table: string, col: string, ddl: string) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === col)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);
+    }
+  };
+
+  ensureColumn('devices', 'manufacturer', 'TEXT');
+  ensureColumn('devices', 'model', 'TEXT');
+  ensureColumn('devices', 'battery_pct', 'INTEGER');
+  ensureColumn('devices', 'battery_charging', 'INTEGER DEFAULT 0');
+  ensureColumn('devices', 'accessibility_ok', 'INTEGER DEFAULT 1');
+  ensureColumn('devices', 'overlay_ok', 'INTEGER DEFAULT 1');
+  ensureColumn('devices', 'is_rooted', 'INTEGER DEFAULT 0');
+  ensureColumn('devices', 'lat', 'REAL');
+  ensureColumn('devices', 'lng', 'REAL');
+  ensureColumn('devices', 'location_updated_at', 'TEXT');
+  ensureColumn('devices', 'activated_at', 'TEXT');
+  ensureColumn('devices', 'license_key_prefix', 'TEXT');
+  ensureColumn('rides', 'status', "TEXT DEFAULT 'aceita'");
+  // Vinculo direto chave RA-... -> motorista (resgate da chave no app).
+  ensureColumn('licenses', 'driver_id', 'TEXT REFERENCES drivers(id) ON DELETE SET NULL');
+  // Logo enviada pelo painel (base64 curto) exibida no app.
+  ensureColumn('platforms', 'logo_b64', 'TEXT');
+
+  return db;
+}
+
+/**
+ * Mantem estaveis os segredos de assinatura entre reinicios. A tabela vai
+ * dentro do SQLite, que e salvo/restaurado no Supabase junto com o resto.
+ */
+export function ensureServerSecrets(db: RodaDb): void {
+  const read = (name: string): string | undefined =>
+    (db.prepare('SELECT value FROM server_secrets WHERE name = ?').get(name) as
+      | { value: string }
+      | undefined)?.value;
+
+  const write = (name: string, value: string): void => {
+    db.prepare(
+      'INSERT OR IGNORE INTO server_secrets (name, value, created_at) VALUES (?, ?, ?)'
+    ).run(name, value, new Date().toISOString());
+  };
+
+  if (!process.env.SESSION_SECRET?.trim()) {
+    let secret = read('session_secret');
+    if (!secret) {
+      secret = crypto.randomBytes(32).toString('hex');
+      write('session_secret', secret);
+    }
+    process.env.SESSION_SECRET = secret;
+  }
+
+  if (!process.env.ED25519_PRIVATE_KEY_PEM?.trim()) {
+    let pem = read('ed25519_private_key_pem');
+    if (!pem) {
+      const pair = crypto.generateKeyPairSync('ed25519', {
+        publicKeyEncoding: { type: 'spki', format: 'pem' },
+        privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      });
+      pem = String(pair.privateKey);
+      write('ed25519_private_key_pem', pem);
+    }
+    process.env.ED25519_PRIVATE_KEY_PEM = pem;
+  }
+}
+
+export function getAppConfigMap(db: RodaDb): Record<string, unknown> {
+  const rows = db.prepare('SELECT key, value FROM app_config').all() as Array<{
+    key: string;
+    value: string;
+  }>;
+  const out: Record<string, unknown> = {};
+  for (const row of rows) {
+    try {
+      out[row.key] = JSON.parse(row.value);
+    } catch {
+      out[row.key] = row.value;
+    }
+  }
+  return out;
+}
+
+export function logAuditEvent(
+  db: RodaDb,
+  params: {
+    actorId?: string | null;
+    actorName?: string | null;
+    actorRole?: string | null;
+    action: string;
+    flag?: string | null;
+    meta?: Record<string, unknown> | null;
+  }
+) {
+  const now = Date.now();
+  const iso = new Date(now).toISOString();
+  db.prepare(
+    `INSERT INTO panel_logs (id, actor_id, actor_name, actor_role, action, flag, meta, ts, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    crypto.randomUUID(),
+    params.actorId ?? null,
+    params.actorName ?? 'Sistema',
+    params.actorRole ?? 'system',
+    params.action,
+    params.flag ?? null,
+    params.meta ? JSON.stringify(params.meta) : null,
+    now,
+    iso
+  );
+}
+
+export function enforceOfferRetention(db: RodaDb, hwidHash?: string) {
+  const cfg = getAppConfigMap(db);
+  const retentionDays = Math.max(1, Number(cfg.retention_days ?? 7));
+  const maxPerDevice = Math.max(1, Number(cfg.max_per_device ?? 100));
+
+  const cutoffIso = new Date(Date.now() - retentionDays * 86400 * 1000).toISOString();
+  const expiredRows = db
+    .prepare('SELECT id, image_path FROM offers WHERE captured_at < ?')
+    .all(cutoffIso) as Array<{ id: string; image_path: string | null }>;
+
+  for (const row of expiredRows) {
+    deleteOfferImageFile(row.image_path);
+    db.prepare('DELETE FROM offers WHERE id = ?').run(row.id);
+  }
+
+  if (hwidHash) {
+    const excessRows = db
+      .prepare(
+        `SELECT id, image_path FROM offers
+         WHERE hwid_hash = ?
+         ORDER BY captured_at DESC
+         LIMIT -1 OFFSET ?`
+      )
+      .all(hwidHash, maxPerDevice) as Array<{ id: string; image_path: string | null }>;
+
+    for (const row of excessRows) {
+      deleteOfferImageFile(row.image_path);
+      db.prepare('DELETE FROM offers WHERE id = ?').run(row.id);
+    }
+  }
+}
+
+export function deleteOfferImageFile(imagePath: string | null) {
+  if (!imagePath) return;
+  const resolved = path.resolve(UPLOADS_OFFERS_DIR, imagePath);
+  if (!resolved.startsWith(UPLOADS_OFFERS_DIR + path.sep)) return;
+  try {
+    if (fs.existsSync(resolved)) {
+      fs.unlinkSync(resolved);
+    }
+  } catch {
+    // ignore cleanup error
+  }
+}
+
+export function saveOfferImageFile(
+  hwidHash: string,
+  offerId: string,
+  ext: 'jpg' | 'svg' | 'png',
+  content: Buffer | string
+): { imagePath: string; bytes: number } {
+  const safeHwid = hwidHash.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'unknown';
+  const dir = path.resolve(UPLOADS_OFFERS_DIR, safeHwid);
+  if (!dir.startsWith(UPLOADS_OFFERS_DIR + path.sep)) {
+    throw new Error('Caminho de upload inválido.');
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  const fileName = `${offerId}.${ext}`;
+  const fullPath = path.resolve(dir, fileName);
+  const buf = typeof content === 'string' ? Buffer.from(content, 'utf8') : content;
+  fs.writeFileSync(fullPath, buf);
+  return {
+    imagePath: `${safeHwid}/${fileName}`,
+    bytes: buf.length,
+  };
+}

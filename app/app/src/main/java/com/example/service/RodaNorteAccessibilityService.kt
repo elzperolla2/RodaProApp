@@ -1,0 +1,988 @@
+package com.example.service
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Bitmap
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import android.view.Display
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import com.example.AppContainer
+import com.example.RodaNorteApp
+import com.example.data.repository.DetectedOfferOutcome
+import com.example.domain.rides.OfferGateResult
+import com.example.domain.rides.ParsedRideOffer
+import com.example.domain.rides.PlatformBotMode
+import com.example.domain.rides.PlatformCatalog
+import com.example.domain.rides.PlatformSpec
+import com.example.domain.rides.RideRecordState
+import com.example.domain.rides.RobotRuntimeController
+import com.example.domain.rides.TextNormalizer
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
+
+/**
+ * Serviço de Acessibilidade padrão RodaPro:
+ * - Settle de 650ms antes de ler os nós da tela
+ * - Catálogo dinâmico de plataformas (Uber, 99, inDrive, La Move, RápidoCar, Urban66, Urbano Norte)
+ * - 4 camadas anti-falso-positivo (pós-aceite, inicial/carteira, oferta real, hard-lock)
+ * - Dedupe por assinatura (900ms / 60s)
+ * - Atuação dupla (ACTION_CLICK + fallback dispatchGesture no centro do botão)
+ * - Probe pós-oferta (1000ms / 150s) para detectar aceite manual e acionar Hard-Lock
+ */
+class RodaNorteAccessibilityService : AccessibilityService() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var rideWatchRunnable: Runnable? = null
+
+    /** Settle por pacote: ofertas de plataformas diferentes nao se cancelam. */
+    private val pendingSettleRunnables = mutableMapOf<String, Runnable>()
+    /** Ultimo texto lido por pacote (caso a tela mude antes do settle). */
+    private val pendingNodeTexts = mutableMapOf<String, List<String>>()
+    /** Probes independentes: uma oferta por plataforma pode estar pendente. */
+    private val pendingOffers = mutableListOf<PendingOfferProbe>()
+
+    private data class PendingOfferProbe(
+        val spec: PlatformSpec,
+        val outcome: DetectedOfferOutcome,
+        val startedAt: Long,
+        var runnable: Runnable? = null
+    )
+
+    @Volatile
+    private var lastGateBlockedLogAt: Long = 0L
+
+    /** Throttle por plataforma (nao global). */
+    private val lastProcessedAtByPlatform = mutableMapOf<String, Long>()
+    /** Dedupe por assinatura de oferta (nao global). */
+    private val offerSignatureTimestamps = mutableMapOf<String, Long>()
+
+    @Volatile
+    private var adminCaptureAuthorizedCache: Boolean = true
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        val app = application as? RodaNorteApp ?: return
+        scope.launch {
+            app.container.overlayRobotConfigStore.configFlow.collect { cfg ->
+                adminCaptureAuthorizedCache = cfg.adminScreenCaptureAuthorized
+            }
+        }
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val rawRoot = rootInActiveWindow ?: return
+        val pkg = event?.packageName?.toString() ?: rawRoot.packageName?.toString().orEmpty()
+        if (pkg.isBlank() || pkg == packageName) return
+
+        // Filtra pacotes fora do catalogo de plataformas (com fallback pelo
+        // nome do app, caso o package tenha mudado).
+        if (resolvePlatformSpec(pkg) == null) return
+
+        // Settle curto para o card da plataforma terminar de renderizar.
+        // Cada pacote tem seu proprio timer: duas plataformas com ofertas
+        // quase simultaneas NAO cancelam uma a outra.
+        val texts = mutableListOf<String>()
+        collectTexts(rawRoot, texts, depth = 0)
+        if (texts.isNotEmpty()) {
+            pendingNodeTexts[pkg] = texts
+        }
+        pendingSettleRunnables.remove(pkg)?.let { mainHandler.removeCallbacks(it) }
+        val runnable = Runnable { processSettledWindow(pkg, retry = false) }
+        pendingSettleRunnables[pkg] = runnable
+        mainHandler.postDelayed(runnable, SETTLE_MS)
+    }
+
+    private fun processSettledWindow(expectedPkg: String, retry: Boolean, cachedTexts: List<String>? = null) {
+        val expectedSpec = resolvePlatformSpec(expectedPkg) ?: return
+        val root = rootInActiveWindow
+        val activePkg = root?.packageName?.toString()
+        // Usa a tela atual apenas se ela ainda for da mesma plataforma. Caso
+        // outra plataforma tenha assumido a tela, aproveita o texto capturado
+        // no evento para nao perder a oferta.
+        val activeMatches = root != null && !activePkg.isNullOrBlank() &&
+            resolvePlatformSpec(activePkg)?.id == expectedSpec.id
+        val nodeTexts = if (activeMatches) {
+            mutableListOf<String>().also { collectTexts(root, it, depth = 0) }
+        } else {
+            cachedTexts ?: pendingNodeTexts[expectedPkg] ?: emptyList()
+        }
+        val pkg = if (activeMatches) activePkg.orEmpty() else expectedPkg
+        val spec = if (activeMatches) {
+            resolvePlatformSpec(activePkg.orEmpty()) ?: expectedSpec
+        } else {
+            expectedSpec
+        }
+
+        val app = application as? RodaNorteApp ?: return
+        val container = app.container
+        val runtime = container.robotRuntimeController
+
+        if (nodeTexts.isEmpty()) return
+
+        // Durante uma corrida o aceite automatico fica desligado, mas a oferta
+        // continua sendo registrada (TOCADA) e exibida para o motorista. Antes
+        // a oferta de outra plataforma era simplesmente ignorada no Hard-Lock.
+        val duringRide = runtime.isBlockedByHardLock()
+
+        // Camadas 1, 2 e 3: Gates + Parser nó-a-nó + RápidoCar + ETA 30 km/h
+        when (val gated = container.driverRepository.rideTextParser.parseAndValidateAutoOffer(nodeTexts, pkg)) {
+            is OfferGateResult.Rejected -> {
+                // Oferta de verdade que o gate estrito nao reconheceu: o card e
+                // o registro sao obrigatorios, independentemente do robo estar
+                // travado. Nao aceita sozinho; so registra e mostra o semaforo.
+                val parser = container.driverRepository.rideTextParser
+                val lenient = runCatching { parser.parseNodes(nodeTexts, pkg) }.getOrNull()
+                val isRideScreen = parser.isPostAcceptScreen(nodeTexts) ||
+                    parser.isHomeOrWalletScreen(nodeTexts)
+                val looksLikeOffer = !isRideScreen && lenient != null && (
+                    parser.hasAcceptAnchors(nodeTexts) ||
+                        (lenient.fareBrl > 0.0 &&
+                            (lenient.tripDistanceKm > 0.0 || lenient.pickupDistanceKm > 0.0))
+                    )
+                if (looksLikeOffer && lenient != null) {
+                    recordAndShowLenientOffer(spec, lenient, duringRide, container, runtime)
+                    return
+                }
+
+                val now = System.currentTimeMillis()
+                if (now - lastGateBlockedLogAt > GATE_LOG_THROTTLE_MS) {
+                    lastGateBlockedLogAt = now
+                    runtime.recordCapture(
+                        platformName = spec.name,
+                        fareBrl = 0.0,
+                        totalKm = 0.0,
+                        durationMinutes = 0,
+                        etaEstimated = false,
+                        action = "BLOQUEADA_GATE",
+                        reason = gated.reason
+                    )
+                }
+                // O card pode ainda estar montando: uma releitura rapida resolve
+                // sem segurar o semaforo por 650ms em toda oferta.
+                if (!retry) {
+                    mainHandler.postDelayed({ processSettledWindow(expectedPkg, retry = true) }, RETRY_MS)
+                }
+            }
+
+            is OfferGateResult.Allowed -> {
+                val offer = gated.offer
+                if (isDuplicateOrTooSoon(spec.id, offer)) return
+
+                scope.launch {
+                    val driverId = container.authRepository.activeSessionFlow.firstOrNull()?.driver?.id
+                        ?: return@launch
+                    val config = container.overlayRobotConfigStore.getCurrent()
+                    // Atualiza apenas o cache de captura; o aceite NAO depende
+                    // de o ADM permitir prints.
+                    adminCaptureAuthorizedCache = config.adminScreenCaptureAuthorized
+
+                    val platformMonitored = config.isPlatformMonitored(spec.id)
+                    if (!platformMonitored) {
+                        runtime.recordCapture(
+                            platformName = spec.name,
+                            fareBrl = offer.fareBrl,
+                            totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                            durationMinutes = offer.durationMinutes,
+                            etaEstimated = offer.etaEstimated,
+                            action = "BLOQUEADA_GATE",
+                            reason = "${spec.name} desativado nas configurações do Semáforo"
+                        )
+                        return@launch
+                    }
+
+                    val platformMode = PlatformCatalog.effectiveMode(spec, config.platformModeOverrides)
+                    val allowAutoForPlatform = platformMonitored &&
+                        config.autoAcceptEnabled &&
+                        platformMode == PlatformBotMode.AUTO
+
+                    // Verifica teto/piso opcional da plataforma
+                    val passesPlatformFare = (spec.minFareBrl <= 0.0 || offer.fareBrl >= spec.minFareBrl) &&
+                        (spec.maxFareBrl <= 0.0 || offer.fareBrl <= spec.maxFareBrl)
+
+                    val outcome = container.driverRepository.processDetectedOffer(
+                        driverId = driverId,
+                        offer = offer,
+                        // Nao registra como aceita antes do toque: se o aceite
+                        // falhar, a corrida fica "tocada" e o motorista decide.
+                        // Antes o app gravava ACEITA mesmo sem clicar.
+                        promoteImmediatelyIfRobotAccepts = false
+                    )
+
+                    val shouldAutoTap = allowAutoForPlatform &&
+                        passesPlatformFare &&
+                        !duringRide &&
+                        outcome.evaluation.autoAcceptApproved
+
+                    // Print vai para o painel ADM em paralelo, sem atrasar o card.
+                    captureAndUpload(
+                        platformName = spec.name,
+                        fareBrl = offer.fareBrl,
+                        totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                        durationMinutes = offer.durationMinutes,
+                        action = if (shouldAutoTap) "AUTO_ACEITA" else "MANUAL_DETECTADA",
+                        reason = outcome.evaluation.autoAcceptReason
+                    )
+
+                    mainHandler.post {
+                        if (shouldAutoTap && !runtime.isBlockedByHardLock()) {
+                            val activeRoot = rootInActiveWindow
+                            // So toca se a tela ativa ainda for da plataforma da
+                            // oferta; senao o gesto cairia no app errado.
+                            val tapRoot = activeRoot?.takeIf { spec.ownsPackage(it.packageName?.toString()) }
+                            // Remove um card anterior: ele poderia interceptar
+                            // o gesto de aceite (o toque cairia no overlay).
+                            RodaNorteOverlayService.dismissIfShowing(this@RodaNorteAccessibilityService)
+                            val tapped = tapRoot != null && performAutoAcceptClickOrGesture(tapRoot)
+                            if (tapped) {
+                                runtime.beginRide(spec.id, spec.name, offer.fareBrl, offer.originText, offer.destinationText)
+                                runtime.recordCapture(
+                                    platformName = spec.name,
+                                    fareBrl = offer.fareBrl,
+                                    totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                                    durationMinutes = offer.durationMinutes,
+                                    etaEstimated = offer.etaEstimated,
+                                    action = "AUTO_ACEITA",
+                                    reason = "Aceite automático executado (Hard-Lock ativado)" + offerDiagnostics(offer)
+                                )
+                                // A corrida só vira REGISTRADA quando a
+                                // plataforma confirmar o aceite (tela de
+                                // corrida em andamento). O vigia abaixo faz isso.
+                                AcceptNotifier.notifyAccepted(
+                                    context = this@RodaNorteAccessibilityService,
+                                    outcome = outcome,
+                                    isManualDetected = false
+                                )
+                                showCardOrRecord(outcome, offer, spec, runtime)
+                                container.driverRepository.rememberBairrosAsync(offer.originText, offer.destinationText)
+                                startRideEndWatch(spec, outcome.rideId)
+                            } else {
+                                // O toque não aconteceu: NÃO trava o robô e NÃO
+                                // registra como aceita. O card aparece para o
+                                // motorista aceitar manualmente.
+                                runtime.recordCapture(
+                                    platformName = spec.name,
+                                    fareBrl = offer.fareBrl,
+                                    totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                                    durationMinutes = offer.durationMinutes,
+                                    etaEstimated = offer.etaEstimated,
+                                    action = "FALHA_ACEITE",
+                                    reason = "Aprovada pelo robô, mas o toque de aceite não foi executado. Sem Hard-Lock; decisão manual." + offerDiagnostics(offer)
+                                )
+                                showCardOrRecord(outcome, offer, spec, runtime)
+                                container.driverRepository.rememberBairrosAsync(offer.originText, offer.destinationText)
+                                startPendingAcceptProbe(spec, outcome)
+                            }
+                        } else {
+                            runtime.recordCapture(
+                                platformName = spec.name,
+                                fareBrl = offer.fareBrl,
+                                totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                                durationMinutes = offer.durationMinutes,
+                                etaEstimated = offer.etaEstimated,
+                                action = "MANUAL_DETECTADA",
+                                reason = (if (platformMode == PlatformBotMode.MANUAL) {
+                                    "Plataforma em modo Manual • Semáforo exibido"
+                                } else {
+                                    outcome.evaluation.autoAcceptReason
+                                }) + offerDiagnostics(offer)
+                            )
+                            showCardOrRecord(outcome, offer, spec, runtime)
+                            container.driverRepository.rememberBairrosAsync(offer.originText, offer.destinationText)
+                            if (outcome.savedState == RideRecordState.TOCADA) {
+                                startPendingAcceptProbe(spec, outcome)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Probe pos-oferta (1000ms / ate 150s): detecta quando o motorista toca
+     * em Aceitar no app externo. Cada oferta tem seu proprio probe, entao duas
+     * plataformas com ofertas quase simultaneas sao tratadas independentemente.
+     */
+    private fun startPendingAcceptProbe(
+        spec: PlatformSpec,
+        outcome: DetectedOfferOutcome
+    ) {
+        val app = application as? RodaNorteApp ?: return
+        val container = app.container
+        val runtime = container.robotRuntimeController
+
+        // Mantem apenas a oferta mais recente por plataforma (o app nao mostra
+        // duas ofertas ao mesmo tempo), mas nunca entre plataformas diferentes.
+        pendingOffers.removeAll { probe ->
+            if (probe.spec.id == spec.id) {
+                probe.runnable?.let { mainHandler.removeCallbacks(it) }
+                true
+            } else {
+                false
+            }
+        }
+
+        val pending = PendingOfferProbe(spec, outcome, System.currentTimeMillis())
+        val probe = object : Runnable {
+            override fun run() {
+                if (!pendingOffers.contains(pending)) return
+                if (System.currentTimeMillis() - pending.startedAt > PENDING_TIMEOUT_MS) {
+                    pendingOffers.remove(pending)
+                    refreshPendingOfferLabel()
+                    return
+                }
+                val root = rootInActiveWindow
+                val pkg = root?.packageName?.toString().orEmpty()
+                if (root != null && spec.ownsPackage(pkg)) {
+                    val nodes = mutableListOf<String>()
+                    collectTexts(root, nodes, depth = 0)
+                    val parser = container.driverRepository.rideTextParser
+                    if (parser.isPostAcceptScreen(nodes)) {
+                        // Entre ofertas pendentes da mesma plataforma, escolhe a
+                        // que combina com o endereco da tela de corrida.
+                        val samePlatform = pendingOffers.filter { it.spec.id == spec.id }
+                        val matching = samePlatform.filter {
+                            nodesMatchOffer(nodes, it.outcome.offer)
+                        }
+                        val chosen = when {
+                            matching.isNotEmpty() -> matching.first()
+                            // Sem endereco correspondente: so assume a oferta se
+                            // NAO houver corrida em andamento. Isso evita
+                            // confundir a tela da corrida atual com a nova.
+                            !runtime.isBlockedByHardLock() && samePlatform.size == 1 -> samePlatform.first()
+                            else -> null
+                        }
+                        if (chosen == null) {
+                            // Tela pos-aceite que nao e desta oferta: continua.
+                            mainHandler.postDelayed(this, PENDING_PROBE_MS)
+                            return
+                        }
+                        samePlatform.forEach { p ->
+                            p.runnable?.let { mainHandler.removeCallbacks(it) }
+                        }
+                        pendingOffers.removeAll { it.spec.id == spec.id }
+                        refreshPendingOfferLabel()
+
+                        val chosenOutcome = chosen.outcome
+                        val chosenSpec = chosen.spec
+                        scope.launch {
+                            container.driverRepository.acceptTouchedRide(
+                                rideId = chosenOutcome.rideId,
+                                autoAcceptedByRobot = false
+                            )
+                            runtime.beginRide(
+                                chosenSpec.id,
+                                chosenSpec.name,
+                                chosenOutcome.offer.fareBrl,
+                                chosenOutcome.offer.originText,
+                                chosenOutcome.offer.destinationText
+                            )
+                            runtime.recordCapture(
+                                platformName = chosenSpec.name,
+                                fareBrl = chosenOutcome.offer.fareBrl,
+                                totalKm = chosenOutcome.offer.tripDistanceKm +
+                                    chosenOutcome.offer.pickupDistanceKm,
+                                durationMinutes = chosenOutcome.offer.durationMinutes,
+                                etaEstimated = chosenOutcome.offer.etaEstimated,
+                                action = "ACEITE_MANUAL_DETECTADO",
+                                reason = "Aceite manual detectado via transicao pos-aceite (Hard-Lock)" +
+                                    offerDiagnostics(chosenOutcome.offer)
+                            )
+                            mainHandler.post {
+                                AcceptNotifier.notifyAccepted(
+                                    context = this@RodaNorteAccessibilityService,
+                                    outcome = chosenOutcome,
+                                    isManualDetected = true
+                                )
+                            }
+                            startRideEndWatch(chosenSpec, chosenOutcome.rideId)
+                        }
+                        return
+                    } else if (parser.isHomeOrWalletScreen(nodes)) {
+                        // Oferta recusada/expirada no app externo. Remove so a
+                        // desta plataforma; as outras continuam sendo vigiadas.
+                        pendingOffers.remove(pending)
+                        refreshPendingOfferLabel()
+                        return
+                    }
+                }
+                mainHandler.postDelayed(this, PENDING_PROBE_MS)
+            }
+        }
+        pending.runnable = probe
+        pendingOffers.add(pending)
+        refreshPendingOfferLabel()
+        mainHandler.postDelayed(probe, PENDING_PROBE_MS)
+    }
+
+    private fun refreshPendingOfferLabel() {
+        val app = application as? RodaNorteApp ?: return
+        val runtime = app.container.robotRuntimeController
+        val latest = pendingOffers.maxByOrNull { it.startedAt }
+        if (latest == null) {
+            runtime.setPendingOffer(null, null)
+            return
+        }
+        val routeText = listOf(latest.outcome.offer.originText, latest.outcome.offer.destinationText)
+            .filter { it.isNotBlank() }
+            .joinToString(" -> ")
+        runtime.setPendingOffer(
+            latest.outcome.rideId,
+            "${latest.spec.name} - R$ ${"%.2f".format(latest.outcome.offer.fareBrl)} $routeText"
+        )
+    }
+
+    /**
+     * Verifica se o texto da tela pos-aceite contem o endereco da oferta.
+     * Usado para escolher a corrida certa quando duas ofertas estao pendentes.
+     */
+    private fun nodesMatchOffer(nodes: List<String>, offer: ParsedRideOffer): Boolean {
+        val joined = TextNormalizer.normalize(nodes.joinToString(" "))
+        if (joined.isBlank()) return false
+        fun addressMatches(text: String): Boolean {
+            val tokens = TextNormalizer.normalize(text)
+                .split(' ')
+                .filter { it.length >= 4 }
+                .take(4)
+            return tokens.isNotEmpty() && tokens.any { joined.contains(it) }
+        }
+        val destinationMatch = offer.destinationText.isNotBlank() && addressMatches(offer.destinationText)
+        val originMatch = offer.originText.isNotBlank() && addressMatches(offer.originText)
+        return destinationMatch || originMatch
+    }
+
+    private fun stopPendingAcceptProbe() {
+        pendingOffers.forEach { it.runnable?.let { runnable -> mainHandler.removeCallbacks(runnable) } }
+        pendingOffers.clear()
+        refreshPendingOfferLabel()
+    }
+
+    /**
+     * Vigia o fim da corrida aceita. Durante a corrida o Hard-Lock continua
+     * (protecao contra duplo aceite). Quando a tela volta ao inicio da
+     * plataforma (ou depois de 90 min), destrava sozinho para os cards
+     * voltarem a aparecer — antes era preciso tocar no botao vermelho.
+     */
+    private fun startRideEndWatch(spec: PlatformSpec, rideId: Long = -1L) {
+        stopRideEndWatch()
+        val app = application as? RodaNorteApp ?: return
+        val container = app.container
+        val runtime = container.robotRuntimeController
+        val parser = container.driverRepository.rideTextParser
+        val startedAt = System.currentTimeMillis()
+        var idleTicks = 0
+        var sawRideScreen = false
+        var ridePromoted = false
+
+        val runnable = object : Runnable {
+            override fun run() {
+                if (!runtime.isBlockedByHardLock()) {
+                    stopRideEndWatch()
+                    return
+                }
+                val root = rootInActiveWindow
+                val pkg = root?.packageName?.toString().orEmpty()
+                if (root != null && resolvePlatformSpec(pkg)?.id == spec.id) {
+                    val nodes = mutableListOf<String>()
+                    collectTexts(root, nodes, depth = 0)
+                    val lost = nodes.any { line ->
+                        LOST_ANCHORS.any { anchor -> line.contains(anchor, ignoreCase = true) }
+                    }
+                    if (lost) {
+                        runtime.forceUnlock("Corrida nao confirmada (outro motorista)")
+                        runtime.recordCapture(
+                            platformName = spec.name,
+                            fareBrl = 0.0,
+                            totalKm = 0.0,
+                            durationMinutes = 0,
+                            etaEstimated = false,
+                            action = "PERDIDA",
+                            reason = "Plataforma avisou que outro motorista ficou com a corrida"
+                        )
+                        stopRideEndWatch()
+                        return
+                    }
+
+                    // Tela de avaliacao do passageiro = corrida encerrada.
+                    val ratingScreen = nodes.any { line ->
+                        RATING_ANCHORS.any { anchor -> line.contains(anchor, ignoreCase = true) }
+                    }
+                    if (ratingScreen) {
+                        runtime.forceUnlock("Corrida finalizada (tela de avaliacao)")
+                        runtime.recordCapture(
+                            platformName = spec.name,
+                            fareBrl = 0.0,
+                            totalKm = 0.0,
+                            durationMinutes = 0,
+                            etaEstimated = false,
+                            action = "DESTRAVADO",
+                            reason = "Tela de avaliacao do passageiro (corrida encerrada)"
+                        )
+                        stopRideEndWatch()
+                        return
+                    }
+
+                    val onHome = parser.isHomeOrWalletScreen(nodes)
+                    if (parser.isPostAcceptScreen(nodes)) {
+                        sawRideScreen = true
+                        // Plataforma confirmou a corrida: só agora o registro
+                        // vira ACEITA (antes era gravado antes do aceite).
+                        if (!ridePromoted && rideId > 0L) {
+                            ridePromoted = true
+                            scope.launch {
+                                runCatching {
+                                    container.driverRepository.acceptTouchedRide(
+                                        rideId = rideId,
+                                        autoAcceptedByRobot = true
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    val idleScreen = !parser.isPostAcceptScreen(nodes) && !parser.hasAcceptAnchors(nodes)
+                    idleTicks = when {
+                        onHome -> idleTicks + 2
+                        idleScreen -> idleTicks + 1
+                        else -> 0
+                    }
+                }
+
+                val elapsed = System.currentTimeMillis() - startedAt
+                when {
+                    idleTicks >= RIDE_IDLE_TICKS -> {
+                        if (!sawRideScreen) {
+                            runtime.forceUnlock("Corrida nao confirmada (outro motorista)")
+                            runtime.recordCapture(
+                                platformName = spec.name,
+                                fareBrl = 0.0,
+                                totalKm = 0.0,
+                                durationMinutes = 0,
+                                etaEstimated = false,
+                                action = "PERDIDA",
+                                reason = "Nenhuma confirmacao de corrida em 15s (outro motorista ficou com ela)"
+                            )
+                            stopRideEndWatch()
+                            return
+                        }
+                        runtime.forceUnlock("Corrida finalizada detectada (tela inicial da plataforma)")
+                        stopRideEndWatch()
+                        return
+                    }
+                    elapsed >= MAX_HARD_LOCK_MS -> {
+                        runtime.forceUnlock("Tempo máximo de bloqueio atingido")
+                        stopRideEndWatch()
+                        return
+                    }
+                    else -> mainHandler.postDelayed(this, RIDE_WATCH_MS)
+                }
+            }
+        }
+        rideWatchRunnable = runnable
+        mainHandler.postDelayed(runnable, RIDE_WATCH_MS)
+    }
+
+    private fun stopRideEndWatch() {
+        rideWatchRunnable?.let { mainHandler.removeCallbacks(it) }
+        rideWatchRunnable = null
+    }
+
+    /** Resolve a plataforma pelo package ou, se mudou, pelo nome do app. */
+    /** Robo engatilhado: em corrida, aceita a proxima oferta se o servidor disser que cabe no trajeto. */
+    private fun tryEnrouteWhileLocked(
+        spec: PlatformSpec,
+        nodes: List<String>,
+        runtime: RobotRuntimeController,
+        container: AppContainer
+    ) {
+        scope.launch {
+            val config = container.overlayRobotConfigStore.getCurrent()
+            if (!config.enrouteEnabled || true) {
+                runtime.recordCapture(spec.name, 0.0, 0.0, 0, false, "BLOQUEADA_GATE", "Hard-Lock ativo em ${runtime.state.value.lockedPlatformName ?: spec.name}")
+                return@launch
+            }
+            val gated = container.driverRepository.rideTextParser.parseAndValidateAutoOffer(nodes, spec.packageName)
+            if (gated !is OfferGateResult.Allowed) {
+                runtime.recordCapture(spec.name, 0.0, 0.0, 0, false, "BLOQUEADA_GATE", "Engatilhado: leitura incompleta do card")
+                return@launch
+            }
+            val offer = gated.offer
+            if (isDuplicateOrTooSoon(spec.id, offer)) return@launch
+            val state = runtime.state.value
+            val decision = container.driverRepository.planEnroute(
+                currentPickupAddress = state.lockedOriginText,
+                currentDropoffAddress = state.lockedDestinationText,
+                newPickupAddress = offer.originText
+            )
+            val reason = decision?.reason ?: "Engatilhado indisponivel (servidor/mapa)."
+            if (decision?.allowed != true) {
+                runtime.recordCapture(spec.name, offer.fareBrl, offer.pickupDistanceKm + offer.tripDistanceKm, offer.durationMinutes, offer.etaEstimated, "BLOQUEADA_GATE", reason + offerDiagnostics(offer))
+                return@launch
+            }
+            mainHandler.post {
+                val activeRoot = rootInActiveWindow
+                val tapped = activeRoot != null && performAutoAcceptClickOrGesture(activeRoot)
+                runtime.beginRide(spec.id, spec.name, offer.fareBrl, offer.originText, offer.destinationText)
+                runtime.recordCapture(spec.name, offer.fareBrl, offer.pickupDistanceKm + offer.tripDistanceKm, offer.durationMinutes, offer.etaEstimated, "ENGATILHADO", reason + (if (tapped) " (aceite executado)" else "") + offerDiagnostics(offer))
+                startRideEndWatch(spec)
+            }
+        }
+    }
+
+    private fun resolvePlatformSpec(pkg: String): PlatformSpec? {
+        PlatformCatalog.forPackage(pkg)?.let { return it }
+        val label = runCatching {
+            val pm = packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        }.getOrNull()
+        return PlatformCatalog.forAppLabel(label)
+    }
+
+    /** Numeros usados na avaliacao, gravados no Log de Capturas do painel. */
+    /**
+     * Mostra o card do semaforo e, se o servico de overlay nao puder exibir
+     * (Android 15 bloqueia FGS em segundo plano, permissao revogada etc.),
+     * registra CARD_FALHOU para o motorista entender o que houve.
+     */
+    private fun showCardOrRecord(
+        outcome: DetectedOfferOutcome,
+        offer: ParsedRideOffer,
+        spec: PlatformSpec,
+        runtime: com.example.domain.rides.RobotRuntimeController
+    ): Boolean {
+        val shown = RodaNorteOverlayService.showOffer(this, outcome)
+        if (!shown) {
+            runtime.recordCapture(
+                platformName = spec.name,
+                fareBrl = offer.fareBrl,
+                totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                durationMinutes = offer.durationMinutes,
+                etaEstimated = offer.etaEstimated,
+                action = "CARD_FALHOU",
+                reason = "Oferta processada, mas o card nao pode ser exibido (overlay bloqueado)." + offerDiagnostics(offer)
+            )
+        }
+        return shown
+    }
+
+    /**
+     * Card e registro sao obrigatorios quando cai uma oferta, mesmo que o gate
+     * estrito nao a reconheca (valor baixo, botao sem o texto "Aceitar" etc.).
+     * Este caminho NUNCA aceita automaticamente: apenas registra (TOCADA) e
+     * exibe o semaforo, com o robo travado ou nao.
+     */
+    private fun recordAndShowLenientOffer(
+        spec: PlatformSpec,
+        offer: ParsedRideOffer,
+        duringRide: Boolean,
+        container: AppContainer,
+        runtime: RobotRuntimeController
+    ) {
+        scope.launch {
+            val driverId = container.authRepository.activeSessionFlow.firstOrNull()?.driver?.id
+                ?: return@launch
+            val outcome = runCatching {
+                container.driverRepository.processDetectedOffer(
+                    driverId = driverId,
+                    offer = offer,
+                    promoteImmediatelyIfRobotAccepts = false
+                )
+            }.getOrNull() ?: return@launch
+            runtime.recordCapture(
+                platformName = spec.name,
+                fareBrl = offer.fareBrl,
+                totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                durationMinutes = offer.durationMinutes,
+                etaEstimated = offer.etaEstimated,
+                action = if (duringRide) "TOCADA_EM_CORRIDA" else "TOCADA_GATE",
+                reason = "Oferta registrada e exibida (gate estrito nao reconheceu)." +
+                    offerDiagnostics(offer)
+            )
+            mainHandler.post {
+                showCardOrRecord(outcome, offer, spec, runtime)
+                container.driverRepository.rememberBairrosAsync(offer.originText, offer.destinationText)
+                if (outcome.savedState == RideRecordState.TOCADA) {
+                    startPendingAcceptProbe(spec, outcome)
+                }
+            }
+        }
+    }
+
+    private fun offerDiagnostics(offer: ParsedRideOffer): String {
+        val total = offer.pickupDistanceKm + offer.tripDistanceKm
+        val perKm = if (total > 0.0) offer.fareBrl / total else 0.0
+        val shownRate = offer.displayedRatePerKm
+            ?.let { " • card R$ ${"%.2f".format(it)}/km" }
+            .orEmpty()
+        return " • emb ${"%.1f".format(offer.pickupDistanceKm)} km / viagem ${"%.1f".format(offer.tripDistanceKm)} km • R$ ${"%.2f".format(perKm)}/km$shownRate"
+    }
+
+    /**
+     * Tira o print da tela da oferta (API 30+) e envia ao painel ADM.
+     * Roda em paralelo ao processamento, entao nao atrasa o semaforo.
+     */
+    private fun captureAndUpload(
+        platformName: String,
+        fareBrl: Double,
+        totalKm: Double,
+        durationMinutes: Int,
+        action: String,
+        reason: String
+    ) {
+        // Captura de print e um recurso separado: se o ADM desligou, o robo
+        // continua avaliando e aceitando normalmente.
+        if (!adminCaptureAuthorizedCache) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        runCatching {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        handleScreenshot(
+                            screenshot,
+                            platformName,
+                            fareBrl,
+                            totalKm,
+                            durationMinutes,
+                            action,
+                            reason
+                        )
+                    }
+
+                    override fun onFailure(errorCode: Int) = Unit
+                }
+            )
+        }
+    }
+
+    private fun handleScreenshot(
+        screenshot: ScreenshotResult,
+        platformName: String,
+        fareBrl: Double,
+        totalKm: Double,
+        durationMinutes: Int,
+        action: String,
+        reason: String
+    ) {
+        val buffer = screenshot.hardwareBuffer ?: return
+        val bitmap = runCatching {
+            Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
+        }.getOrNull()
+        buffer.close()
+        if (bitmap == null) return
+
+        scope.launch {
+            runCatching {
+                val software = if (bitmap.config == Bitmap.Config.HARDWARE) {
+                    bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                } else {
+                    bitmap
+                } ?: return@launch
+
+                val maxWidth = 720
+                val scale = if (software.width > maxWidth) {
+                    maxWidth.toFloat() / software.width
+                } else {
+                    1f
+                }
+                val outWidth = (software.width * scale).toInt().coerceAtLeast(1)
+                val outHeight = (software.height * scale).toInt().coerceAtLeast(1)
+                val scaled = if (scale < 1f) {
+                    Bitmap.createScaledBitmap(software, outWidth, outHeight, true)
+                } else {
+                    software
+                }
+                val bytes = ByteArrayOutputStream().use { out ->
+                    scaled.compress(Bitmap.CompressFormat.JPEG, 60, out)
+                    out.toByteArray()
+                }
+                if (bytes.size > 1_500_000) return@launch
+                val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+
+                val app = application as? RodaNorteApp ?: return@launch
+                app.container.driverRepository.uploadScreenCapture(
+                    platformName = platformName,
+                    fareBrl = fareBrl,
+                    totalKm = totalKm,
+                    durationMinutes = durationMinutes,
+                    action = action,
+                    reason = reason,
+                    width = outWidth,
+                    height = outHeight,
+                    imageJpegBase64 = encoded
+                )
+            }
+        }
+    }
+
+    private fun isDuplicateOrTooSoon(platformId: String, offer: ParsedRideOffer): Boolean {
+        val now = System.currentTimeMillis()
+        // Throttle POR PLATAFORMA: ofertas de apps diferentes nao se bloqueiam.
+        val lastForPlatform = lastProcessedAtByPlatform[platformId] ?: 0L
+        if (now - lastForPlatform < MIN_INTERVAL_MS) return true
+        val signature = buildString {
+            append(platformId).append('|')
+            append(offer.fareBrl).append('|')
+            append("%.2f".format(offer.pickupDistanceKm)).append('|')
+            append("%.2f".format(offer.tripDistanceKm)).append('|')
+            // Tempo/contagem regressiva muda a cada leitura; nao entra na
+            // assinatura para a mesma oferta nao ser registrada duas vezes.
+            append(offer.originText).append('|')
+            append(offer.destinationText)
+        }
+        val lastSameOffer = offerSignatureTimestamps[signature] ?: 0L
+        if (now - lastSameOffer < DEDUPE_WINDOW_MS) return true
+
+        lastProcessedAtByPlatform[platformId] = now
+        offerSignatureTimestamps[signature] = now
+        // Limpa assinaturas antigas para o mapa nao crescer sem limite.
+        if (offerSignatureTimestamps.size > 64) {
+            offerSignatureTimestamps.entries.removeAll { now - it.value > DEDUPE_WINDOW_MS }
+        }
+        return false
+    }
+
+    override fun onInterrupt() = Unit
+
+    override fun onDestroy() {
+        pendingSettleRunnables.values.forEach { mainHandler.removeCallbacks(it) }
+        pendingSettleRunnables.clear()
+        stopPendingAcceptProbe()
+        stopRideEndWatch()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun collectTexts(
+        node: AccessibilityNodeInfo?,
+        out: MutableList<String>,
+        depth: Int
+    ) {
+        if (node == null || depth > 20 || out.size >= 120) return
+        val txt = node.text?.toString()?.trim()
+        val desc = node.contentDescription?.toString()?.trim()
+        if (!txt.isNullOrBlank()) out.add(txt)
+        if (!desc.isNullOrBlank() && desc != txt) out.add(desc)
+
+        for (i in 0 until node.childCount) {
+            collectTexts(node.getChild(i), out, depth + 1)
+        }
+    }
+
+    private fun performAutoAcceptClickOrGesture(root: AccessibilityNodeInfo): Boolean {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        val acceptKeywords = listOf(
+            "aceitar", "accept", "pegar corrida", "confirmar corrida", "confirmar",
+            "deslize", "arraste", "slide", "arrastar"
+        )
+        val denyKeywords = listOf("recusar", "rejeitar", "decline", "cancelar")
+        val density = resources.displayMetrics.density
+        val screenWidth = resources.displayMetrics.widthPixels
+        var handleBounds: Rect? = null
+        var trackBounds: Rect? = null
+
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            val label = "${node.text?.toString().orEmpty()} ${node.contentDescription?.toString().orEmpty()}"
+                .lowercase()
+                .trim()
+            if (label.isNotBlank() &&
+                acceptKeywords.any { label.contains(it) } &&
+                denyKeywords.none { label.contains(it) }
+            ) {
+                var target: AccessibilityNodeInfo? = node
+                while (target != null && !target.isClickable) {
+                    target = target.parent
+                }
+                val rect = Rect()
+                (target ?: node).getBoundsInScreen(rect)
+                if (!rect.isEmpty && rect.width() > 10 && rect.height() > 10) {
+                    handleBounds = rect
+                }
+                if (target != null && target.isEnabled &&
+                    target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                ) {
+                    return true
+                }
+                var parent = node.parent
+                var depth = 0
+                while (parent != null && depth < 3) {
+                    val pRect = Rect()
+                    parent.getBoundsInScreen(pRect)
+                    if (pRect.width() > rect.width() + 20) {
+                        trackBounds = pRect
+                        break
+                    }
+                    parent = parent.parent
+                    depth++
+                }
+            }
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.add(it) }
+            }
+        }
+
+        val handle = handleBounds ?: return false
+        val endX = ((trackBounds?.right?.toFloat()?.minus(14f * density))
+            ?: (handle.centerX() + screenWidth * 0.55f))
+            .coerceAtMost(screenWidth - 4f * density)
+        val startX = handle.centerX().toFloat()
+        val y = handle.centerY().toFloat()
+
+        // Plataformas com "deslize para aceitar": arrasta o botao ate o fim.
+        if (kotlin.math.abs(endX - startX) > 40f * density) {
+            val path = Path().apply {
+                moveTo(startX, y)
+                lineTo(endX, y)
+            }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0L, 380L))
+                .build()
+            if (dispatchGesture(gesture, null, null)) return true
+        }
+
+        // Fallback: toque no centro.
+        val tapPath = Path().apply { moveTo(startX, y) }
+        val tapGesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(tapPath, 0L, 45L))
+            .build()
+        return dispatchGesture(tapGesture, null, null)
+    }
+
+    companion object {
+        const val SETTLE_MS = 200L
+        const val RETRY_MS = 300L
+        const val MIN_INTERVAL_MS = 900L
+        const val DEDUPE_WINDOW_MS = 60_000L
+        const val PENDING_PROBE_MS = 1000L
+        const val PENDING_TIMEOUT_MS = 150_000L
+        const val RIDE_WATCH_MS = 5_000L
+        const val RIDE_IDLE_TICKS = 3
+        const val MAX_HARD_LOCK_MS = 90 * 60 * 1000L
+        private val RATING_ANCHORS = listOf(
+            "avalie o passageiro", "avaliar passageiro", "avaliacao do passageiro",
+            "como foi a viagem", "como foi sua viagem", "enviar avaliacao", "enviar avaliação",
+            "obrigado por viajar", "obrigado por dirigir", "toque nas estrelas",
+            "quantas estrelas", "sua avaliacao", "sua avaliação"
+        )
+        private val LOST_ANCHORS = listOf(
+            "melhor posicionado", "outro motorista", "corrida cancelada",
+            "oferta expirou", "nao foi possivel"
+        )
+        private const val GATE_LOG_THROTTLE_MS = 2500L
+    }
+}

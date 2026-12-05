@@ -1,0 +1,488 @@
+RodaPro (com.ride.accepter) — Relatório Técnico Completo de Reconstrução
+Propósito deste documento. Descrever o aplicativo Android RodaPro (pacote com.ride.accepter, app "Ride Accepter"/AcceptPro, marca RodaPro) com detalhe suficiente para outra IA ou engenheiro reconstruí-lo do zero, byte a byte de comportamento. Cobre: arquitetura, todos os módulos, protocolos de rede, licenciamento, motor de captura, parser de cards, cálculo, UI, OTA, build e invariantes.
+
+Contexto de origem. O app original é um APK de terceiros (v6) cujo motor (auto-accept) é ofuscado em smali/dex. Este projeto é um fork mantido por patch: o motor ofuscado é preservado intacto e o código próprio do RodaPro vive em app/java/ → compilado para classes2.dex e injetado no APK via apktool. Regra de ouro: nunca tocar no engine ofuscado.
+
+1. Visão geral do produto
+RodaPro é um assistente para motoristas de aplicativo (gig economy) no Brasil. Ele:
+
+Observa os apps das plataformas de corrida (Urbano Norte, Urban66, RápidoCar, Uber, 99, inDrive, La Move) via AccessibilityService.
+Lê o card de oferta (valor R$, distância, tempo, endereços) por parsing de texto da árvore de acessibilidade (não por OCR/imagem).
+Calcula localmente R
+/
+𝑘
+𝑚
+,
+𝑅
+/km,R/h, custo, lucro líquido e um veredito (aceitar / atenção / recusar).
+Aceita automaticamente (tap injetado) quando a oferta passa nos filtros — ou apenas registra (modo detect-only / manual).
+Sincroniza telemetria, histórico e prints de diagnóstico com um servidor próprio (licenciamento + painel admin + OTA).
+Atualiza-se sozinho (OTA) baixando novos APKs do servidor.
+1.1 Constantes de identidade
+Campo	Valor
+Package	com.ride.accepter
+App label	RodaPro (Activity de launcher: com.ride.accepter.activation.ActivationActivity)
+versionCode atual	31 (a cada release +1)
+versionName	"<code>.0"
+minSdk / targetSdk / compileSdk	26 / 34 / 34
+Servidor (produção)	https://rodapro-api.onrender.com (Node/TS em Render)
+Repo OTA	elzperolla2/rodapro (branch main) — APK em data/releases/RodaPro-<n>.apk + data/releases/version.txt
+IDs de recurso	1702 fixos (invariante de build)
+2. Arquitetura de build (crítico)
+O app NÃO é um projeto Gradle normal. É um projeto apktool:
+
+app/
+├── smali/              # motor ofuscado + core Compose → apktool b compila p/ classes.dex
+├── java/               # TODO o código RodaPro (34 arquivos .java) → javac → d8 → unknown/classes2.dex
+├── res/, assets/       # recursos (sem adicionar novos drawables/IDs — ver invariantes)
+├── AndroidManifest.xml # manifesto apktool
+├── apktool.yml         # metadados apktool
+├── original/           # baseline v6 (Ride Accepter-v6.apk) usado na verificação
+├── unknown/            # saída do classes2.dex compilado
+├── build/              # cache apktool (regenerável)
+├── dist/               # saída final: RodaPro.apk (e license/data/releases/RodaPro-<n>.apk)
+└── build.ps1 / build.sh
+2.1 Pipeline de build (app/build.ps1)
+Alvos:
+
+.\app\build.ps1 dex      # app\java\*.java -> javac -> d8 -> app\unknown\classes2.dex
+.\app\build.ps1 build    # apktool b app -> app\dist\RodaPro.apk
+.\app\build.ps1 sign     # zipalign + apksigner (tools\debug.keystore)
+.\app\build.ps1 verify   # checagem de resource-IDs + round-trip do dex vs app\original\
+.\app\build.ps1 install  # adb install -r
+.\app\build.ps1 all      # tudo acima
+.\app\build.ps1 release  # build + bump versionCode + copia p/ license\data\releases\RodaPro-<n>.apk
+Requisitos: JDK 17 (javac, keytool; caminho usado: C:\Program Files\Eclipse Adoptium\jdk-17.0.21.9-hotspot\), **Android SDK build-tools 36.0.0** + platforms\* android.jar, apktool no PATH, adb.
+
+Guards do build (não remover): o script recusa prosseguir com outputs stale (apktool pode "succeeded" abortando no meio do smali) e com um classes2.dex mais antigo que os .java.
+
+2.2 Invariantes de build (o verify impõe — NUNCA quebrar)
+1702 resource IDs, com mapeamento id→type/name idêntico ao baseline v6. O dex inlina esses IDs como constantes, então qualquer alteração no resources.arsc quebra em runtime.
+classes.dex faz round-trip byte-idêntico via smali→dex (o motor ofuscado não pode mudar).
+Nenhum XML resource/drawable novo. Toda UI nova é 100% em código (drawables construídos por GradientDrawable, Canvas, etc.).
+classes.dex só difere do original pela patch do motor de licença smali (esperado).
+Detalhes finos: strings do código RodaPro vivem em classes2.dex, não em classes.dex/base. Para inspecionar o que foi compilado, deszipar classes2.dex do APK e fazer grep no binário.
+
+3. Inventário de código (app/java/com/ride/accepter/, 34 arquivos ~10.500 linhas)
+Arquivo	Linhas	Responsabilidade
+ui/DashboardActivity.java	4535	Toda a UI principal (Construída 100% em código). Abas Home/Corridas/Histórico/Métricas/Ajustes, cards, cálculos de jornada, simulação de oferta, bot lock card.
+capture/OfferCaptureService.java	1105	AccessibilityService de captura: detecta oferta, faz settle, parse, screenshot, dedupe, aceite automático, hard-lock por corrida.
+ui/Ui.java	868	Design kit — ÚNICO lugar com valores visuais (tokens, tipografia, botões, cards, chips, banners).
+capture/OfferCardParser.java	567	Parser puro/estático de cards: valor, pernas, endereços, ETA; parser específico RapidoCar; gates anti-falso-positivo.
+capture/FloatingBot.java	471	Bolha flutuante (overlay) + animação hold-to-stop (3s) + estados verde/vermelho/cinza.
+util/RideHistory.java	438	Contrato de histórico de corridas (leitura+escrita), stats, shifts.
+util/Weather.java	425	Clima (open-meteo) + cache; coordenação com heartbeat.
+licence/LicenceGate.java	381	Transporte assinado app↔servidor (heartbeat, ativação, tokens rolantes).
+activation/ActivationActivity.java	357	Tela de ativação (licença).
+monitor/OtaUpdater.java	350	Auto-update: baixa APK, instala via FileProvider.
+util/Shift.java	315	Jornada (turno) — isActive, shiftId, gate de GPS.
+util/Bairro.java	301	Bairros/geo-zonas (filtro por região).
+capture/OfferOverlay.java	295	Card de referência mostrado após aceite ("VALE A PENA", R
+/
+𝑘
+𝑚
+,
+𝑅
+/km,R/h).
+monitor/Reporter.java	285	Telemetria: heartbeat, eventos, syncHistory, contadores por plataforma.
+licence/LicenceCore.java	257	Verificação/núcleo de licença.
+util/LocationFix.java	252	Fix de GPS (best location), usado por Reporter/Uploader/Weather.
+capture/LastRideNotifier.java	243	Notificação da última corrida.
+engine/TapActuator.java	215	Injeção de tap (acessibilidade + fallback ADB/Shizuku).
+licence/Ed25519Verify.java	191	Verificação de assinatura Ed25519 dos tokens.
+engine/OfferExtractor.java	167	Extração do card p/ o motor (separado do parser RodaPro; não alimenta o parser).
+monitor/HistoryUploader.java	160	Envio em lote do histórico (flush).
+capture/AcceptNotifier.java	145	Notificação heads-up do aceite (com endereços).
+monitor/Catalog.java	131	Catálogo de plataformas controlado por servidor + fallback default.
+capture/CaptureStore.java	109	Estado local de captura (switch enabled + anel de 100 capturas).
+monitor/HeartbeatService.java	105	Foreground service que dispara o heartbeat.
+licence/LicenceVector.java	104	Vetor/código de licença.
+activation/DeviceIdentity.java	91	Identidade do dispositivo (deviceCode/HWID).
+capture/LocalCalc.java	78	Cálculo local espelhando o backend (rkm/rh/liquido/veredito).
+DebugLog.java	75	Log de depuração.
+util/EngineFilters.java	60	Filtros do engine (lê prefs ra_state).
+capture/CardImage.java	57	Recorte/escala do card para JPEG.
+monitor/Platform.java	47	Modelo de uma plataforma do catálogo.
+activation/CodeVector.java	27	Auxiliar de código de ativação.
+4. Manifesto e componentes Android
+4.1 Permissões (AndroidManifest.xml)
+INTERNET, ACCESS_NETWORK_STATE, SYSTEM_ALERT_WINDOW, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+POST_NOTIFICATIONS, WAKE_LOCK, FOREGROUND_SERVICE, FOREGROUND_SERVICE_SPECIAL_USE,
+RECEIVE_BOOT_COMPLETED, REQUEST_INSTALL_PACKAGES, WRITE_EXTERNAL_STORAGE (max 28),
+ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION, QUERY_ALL_PACKAGES
+4.2 Componentes-chave
+Componente	Nome	Notas
+Application	com.auto.accept.app.AutoAcceptApp	(do engine, ofuscado)
+Activity launcher	com.ride.accepter.activation.ActivationActivity	exported, portrait
+Activity dashboard	com.ride.accepter.ui.DashboardActivity	exported, Theme.Black.NoTitleBar
+AccessibilityService (engine)	com.auto.accept.service.RideAcceptorService	label "RodaPro Service"
+AccessibilityService (captura)	com.ride.accepter.capture.OfferCaptureService	label "RodaPro Captura"
+Foreground service	com.ride.accepter.monitor.HeartbeatService	tipo specialUse
+OTA receiver	com.ride.accepter.monitor.OtaUpdater$InstallResultReceiver	instala resultado do APK
+Boot receiver	com.auto.accept.service.BootReceiver	autostart
+FileProvider	com.ride.accepter.fileprovider	entrega do APK do OTA
+Acessibilidade: para funcionar, os dois serviços precisam estar habilitados:
+
+com.ride.accepter/com.auto.accept.service.RideAcceptorService
+com.ride.accepter/com.ride.accepter.capture.OfferCaptureService
+Via adb: settings put secure enabled_accessibility_services "<os dois separados por :>" + accessibility_enabled 1.
+
+5. Motor de captura de ofertas (o coração do app)
+5.1 Fluxo (OfferCaptureService)
+onAccessibilityEvent (TYPE_WINDOW_STATE_CHANGED | TYPE_WINDOW_CONTENT_CHANGED)
+  → ignora se captura desligada (CaptureStore.enabled)
+  → identifica o package → Catalog.forPackage → Platform (senão ignora)
+  → grava telemetria "platform detected" (throttle 8s)
+  → se há oferta pendente → agenda probe (valida aceite)
+  → agenda settleGrab (SETTLE_MS = 650ms depois do 1º evento)  ← o card precisa "assentar"
+grab(manual, allowTap):
+  → root window → coleta TODOS os textos (collectTexts)
+  → localiza o card (findOfferCard) p/ bounds
+  → OfferCardParser.parse(texts, plat.id)
+  → se nada parseado → aborta
+  → Gate 1: isOfferScreen   (é oferta de verdade?)
+  → Gate 2: isPostAcceptScreen (é tela pós-aceite? rejeita — anti-spam)
+  → Gate 3: isHomeOrWalletScreen (é home/carteira? rejeita)
+  → guarda de hard-lock: se rideActive && platform==lockedPlat → não grava
+  → assinatura de dedupe (platform|fare|pickupKm|dropKm|pickupAddr|dropAddr)
+      + MIN_INTERVAL_MS=900, DEDUPE_WINDOW_MS=60000
+  → screenshot (API 30+ takeScreenshot) → scaleDown → JPEG 70
+  → persistAndSend → escreve no RideHistory + envia /api/v1/offer
+  → se allowTap e o veredito permitir → TapActuator.accept → beginRide(plat)
+5.2 Constantes importantes
+Constante	Valor	Uso
+MIN_INTERVAL_MS	900	espaçamento mínimo entre capturas
+DEDUPE_WINDOW_MS	60000	janela do dedupe por assinatura
+SETTLE_MS	650	espera o card assentar
+PENDING_TIMEOUT_MS	150000	tempo sem aceite → oferta vira "Ignorada"
+PENDING_PROBE_MS	1000	intervalo de probe para validar aceite
+ACCEPT_COOLDOWN_MS	1500	só evita duplo-accept imediato (não é lock)
+POST_ACCEPT_GRACE_MS	—	grace antes do poll de telemetria
+5.3 Hard lock (bloqueio 100% após aceite)
+Semântica final (a mais recente):
+
+beginRide(platId) — ao aceitar (bot OU manual): seta rideActive=true, lockedPlat=platId, log ride lock ENGAGED at accept; HARD BLOCK until manual unlock, atualiza bolha (vermelha).
+pollRideState() — somente telemetria; nunca destrava (nem quando a tela da corrida some, nem por tempo).
+endRide(...) — NO-OP documentado (nenhum caminho destrava sozinho).
+forceUnlock(why) — única saída: limpa rideActive, lockedPlat="", cooldown=0; log ride lock RELEASED MANUALLY (<why>), was=true; toast "Bot destravado".
+Destrave = tap na bolha vermelha (ou card "Destravar agora" nos Ajustes).
+5.4 Anti-falso-positivo e anti-spam (3 portões)
+Implementados em OfferCardParser, aplicados no grab apenas no modo automático:
+
+isOfferScreen(texts, parsed) — precisa: fare >= MIN_FARE_REAIS (3.0) E (pickupKm>0 || dropKm>0 || etaMin>0) E (palavra de aceitar/recusar ACCEPT_ANCHORS OU rótulos embarque+destino OU par de endereços).
+isPostAcceptScreen(texts) — rejeita tela pós-aceite (corrida em andamento). Âncoras POST_ACCEPT_ANCHORS: cheguei ao local, iniciar/finalizar/cancelar viagem|corrida, a caminho do embarque|passageiro|destino, aguardando (o) passageiro, em andamento, avaliar/avalie (o) passageiro, valor(es) a ser cobrad(o), inserir observa, detalhes da viagem|corrida|rota, corrida|viagem aceita, aceita com sucesso, (navegar|ir|traçar rota) até (embarque|destino|passageiro), vá até o destino, até o (embarque|destino). Motivo: a tela pós-aceite mostra valor+endereço e era reprocessada como nova oferta → spam de "Ignorada".
+isHomeOrWalletScreen(texts) — rejeita home/mapa/carteira. Âncoras HOME_ANCHORS: carteira, saldo, extrato, ganhos (de hoje/do dia), você ganhou, total (de) ganhos, ficar online|offline, você está online|offline, início, página inicial, meu perfil/perfil, configurações, meus ganhos, histórico de corridas, aceitar automaticamente, x corridas (hoje|no dia), tempo online, taxa de aceita. Conservador: só rejeita se houver âncora de home E nenhuma ação de oferta (ACCEPT_ANCHORS) — assim uma oferta real nunca é afetada.
+Guarda de corrida travada (4ª proteção, não depende de texto): enquanto rideActive && platform.id == lockedPlat, o grab não grava nova oferta daquela plataforma (log grab skipped: ride locked (accepted)).
+
+5.5 Como o aceite é confirmado
+O app guarda a oferta como pendente e faz probe a cada ~1s:
+
+Valor desapareceu da tela por PENDING_GONE_GRACE_MS → entende aceite → finishPending(true).
+Bot tocou em Aceitar → aceite imediato. finishPending(accepted):
+RideHistory.setAccepted(uid, accepted);
+se aceito: persiste km/tempo no histórico (setKm), mostra OfferOverlay, dispara AcceptNotifier, beginRide(plat).
+6. Parser de cards (OfferCardParser) — regras exatas
+Puro e estático (testável sem Android). Duas lições portadas do RodaPro 2.6.7:
+
+Match por nó, não no blob colado ("R$" pode estar num nó e "17,02" em outro).
+Distância ofertada = soma das pernas.
+6.1 Result
+fare, pickupKm, dropKm, etaMin, etaEstimated (bool), pickupAddress, dropAddress, rawText, fareCents().
+
+6.2 Padrões
+Nome	O que casa
+FARE	R$ 27,50 / R$1.234,56 / $27.50 / Rs70 (nunca número solto)
+BARE_MONEY	"27,50" isolado (só quando há marcador de moeda na tela)
+CURRENCY	`R$
+DIST	1,2 km / 8.4km / 800 m / 1 quilômetro
+ETA	4 min / 12 minutos
+ADDR_PICK	`embarque
+ADDR_DROP	`destino
+STREET_ADDR	prefixos de rua BR: `r
+MONEYISH	nunca é endereço: `R$
+ACCEPT_ANCHORS	`aceitar
+POST_ACCEPT_ANCHORS	ver §5.4
+HOME_ANCHORS	ver §5.4
+6.3 Fluxo
+parse(texts, platformId) → se rapidocar usa parseRapidocar (fallback p/ parseGeneric se não achar valor); senão parseGeneric. Depois applyEtaEstimate.
+6.4 Estimativa de tempo (regra global de tempo)
+applyEtaEstimate: se o card não trouxe minutos (etaMin==0) mas há distância → minos = round(base / ETA_AVG_KMH * 60), com base = dropKm>0 ? dropKm : pickupKm, mínimo 1; marca etaEstimated=true. ETA_AVG_KMH = 30.0 (mediana medida em cards reais de Ji-Paraná). Sem distância → sem estimativa (mostra "—"). Cards que imprimem minutos nunca são tocados.
+
+6.5 Parser RapidoCar (parseRapidocar)
+Pernas exatas "<km|m> (<min>)" (RC_DIST_TEMPO): 1ª = pickup, demais somam o trip (km e min). Valor: nó "(Motorista)" seguido do valor, senão "R$ <n>" com 3≤v≤300. Também há RC_KM_TAXA/RC_MIN_TAXA (linhas de tarifa, para não confundir perna). Endereços ficam a cargo da extração genérica.
+
+7. Cálculo local (LocalCalc)
+Espelho do backend src/offer-calc.ts. Constantes default: CUSTO_POR_KM=1.2, RKM_MINIMO=1.8, RH_MINIMO=25 (sobrescrevíveis via /api/v1/offer/config por configure()).
+
+rkm      = hasKm ? round2(valor/km) : 0
+rh       = hasTempo ? round2(valor/(tempoMin/60)) : 0
+custo    = hasKm ? round2(km*custoPorKm) : 0
+liquido  = round2(valor - custo)
+problems = (rkm < rkmMin) + (rh < rhMin) + (liquido <= 0)
+veredito = 0 problems -> "aceitar" | 1 -> "atencao" | 2+ -> "recusar"
+lucroPct = round(liquido/valor*100)
+8. Licenciamento e transporte (LicenceGate, LicenceCore, Ed25519Verify)
+Transporte único: todo tráfego app↔servidor passa por LicenceGate.postJson(ctx, path, body), carregando key, token (rolante, assinado) e deviceCode (HWID). Herda device binding + token rolante.
+Tokens são Ed25519-assinados e de vida curta; a chave pública é buscada em /api/v1/public-key. Cada resposta de heartbeat reemite token.
+Ativação (ActivationActivity): usuário cola a chave de licença; LicenceCore/LicenceVector/CodeVector validam formato RA-XXXXX.
+Estados de licença: active, unused, expired, revoked. Motivos de recusa: REVOKED, EXPIRED, DEVICE_MISMATCH → o app faz LicenceGate.clear().
+Device binding: DeviceIdentity gera deviceCode; o servidor guarda boundDeviceCodeHashes.
+8.1 Endpoints do servidor usados pelo app
+Endpoint	Método	Função
+/api/v1/activate	POST	ativar chave
+/api/v1/report	POST	heartbeat: telemetria + eventos; devolve token, platforms, forceUpdate, urls de update, maintenance
+/api/v1/offer	POST	envia um card capturado (com imagem base64 + rawText)
+/api/v1/history	POST	flush em lote do histórico
+/api/v1/platforms	POST	catálogo de plataformas
+/api/v1/offer/config	—	thresholds de cálculo (custo/km, rkmMin, rhMin)
+/api/v1/public-key	GET	chave pública Ed25519
+/api/v1/app/latest (+ .apk)	GET	OTA: versão mais recente / download do APK
+9. Telemetria (Reporter) e histórico
+Reporter.send(ctx) (worker thread): syncHistory → HistoryUploader.flush → monta body (key, token, deviceCode, model, brand, appVersion, telemetry, events) → POST /api/v1/report.
+Eventos (fila EVENTS, máx 80): offer seen, accepted, rejected, error. syncHistory percorre o histórico a partir de um watermark (histReported) — append-only; histórico limpo reseta o watermark.
+Contadores por plataforma em prefs ra_monitor: seen_<plat>, accepted_<plat>, todaySeen, todayAccepted, reset diário via bumpDay.
+Histórico (RideHistory, prefs ride_history/history_json, máx 200): array JSON {uid, app, platformId, fare, fareCents, accepted, ts, loc, pickupAddress, dropAddress, etaMin, km, min, shiftId}. Ordem mais antigo primeiro (UI lê de trás p/ frente). O engine também escreve nesse array (compatibilidade).
+9.1 Captura local (CaptureStore, prefs ra_capture)
+enabled (bool) — switch global de captura.
+history — anel de até 100 entradas; imagens em filesDir/captures/<id>.jpg, apagadas ao sair do anel.
+OfferUploader.upload(...) envia imagem (imageBase64), rawText, cardBounds, coordenadas etc. e atualiza o status (enviado/offline/recusada: …).
+Ponto de design pendente/planejado: transformar CaptureStore.enabled num switch controlado pelo painel por dispositivo (flag flags.diagnostic na resposta do heartbeat), mantendo a captura 100% oculta no app. Estado de fábrica: desligado.
+
+10. Catálogo de plataformas (Catalog + Platform)
+Fonte de verdade = servidor (/api/v1/platforms), cacheado em prefs ra_catalog (idade máx 10 min; HeartbeatService chama ensure() a cada minuto). Fallback default (espelha o painel):
+
+id	name	package	keywords	mode
+uber	Uber	com.ubercab.driver	uber|ubercab	manual
+99	99 Motorista	com.taxis99	99|taxis99	manual
+indrive	inDrive	sinet.startup.inDriver	indrive|indriver	manual
+lamove	La Move	br.com.lamover.taxi.drivermachine	la move|lamove	manual
+rapidocar	RápidoCar	br.com.devbase.rapidocar.prestador	rapidocar|rapido car	auto
+urban66	Urban66	br.com.urban66.taxi.drivermachine	urban66|urban 66	manual
+urbano-norte	Urbano Norte	br.com.urbanonorte.taxi.drivermachine	urbano norte	manual
+Platform.ownsPackage(pkg): casa o package exato, ou prefixo pkg., ou keyword (len≥3) contido no pkg.
+mode: auto = aceita sozinho; manual = só overlay/detect.
+minFare/maxFare em centavos por plataforma (0 = herda filtro global).
+Catalog.platformIdForApp(app) mapeia rótulo do engine → id do catálogo.
+11. UI (DashboardActivity + Ui + FloatingBot + OfferOverlay)
+11.1 Ui — design kit
+Único lugar com cores/raio/tamanho. Escala de tipos: DISPLAY 24, H1 22, H2 16, ROW 14, BTN 15, BODY 13, LABEL 12, CAPTION 11.
+Botões: PRIMARY/OUTLINE/LINK/GHOST/DANGER. Banners: SUCCESS/ERROR/WARNING/INFO. Tiles: BLUE/RED/AMBER/GREEN.
+Tema claro/escuro (dark), tokens bg/surface/surfaceHigh/border/ink/inkSoft/inkFaint.
+Estilo: flat fills + hairlines + sp inteiros, sem gradientes. Componentes mortos foram removidos (sliders, tiles de mapa, radios, busca).
+11.2 DashboardActivity
+Abas: Home, Corridas, Histórico, Métricas, Ajustes (navegação inferior). Tudo construído em código.
+
+Home/Perfil: KPIs do dia (lucro, km, meta), resumo.
+Corridas: (histórico) — ver §11.4 para o que é visível. Inclui "Simular oferta" (teste), Card de referência, e sub-página "Bot automático".
+Histórico: lista de corridas (lê RideHistory), com valores/aceitas.
+Métricas/Performance: hero de lucro, R
+/
+𝑘
+𝑚
+,
+𝑅
+/km,R/hora, km, peak blocks, filtros de período (Hoje/Semana/Mês).
+Jornada/Shift: ganhos do turno, km, R$/km, km/h, gate por Shift.isActive + GPS (LocationFix).
+Ajustes: tema, idioma, notificações, filtros por bairro (Bairro/geo-zonas), bot config, licença.
+11.3 FloatingBot — bolha flutuante
+Overlay TYPE_APPLICATION_OVERLAY (SYSTEM_ALERT_WINDOW). Discreta, 46dp:
+verde = bot ligado / aceitando
+vermelho = travado (hard lock pós-aceite)
+cinza = desligado
+Toques: verde → desliga; cinza → liga; vermelho → destrava (toast "Bot destravado", releaseRideLock).
+Hold-to-stop: segurar 3s (HOLD_MS=3000) para parar o bot e ocultar a bolha; durante o hold a janela cresce para HOLD_WINDOW_DP=150 e desenha um anel vermelho grande (≈3× o diâmetro) que cresce para fora — visível mesmo com o dedo em cima. Ao concluir: toast "Bot parado e botão oculto" + bolha desanexada (floating bubble detached).
+Log de anexo: floating bubble attached at <x>,<y>.
+11.4 Card de referência (OfferOverlay)
+Mostrado após o aceite. Layout "velho/confiável" restaurado: R$ 27,50 … VALE A PENA … R$/km 2,86 · R$/h 78,57, com chip de veredito (aceitar/atenção/recusar).
+
+Importante: houve uma tentativa de "central de personalização de overlay" (package com.ride.accepter.overlay + entrada nos Ajustes) que foi totalmente removida (decisão do dono). Manter apenas o OfferOverlay de referência.
+
+12. OTA (atualização automática) — OtaUpdater
+O heartbeat /api/v1/report devolve forceUpdate, forceUpdateVersion, updateDownloadUrl, updatePageUrl, maintenance, maintenanceMessage.
+Se há versão nova: OtaUpdater baixa o APK, entrega via FileProvider e instala com REQUEST_INSTALL_PACKAGES; InstallResultReceiver trata o resultado.
+Servidor OTA = repo elzperolla2/rodapro: data/releases/RodaPro-<n>.apk + data/releases/version.txt=<n>. O backend serve o maior <n>. Publish = commit + push em main → Render autoDeploy (~30-60s) → /api/v1/app/latest reflete a nova versão.
+13. Painel admin / servidor de produção (detalhado)
+Fonte de verdade deste capítulo: a API ao vivo em https://rodapro-api.onrender.com (sondada e documentada neste relatório). O código-fonte do painel de produção vive no repo Render elzperolla2/rodapro (Next.js buildado + rotas /api/admin/*), não neste repositório local — o rider/api/ local é o painel Vercel legado (licenças/afiliados/checkout) e não corresponde ao painel atual.
+
+13.1 Identidade e hospedagem
+Item	Valor
+Host	https://rodapro-api.onrender.com (Render, plano free — dorme e exige wake-up de ~30-50s)
+Painel	Next.js servido na raiz (/) — páginas SPA em /login, /dashboard, /devices, /licenses, /platforms, /ofertas
+API do app	prefixo /api/v1/* (usada pelo APK)
+API do painel	prefixo /api/admin/* (usada pelas páginas Next)
+Persistência	Supabase (Postgres gerenciado) — a resposta de /api/admin/offers traz "backend":"supabase"
+Autenticação	login com senha → cookie ra_admin (sessão). Admin de produção: senha RodaNorte@2026
+13.2 Autenticação do painel
+POST /api/admin/login com body {"password":"<senha>"} → 200 {"ok":true,"token":"<uuid>"} e seta cookie ra_admin=<uuid>.
+As rotas admin leem a sessão pelo cookie ra_admin (o token do corpo não basta; usar Set-Cookie). Sem cookie válido → 401.
+POST /api/admin/logout encerra a sessão.
+13.3 Rotas do painel /api/admin/* (todas GET salvo indicação)
+Rota	Retorna	Notas
+GET /api/admin/login	—	401 (prova que a rota existe e está gated)
+POST /api/admin/login	{ok,token} + cookie ra_admin	login
+POST /api/admin/logout	{ok}	logout
+GET /api/admin/stats	{total,unused,active,expired,revoked,devices,online,platforms,expiringSoon}	visão geral
+GET /api/admin/devices	array de devices (ver schema §13.5)	página Devices
+GET /api/admin/licenses	{total,rows:[{keyHash,keySealed,...}]}	página Licenças
+GET /api/admin/platforms	{ok,platforms:[Platform]}	página Plataformas
+POST /api/admin/platforms	{ok,platform}	criar/atualizar plataforma
+DELETE /api/admin/platforms/<id>	{ok:true}	excluir plataforma
+GET /api/admin/offers	{ok,backend,retentionDays,maxPerDevice,count,groups:[...]}	página Ofertas/Prints (agrupado por motorista)
+GET /api/admin/offers?deviceCode=<code>	{...,offers:[Offer]}	prints de um device (lista plana)
+GET /api/admin/config	{maintenanceMode,maintenanceMessage,forceUpdateVersion,updateDownloadUrl,updatePageUrl,minAllowedFare,maxAllowedFare,versionBlocked,dialogMessage,dialogButtonText}	config global do app
+Implementação observada do roteamento: POST /api/admin/platforms sem query e com body válido = upsert. Passar ?id= sem body retorna 400 "Informe um id ou um nome para a plataforma" (é a rota de ação). A exclusão é DELETE /api/admin/platforms/<id> (path param).
+
+13.4 Cadastro de plataforma (POST /api/admin/platforms)
+Payload (o que o painel envia):
+
+{
+  "id": "urban66",
+  "name": "Urban66",
+  "packageName": "br.com.urban66.taxi.drivermachine",
+  "keywords": "urban66|urban 66",
+  "mode": "manual",
+  "active": true,
+  "notes": "opcional — texto livre"
+}
+id — identificador interno (slug), chave da plataforma.
+packageName — package Android do app da plataforma (é o que o app usa para detectar a oferta; Catalog.forPackage).
+keywords — alternativas separadas por | usadas quando o package não bate exato (match por prefixo ou keyword contida no package).
+mode — "auto" (aceita sozinho) ou "manual" (só detecta/mostra overlay).
+logo — nome de recurso de ícone (ex.: ic_logo_99); geralmente vazio.
+active — se a plataforma está ligada.
+Resposta: {ok:true, platform:{...id,name,packageName,keywords,logo,mode,active,updatedAt,updatedBy}}.
+Criar/editar/remover plataforma é 100% pelo painel — nunca exige rebuild do APK: o app puxa o catálogo de /api/v1/platforms (cache 10 min, §10).
+Catálogo de produção atual (7 plataformas, lido ao vivo):
+
+id	name	packageName	mode
+99	99 Motorista	com.taxis99	manual
+indrive	inDrive	sinet.startup.inDriver	manual
+lamove	La Move	br.com.lamover.taxi.drivermachine	manual
+rapidocar	RápidoCar	br.com.devbase.rapidocar.prestador	manual
+uber	Uber	com.ubercab.driver	manual
+urban66	Urban66	br.com.urban66.taxi.drivermachine	manual
+urbano-norte	Urbano Norte	br.com.urbanonorte.taxi.drivermachine	manual
+Nota: no painel de produção a plataforma-chave do piloto é a RápidoCar (rapidocar); o parser tem um caminho dedicado para ela (§6.5).
+
+13.5 Schema de um device (GET /api/admin/devices)
+{
+  "hwidHash": "<sha256 do HWID>",
+  "keyHash": "<sha256 da chave de licença>",
+  "...": "campos de licença/estado (online, last seen, plano, boundDeviceCount…)"
+}
+hwidHash é o hash do HWID do aparelho (o app envia o HWID; o servidor guarda só o hash). É a chave por dispositivo — base do toggle de diagnóstico opt-in (Fase 1).
+13.6 Página Ofertas / Prints (/api/admin/offers) — o "prints" do motorista
+Agrupamento (sem deviceCode): resposta com groups[], cada grupo = um motorista:
+
+group = { driverKeyPrefix, count, lastAt, devices:[ { hwidHash, deviceCode, count, lastAt } ] }
+driverKeyPrefix — prefixo da chave de licença do motorista (ex.: RA-0S7DJ).
+retentionDays — janela de retenção (hoje 7 dias): prints mais velhos são descartados.
+maxPerDevice — teto por dispositivo (hoje 100): anel deslizante — ao passar de 100, o mais antigo sai.
+Print individual (Offer) — schema completo (lido ao vivo):
+
+{
+  "id": "<uuid>",
+  "createdAt": "<ts ISO>",
+  "capturedAt": "<ts ISO>",
+  "hwidHash": "263d378c...8352d",
+  "deviceCode": "2GRFS-K2Y2Z-RV68K",
+  "driverKeyPrefix": "RA-0S7DJ",
+  "platformId": "rapidocar",
+  "platformName": "RápidoCar",
+  "packageName": "br.com.devbase.rapidocar.prestador",
+  "fareCents": 1557,
+  "pickupKm": 0.5,
+  "dropKm": 5,
+  "etaMin": 8,
+  "pickupAddress": "R. Cap. Silvio, 1165 - Bela Vista, Ji-Paraná - RO, 76907-634, Brasil",
+  "dropAddress": null,
+  "rawText": "Mapa do Google | ... | COMUM | PIX | RECUSAR | R$ 15,57 | 5,5 km (R$ 2,84/km) | 9 min (R$ 1,71/min) | 0,5 km (1 min) | ... | ACEITAR (14)",
+  "cardBounds": "[395,1298][630,1441]",
+  "imagePath": "<hwidHash>/<uuid>.jpg",
+  "imageBytes": 113959,
+  "lat": <latitude>, "lng": <longitude>,
+  "calc": { "...": "veredito/R$/km/R$/h calculados pelo backend (offer-calc)" }
+}
+O imagePath é o print — a imagem JPEG salva no Supabase Storage, em pasta = hwidHash/ e nome = <uuid>.jpg. O painel monta a URL pública a partir desse path.
+rawText = todos os nós de texto da tela, colados com | — é o insumo de auditoria (permite rever o que o parser viu, mesmo sem a imagem).
+cardBounds = coordenadas do card no print (para recorte/realce no painel).
+calc = o mesmo cálculo do LocalCalc (§7) refeito no servidor, garantindo que o painel e o app mostrem números idênticos.
+Como o app produz esse print (fluxo completo): OfferCaptureService.grab() → takeScreenshot (API 30+) → CardImage recorta/escala (scaleDown) → JPEG q70 → OfferUploader.upload() faz POST /api/v1/offer (autenticado com key+token+deviceCode), enviando imageBase64, rawText, cardBounds, platformId, fareCents, pickupKm, dropKm, etaMin, addresses, coords.
+
+Ponto de atenção (feature atual em discussão): hoje o app envia prints automaticamente quando a captura liga (e a bolha verde ligava a captura sozinha — ver §11.3, linha FloatingBot ~189). O requisito mais recente é: captura 100% invisível no app, opt-in por dispositivo controlado pelo ADM no painel (flags.diagnostic na resposta do heartbeat), estado de fábrica = desligado. Isso é a Fase 1 do roadmap (§13.8).
+
+13.7 Detecção — como o painel cadastro↔app se amarram
+ADM cadastra a plataforma no painel (POST /api/admin/platforms) com packageName + keywords + mode.
+App puxa o catálogo em /api/v1/platforms (cache 10 min via HeartbeatService.ensure()), monta a lista de Platform.
+AccessibilityService recebe eventos de janela; para cada package, Catalog.forPackage(pkg) decide se é uma plataforma monitorada (Platform.ownsPackage: package exato OU prefixo pkg. OU keyword len≥3 contida no package).
+Se for, o app roda os gates (§5.4), o parser (§6) e o cálculo (§7). Em mode=auto pode aceitar; em manual só detecta.
+O print e o rawText vão para /api/v1/offer; o painel os exibe em Ofertas/Prints (§13.6).
+Ou seja: adicionar uma nova plataforma = preencher package/keywords/modo no painel, sem tocar no APK. A única exceção é uma plataforma cujo card exija parsing muito específico (como a RápidoCar) — aí o app precisa de código dedicado.
+
+13.8 Roadmap de dados por motorista (arquitetura em fases)
+Modelo de dados: 1 banco só + driver_id em cada linha (NÃO um banco por motorista).
+F1 — flag de diagnóstico por dispositivo: tabela device_flags(deviceCode, diagnosticOn) (default off). /api/v1/report devolve flags.diagnostic; o app lê no heartbeat e liga/desliga CaptureStore.enabled silenciosamente. ADM liga caso a caso no painel (Devices). Estado de fábrica: desligado.
+F2 — revamp da tela de prints no painel (organizar por motorista/dia, ver a imagem + veredito).
+F3 — tabela rides com driver_id (histórico de corridas por motorista na nuvem).
+F4 — BI por bairro (SQL): R
+/
+ℎ
+,
+𝑅
+/h,R/km, janelas 7/15/30 dias.
+F5 — sair do Render free: Postgres gerenciado + hospedagem estável.
+13.9 Config global (/api/admin/config + /api/v1/config)
+Campo	Efeito
+maintenanceMode + maintenanceMessage	bloqueia o app com aviso
+forceUpdateVersion + updateDownloadUrl + updatePageUrl	força OTA (§12)
+minAllowedFare / maxAllowedFare	faixa global de tarifa (hoje 10–5000 centavos)
+versionBlocked[]	versões que o servidor recusa
+dialogMessage + dialogButtonText	aviso in-app genérico
+14. Regras de negócio / invariantes de produto (NUNCA violar)
+Nunca quebrar o app. Sempre build.ps1 dex + testes + verificação antes de publicar.
+Nunca commitar/pushar rider/ para syed-roshan01/rider. Mudanças do rider/ ficam locais.
+Nunca reiniciar o celular de teste.
+Nunca tocar no engine ofuscado/smali.
+Nenhum XML resource/drawable novo. IDs de recurso 1702/1702. UI 100% em código.
+Bolha discreta (verde/vermelho/cinza) e hard-lock manual (só destrava por ação do motorista).
+Regra de tempo GLOBAL: tempo real primeiro; estimar só quando falta tempo mas há distância; nunca inventar (sem distância → "—").
+OTA via repo elzperolla2/rodapro + Render autoDeploy. Não commitar _devicekey.txt. Deixar data/db.json limpo.
+Não commitar rider/; docs/recovery-notes/PATCHES.md é o log de patches (UTF-8 sem BOM, LF-only nas seções anexadas).
+Arquitetura de dados por motorista: 1 banco + driver_id em cada linha (NÃO um banco por motorista).
+15. Testes
+Parser tests: tools/parser-test/run.ps1 (ParserTest.java) — Java puro, sem Android. Cobrem: fallback de tempo em todas as plataformas, parsing por nó, endereços, RapidoCar, e os gates (isOfferScreen, isPostAcceptScreen, isHomeOrWalletScreen) com telas reais de campo. Esperado no fim: ALL PARSER CHECKS PASSED (<n>) (último: 60).
+Smoke suite do servidor: smoke-suite.mjs + license/test/*.test.ts (npm test).
+Verificação de APK: build.ps1 verify — 1702 IDs + round-trip do dex.
+16. Receita para reconstruir do zero (passo a passo)
+Base: obter o APK v6 original → apktool d → ter o smali/ (motor) + res/ + manifesto.
+Recriar app/java/ exatamente com os 34 arquivos (§3). O design kit (Ui) primeiro; depois OfferCardParser/LocalCalc (puros), RideHistory/Catalog/Platform, depois OfferCaptureService, FloatingBot, OfferOverlay, por fim DashboardActivity.
+Manifesto: garantir os serviços de acessibilidade (engine + captura), HeartbeatService (foreground), OtaUpdater receiver, BootReceiver, FileProvider.
+Pipeline: replicar build.ps1 (dex→build→sign→verify→install) com os guards e as duas invariantes (1702 IDs; classes.dex byte-idêntico).
+Backend: reproduzir os endpoints de §8.1 + licenciamento Ed25519 + catálogo de plataformas + retenção de prints + OTA (app/latest). Persistência: Supabase (Postgres + Storage para as imagens), retentionDays=7, maxPerDevice=100.
+Painel (Next.js + /api/admin/*, §13): páginas Login, Dashboard, Devices, Licenses, Platforms, Ofertas/Prints; sessão por cookie ra_admin; cadastro de plataforma (upsert + delete por id); visualização de prints com rawText+imagem+veredito; toggle de diagnóstico por dispositivo (F1).
+Testes: portar os 60 checks do parser e a smoke suite.
+Deploy: repo OTA + autoDeploy; bump versionCode a cada release.
+16.1 Detalhes que se perdem facilmente (checklist de fidelidade)
+Parser por nó (não no blob colado) e soma das pernas.
+gitignore que exige force-add do APK (data/*).
+a11y cai após cold boot → re-habilitar os dois serviços.
+Strings novas vivem em classes2.dex.
+Hard-lock: endRide é no-op; nada destrava sozinho.
+Estimativa de ETA só com etaEstimated=true e nunca com minutos presentes.
+Gates só no modo automático (manual/demo os ignora).
+3 gates + guarda de lock (4 camadas de proteção contra spam/duplicação).
+17. Histórico de patches (resumo)
+Mantido em docs/recovery-notes/PATCHES.md (seções A1..A34+). Marcos recentes:
+
+A31/A32 — remoção total do overlay customizado + card de referência restaurado; hard lock 100% após aceite (destrave só manual); hold-to-stop 3s com anel grande (OTA v28/v29).
+A33 — anti-spam: rejeitar tela pós-aceite (corrida em andamento) + guarda de corrida travada (OTA v30).
+A34 — anti falso-positivo: rejeitar tela inicial/mapa/carteira (OTA v31).
+18. Glossário
+Card: o painel de oferta que a plataforma desenha na tela.
+Settle: espera o card terminar de renderizar antes de ler.
+Perna (leg): trecho de distância (embarque→coleta ou corrida→destino).
+Veredito: aceitar/atenção/recusar.
+Hard lock: bloqueio total do bot após aceite, destravado só manualmente.
+Gate: filtro anti-falso-positivo por texto de tela.
+Watermark: índice do último item de histórico já enviado ao servidor.
+Fim do relatório.

@@ -1,0 +1,36 @@
+# Dependências de build
+
+**/build/
+**/.gradle/
+**/.kotlin/
+**/.idea/
+**/.externalNativeBuild/
+**/.cxx/
+**/captures/
+**/local.properties
+
+# Android
+app/.aistudio/artifacts/
+**/debug.keystore
+
+# Segredos e chaves de assinatura
+**/.env
+!**/.env.example
+**/*.jks
+**/*.keystore
+
+# Node / painel
+**/node_modules/
+painel/dist/
+painel/build/
+painel/coverage/
+painel/data/
+**/*.log
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Estado local de ferramentas (não versionar)
+.freebuff/project-id

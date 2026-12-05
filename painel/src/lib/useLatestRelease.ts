@@ -1,0 +1,50 @@
+import { useEffect, useState } from 'react';
+
+export type LatestRelease = {
+  version: number;
+  fileName: string;
+  sizeBytes: number;
+  sha256: string;
+  changelog: string;
+  downloadUrl: string;
+  publishedAt: string;
+};
+
+/** 206 -> "2.0.6" (mesmo padrao do versionName do app Android). */
+export function formatAppVersion(version: number): string {
+  const major = Math.floor(version / 100);
+  const minor = Math.floor((version % 100) / 10);
+  const patch = version % 10;
+  return `${major}.${minor}.${patch}`;
+}
+
+/**
+ * Link de download do APK. A URL do arquivo e sempre a mesma, entao o ?v=
+ * muda a cada release e impede o navegador de entregar um APK antigo do cache.
+ */
+export function apkDownloadHref(release: LatestRelease | null): string {
+  return release ? `/api/v1/app/latest.apk?v=${release.version}` : '/api/v1/app/latest.apk';
+}
+
+export function useLatestRelease(): LatestRelease | null {
+  const [release, setRelease] = useState<LatestRelease | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/v1/app/latest', { headers: { Accept: 'application/json' } })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (alive && data && typeof data.version === 'number') {
+          setRelease(data as LatestRelease);
+        }
+      })
+      .catch(() => {
+        // Sem release publicada o link continua funcionando no modo padrao.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  return release;
+}

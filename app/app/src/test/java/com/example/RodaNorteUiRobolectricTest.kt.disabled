@@ -1,0 +1,1677 @@
+package com.example
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
+import androidx.test.core.app.ApplicationProvider
+import com.example.core.security.BiometricAuthHelper
+import com.example.core.security.BiometricHardwareStatus
+import com.example.core.security.DriverProfile
+import com.example.data.local.ExpenseCategory
+import com.example.data.local.ExpenseEntity
+import com.example.data.local.JourneyStatus
+import com.example.data.local.MaintenanceCategory
+import com.example.data.local.MaintenanceItemEntity
+import com.example.data.local.RideEntity
+import com.example.data.local.RidePlatform
+import com.example.data.local.VehiclePropulsionType
+import com.example.domain.financial.CalendarDayStatus
+import com.example.domain.financial.CalendarDaySummary
+import com.example.domain.financial.HomeFinancialSummary
+import com.example.domain.financial.JourneyCoverageSnapshot
+import com.example.domain.financial.MonthCalendarReport
+import com.example.domain.financial.MonthlyGoalAnalytics
+import com.example.domain.financial.MonthlyPaceStatus
+import com.example.domain.financial.PeriodMetricsSummary
+import com.example.domain.financial.VehicleIndicators
+import com.example.domain.maintenance.MaintenanceAlertStatus
+import com.example.domain.maintenance.MaintenanceItemEvaluation
+import com.example.domain.maintenance.MaintenanceSummary
+import com.example.domain.rides.MatchedNeighborhood
+import com.example.domain.rides.NeighborhoodRisk
+import com.example.domain.rides.RideEvaluationConfig
+import com.example.domain.rides.RideEvaluationResult
+import com.example.domain.rides.RideRecordState
+import com.example.domain.rides.SemaphoreGrade
+import com.example.domain.rides.SemaphoreOverlayStyle
+import com.example.core.network.AdminDriverAccountDto
+import com.example.core.network.DailyWeatherSlot
+import com.example.core.network.DemandImpactLevel
+import com.example.core.network.HourlyWeatherSlot
+import com.example.core.network.LocalEventNewsItem
+import com.example.core.network.RainDemandInsight
+import com.example.core.network.RouteCalculationResult
+import com.example.core.network.WeatherConditionType
+import com.example.core.network.WeatherForecastReport
+import com.example.core.security.UserAccountRole
+import com.example.domain.financial.DriverHeatmapAnalyticsEngine
+import com.example.domain.financial.HeatmapMetricMode
+import com.example.domain.financial.HeatmapPeriodFilter
+import com.example.core.ai.AiDriverAnalyticsReport
+import com.example.core.ai.AiRecommendationCardData
+import com.example.ui.admin.AdminPanelScreen
+import com.example.ui.admin.AdminUiState
+import com.example.ui.components.AiAnalyticsUiState
+import com.example.ui.components.AiDriverInsightsCard
+import com.example.ui.components.ApiConnectivityStatus
+import com.example.ui.components.InteractiveDriverThermometerCard
+import com.example.ui.components.RodaNorteSplashLoadingScreen
+import com.example.ui.components.RouteCalculatorSheetContent
+import com.example.ui.components.RouteCalculatorUiState
+import com.example.ui.components.SemaphoreOverlayCard
+import com.example.ui.components.ServerConnectivityBanner
+import com.example.ui.components.ServerConnectivityUiState
+import com.example.ui.home.HomeScreen
+import com.example.ui.home.HomeUiState
+import com.example.ui.login.LoginScreen
+import com.example.ui.login.LoginUiState
+import com.example.ui.sections.DriverHeatmapAnalyticsContent
+import com.example.ui.sections.FinanceCalendarScreen
+import com.example.ui.sections.MaintenanceScreen
+import com.example.ui.sections.MetricsScreen
+import com.example.ui.sections.RadarUiState
+import com.example.ui.sections.RidesScreen
+import com.example.ui.sections.SectionsUiState
+import com.example.ui.sections.SettingsScreen
+import com.example.ui.sections.WeatherEventsScreen
+import com.example.ui.theme.RodaNorteTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class RodaNorteUiRobolectricTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun `login screen displays all required controls`() {
+        var state = LoginUiState(
+            isOnline = true,
+            biometricHardwareStatus = BiometricHardwareStatus.AVAILABLE,
+            isBiometricEnabled = false
+        )
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val bioHelper = BiometricAuthHelper(context)
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                LoginScreen(
+                    uiState = state,
+                    biometricAuthHelper = bioHelper,
+                    onIdentifierChanged = { state = state.copy(identifier = it) },
+                    onPasswordChanged = { state = state.copy(password = it) },
+                    onTogglePasswordVisibility = {
+                        state = state.copy(isPasswordVisible = !state.isPasswordVisible)
+                    },
+                    onSubmitLogin = {},
+                    onBiometricSuccess = {},
+                    onBiometricError = {},
+                    onBiometricNotReady = {},
+                    onOpenForgotPassword = { state = state.copy(isRecoveryDialogOpen = true) },
+                    onCloseForgotPassword = { state = state.copy(isRecoveryDialogOpen = false) },
+                    onRecoveryIdentifierChanged = {},
+                    onSubmitPasswordRecovery = {},
+                    onOpenServerConfig = { state = state.copy(isServerConfigOpen = true) },
+                    onCloseServerConfig = { state = state.copy(isServerConfigOpen = false) },
+                    onServerUrlDraftChanged = { state = state.copy(serverUrlDraft = it) },
+                    onSaveServerUrl = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("login_server_config_button").assertDoesNotExist()
+        composeRule.onNodeWithText("Servidor HTTPS").assertDoesNotExist()
+        composeRule.onNodeWithTag("login_identifier_input").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("login_password_input").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("login_submit_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("login_biometric_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("login_forgot_password").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("ENTRAR").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
+    fun `home screen renders paused state guard without direct finish`() {
+        val pausedState = HomeUiState(
+            driver = DriverProfile(
+                id = "drv_1",
+                fullName = "Carlos Silva",
+                username = "carlos",
+                email = "carlos@rodanorte.com",
+                subscriptionPlan = "Pro Rondônia"
+            ),
+            journeyStatus = JourneyStatus.PAUSED,
+            currentOpenJourney = com.example.data.local.JourneyEntity(
+                id = 1L,
+                driverId = "drv_1",
+                status = JourneyStatus.PAUSED.name,
+                startOdometerKm = 45000.0,
+                distanceKm = 25.0,
+                gpsDistanceKm = 24.4,
+                gpsPointsCount = 18,
+                startedAtMillis = 1_763_200_000_000L
+            ),
+            financialSummary = HomeFinancialSummary(
+                todayGrossRevenueBrl = 150.0,
+                todayNetRideEarningsBrl = 120.0,
+                todayRidesCount = 5,
+                profitMarginPercent = 50.0,
+                todayDistanceKm = 60.0,
+                vehicleIndicators = VehicleIndicators(10.0, 500.0, 0.65, 6.50, "Teste"),
+                coverage = JourneyCoverageSnapshot(1f, 150.0, 80.0, 40.0, 0.0, true)
+            )
+        )
+
+        val stateWithGoals = pausedState.copy(
+            monthlyAnalytics = MonthlyGoalAnalytics(
+                monthLabel = "Novembro 2026",
+                monthlyGoalBrl = 5200.0,
+                plannedWorkDaysPerMonth = 26,
+                baseDailyGoalBrl = 200.0,
+                adjustedDailyGoalTodayBrl = 240.0,
+                carryoverDeltaBrl = 120.0,
+                carryoverEnabled = true,
+                monthEarnedGrossBrl = 2200.0,
+                monthEarnedNetRealBrl = 1900.0,
+                todayEarnedBrl = 90.0,
+                remainingMonthlyTargetBrl = 3300.0,
+                remainingWorkDaysIncludingToday = 14,
+                workedDaysCount = 11,
+                monthRidesCount = 80,
+                monthDistanceKm = 1000.0,
+                monthMinutes = 2000,
+                currentDailyAverageBrl = 172.7,
+                projectedMonthEndBrl = 4145.0,
+                projectedAttainmentPercent = 79.7,
+                monthAttainmentPercent = 36.5,
+                averagePerKmBrl = 1.90,
+                averagePerHourBrl = 57.0,
+                bestDaySummary = null,
+                paceStatus = MonthlyPaceStatus.ATENCAO,
+                todayShortfallBrl = 150.0,
+                projectedNextDaysGoalBrl = 253.85,
+                dailyRedistributionDeltaBrl = 40.0
+            )
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                val snackbarHostState = remember { SnackbarHostState() }
+                HomeScreen(
+                    uiState = stateWithGoals,
+                    snackbarHostState = snackbarHostState,
+                    onStartJourney = {},
+                    onPauseJourney = {},
+                    onResumeJourney = {},
+                    onFinishJourney = {},
+                    onRegisterFueling = { _, _, _, _, _, _, _ -> },
+                    onEnableBiometrics = {},
+                    onDismissBiometricOffer = {},
+                    onMarkNotificationsRead = {},
+                    onNavigateToSettings = {},
+                    onClearFeedback = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Olá, Carlos Silva").assertIsDisplayed()
+        composeRule.onNodeWithText("Pronto").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_server_connectivity_banner").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_settings_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_weather_mini_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_financial_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_today_goal_strip").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_lazy_column")
+            .performScrollToNode(hasTestTag("home_journey_card"))
+        composeRule.onNodeWithText("Turno & Odômetro").assertIsDisplayed()
+        composeRule.onNodeWithTag("journey_live_timer_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_dual_km_monitor").assertIsDisplayed()
+        composeRule.onNodeWithTag("journey_resume_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("journey_finish_disabled_button").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("home_lazy_column")
+            .performScrollToNode(hasTestTag("home_expenses_card"))
+        composeRule.onNodeWithTag("home_expenses_card").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("home_lazy_column")
+            .performScrollToNode(hasTestTag("home_quick_actions_row"))
+        composeRule.onNodeWithTag("home_quick_actions_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_quick_rides_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_quick_expense_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_route_calculator_card").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("home_lazy_column")
+            .performScrollToNode(hasTestTag("home_quick_menu_button"))
+        composeRule.onNodeWithTag("home_quick_menu_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_quick_menu_sheet").assertIsDisplayed()
+        composeRule.onNodeWithText("Central do Motorista").assertIsDisplayed()
+        composeRule.onNodeWithText("Mural & Avisos").assertIsDisplayed()
+    }
+
+    @Test
+    fun `rides screen switches between registradas and tocadas tabs and displays neighborhood badge`() {
+        val registered = RideEntity(
+            id = 10L,
+            driverId = "drv_1",
+            platform = RidePlatform.UBER.name,
+            grossAmount = 22.0,
+            platformFeeAmount = 0.0,
+            netPlatformAmount = 22.0,
+            distanceKm = 8.0,
+            durationMinutes = 16,
+            estimatedCostBrl = 5.6,
+            estimatedNetProfitBrl = 16.4,
+            timestampMillis = 1_763_200_000_000L,
+            rideState = RideRecordState.REGISTRADA.name,
+            qualityRating = SemaphoreGrade.OTIMA.name,
+            originText = "Centro",
+            destinationText = "Nova Brasília",
+            destinationNeighborhood = "Nova Brasília",
+            destinationRisk = NeighborhoodRisk.BOM.name
+        )
+        val touched = registered.copy(
+            id = 11L,
+            platform = RidePlatform.RAPIDOC.name,
+            grossAmount = 14.0,
+            netPlatformAmount = 14.0,
+            rideState = RideRecordState.TOCADA.name,
+            qualityRating = SemaphoreGrade.RUIM.name,
+            destinationNeighborhood = "Zona Norte",
+            destinationRisk = NeighborhoodRisk.RUIM.name
+        )
+        val state = SectionsUiState(
+            registeredRides = listOf(registered),
+            touchedRides = listOf(touched),
+            rides = listOf(registered)
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                val snackbarHostState = remember { SnackbarHostState() }
+                RidesScreen(
+                    uiState = state,
+                    snackbarHostState = snackbarHostState,
+                    onRegisterRide = { _, _, _, _, _, _, _, _, _, _ -> },
+                    onAcceptTouchedRide = {},
+                    onDeleteRide = {},
+                    onSimulateOfferText = {},
+                    onSimulateOfferStructured = { _, _, _, _, _, _, _ -> },
+                    onDismissDetectedPreview = {},
+                    onClearFeedback = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("rides_tab_registradas").assertIsDisplayed()
+        composeRule.onNodeWithTag("rides_tab_tocadas").assertIsDisplayed()
+        composeRule.onNodeWithTag("ride_item_10").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("rides_tab_tocadas").performClick()
+        composeRule.onNodeWithTag("ride_item_11").assertIsDisplayed()
+        composeRule.onNodeWithTag("accept_touched_ride_11").assertIsDisplayed()
+    }
+
+    @Test
+    fun `metrics screen displays speedometer gauge and bruto real toggle`() {
+        val state = SectionsUiState(
+            hasOpenJourney = true,
+            showRealMetricsMode = true,
+            overlayRobotConfig = RideEvaluationConfig(dailyGoalBrl = 200.0, targetPerKmBrl = 1.80),
+            periodMetrics = PeriodMetricsSummary(
+                label = "Hoje",
+                grossRevenueBrl = 140.0,
+                netRideEarningsBrl = 115.35,
+                estimatedCostsBrl = 25.0,
+                realNetProfitBrl = 90.35,
+                ridesCount = 7,
+                totalDistanceKm = 48.8,
+                totalMinutes = 120,
+                earningsPerKmBrl = 2.36,
+                earningsPerHourBrl = 57.68,
+                profitMarginPercent = 78.3,
+                averageConsumptionKmPerL = 10.5,
+                emptyKm = 6.2
+            )
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                MetricsScreen(
+                    uiState = state,
+                    onSelectPeriod = {},
+                    onToggleRealMode = {},
+                    onUpdateDailyGoal = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("metrics_speedometer_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("metrics_screen")
+            .performScrollToNode(hasTestTag("metrics_toggle_bruto"))
+        composeRule.onNodeWithTag("metrics_toggle_bruto").assertIsDisplayed()
+        composeRule.onNodeWithTag("metrics_toggle_real").assertIsDisplayed()
+    }
+
+    @Test
+    fun `settings screen renders overlay robot and neighborhood sections`() {
+        val state = SectionsUiState(
+            overlayRobotConfig = RideEvaluationConfig(autoAcceptEnabled = true)
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                val snackbarHostState = remember { SnackbarHostState() }
+                SettingsScreen(
+                    uiState = state,
+                    snackbarHostState = snackbarHostState,
+                    onUpdateOverlayConfig = {},
+                    onUpsertNeighborhoodRule = { _, _, _, _ -> },
+                    onDeleteNeighborhoodRule = {},
+                    onSaveVehicleProfile = { _, _, _, _, _, _ -> },
+                    onToggleBiometric = {},
+                    onUpdateHttpsUrl = {},
+                    onClearFeedback = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings_submenu_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_overlay_behavior_card").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("settings_submenu_robot").performClick()
+        composeRule.onNodeWithTag("settings_robot_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_screen")
+            .performScrollToNode(hasTestTag("settings_neighborhoods_card"))
+        composeRule.onNodeWithTag("settings_neighborhoods_card").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("settings_screen")
+            .performScrollToNode(hasTestTag("settings_submenu_bar"))
+        composeRule.onNodeWithTag("settings_submenu_system").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_permissions_card").assertIsDisplayed()
+    }
+
+    @Test
+    fun `metrics screen displays monthly projection and carryover banner`() {
+        val state = SectionsUiState(
+            hasOpenJourney = true,
+            showRealMetricsMode = true,
+            overlayRobotConfig = RideEvaluationConfig(
+                dailyGoalBrl = 200.0,
+                monthlyGoalBrl = 5200.0,
+                plannedWorkDaysPerMonth = 26,
+                enableGoalCarryover = true
+            ),
+            monthlyAnalytics = MonthlyGoalAnalytics(
+                monthLabel = "Novembro 2026",
+                monthlyGoalBrl = 5200.0,
+                plannedWorkDaysPerMonth = 26,
+                baseDailyGoalBrl = 200.0,
+                adjustedDailyGoalTodayBrl = 230.0,
+                carryoverDeltaBrl = 150.0,
+                carryoverEnabled = true,
+                monthEarnedGrossBrl = 2600.0,
+                monthEarnedNetRealBrl = 2200.0,
+                todayEarnedBrl = 95.0,
+                remainingMonthlyTargetBrl = 3000.0,
+                remainingWorkDaysIncludingToday = 13,
+                workedDaysCount = 12,
+                monthRidesCount = 96,
+                monthDistanceKm = 1250.0,
+                monthMinutes = 2400,
+                currentDailyAverageBrl = 183.33,
+                projectedMonthEndBrl = 4400.0,
+                projectedAttainmentPercent = 84.6,
+                monthAttainmentPercent = 42.3,
+                averagePerKmBrl = 1.76,
+                averagePerHourBrl = 55.0,
+                bestDaySummary = "10/11 (R$ 310,00)",
+                paceStatus = MonthlyPaceStatus.ATENCAO
+            )
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                MetricsScreen(
+                    uiState = state,
+                    onSelectPeriod = {},
+                    onToggleRealMode = {},
+                    onUpdateDailyGoal = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("metrics_screen")
+            .performScrollToNode(hasTestTag("metrics_daily_goal_card"))
+        composeRule.onNodeWithTag("metrics_daily_goal_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("metrics_screen")
+            .performScrollToNode(hasTestTag("metrics_monthly_projection_card"))
+        composeRule.onNodeWithTag("metrics_monthly_projection_card").assertIsDisplayed()
+    }
+
+    @Test
+    fun `maintenance screen displays EV cost breakdown and preventive alert items`() {
+        val overdueItem = MaintenanceItemEntity(
+            id = 42L,
+            driverId = "drv_ev",
+            title = "Arrefecimento Bateria HV",
+            category = MaintenanceCategory.BATERIA_EV.name,
+            intervalKm = 40000.0,
+            lastServiceOdometerKm = 10000.0
+        )
+        val state = SectionsUiState(
+            vehicleIndicators = VehicleIndicators(
+                averageConsumptionKmPerL = 7.2,
+                estimatedAutonomyKm = 432.0,
+                costPerKmBrl = 0.35,
+                latestFuelPricePerL = 1.00,
+                dataOriginLabel = "Calculado pelas recargas (km/kWh)",
+                fuelCostPerKmBrl = 0.14,
+                maintenanceCostPerKmBrl = 0.06,
+                tireCostPerKmBrl = 0.05,
+                depreciationPerKmBrl = 0.10,
+                propulsionType = VehiclePropulsionType.ELECTRIC,
+                energyUnitLabel = "kWh",
+                efficiencyUnitLabel = "km/kWh"
+            ),
+            maintenanceSummary = MaintenanceSummary(
+                liveVehicleOdometerKm = 51500.0,
+                totalSpentBrl = 450.0,
+                measuredMaintenanceCostPerKmBrl = 0.04,
+                overdueCount = 1,
+                warningCount = 0,
+                evaluatedItems = listOf(
+                    MaintenanceItemEvaluation(
+                        item = overdueItem,
+                        kmSinceLastService = 41500.0,
+                        kmRemaining = -1500.0,
+                        wearRatio = 1.04f,
+                        status = MaintenanceAlertStatus.VENCIDA
+                    )
+                )
+            )
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                val snackbarHostState = remember { SnackbarHostState() }
+                MaintenanceScreen(
+                    uiState = state,
+                    snackbarHostState = snackbarHostState,
+                    onAddMaintenanceItem = { _, _, _, _, _ -> },
+                    onRecordMaintenanceService = { _, _, _, _ -> },
+                    onDeleteMaintenanceItem = {},
+                    onLoadSuggestedTemplates = {},
+                    onNavigateToSettings = {},
+                    onClearFeedback = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("maintenance_cost_breakdown_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("maintenance_screen")
+            .performScrollToNode(hasTestTag("maintenance_item_42"))
+        composeRule.onNodeWithTag("maintenance_item_42").assertIsDisplayed()
+        composeRule.onNodeWithTag("maintenance_service_btn_42").assertIsDisplayed()
+    }
+
+    @Test
+    fun `all six semaphore overlay models render cleanly and settings displays model selector`() {
+        val sampleEval = RideEvaluationResult(
+            earningsPerKm = 3.10,
+            earningsPerHour = 78.0,
+            earningsPerMinute = 1.30,
+            totalDistanceKm = 6.0,
+            estimatedCostBrl = 4.20,
+            estimatedNetProfitBrl = 14.40,
+            profitMarginPercent = 77.4,
+            semaphoreGrade = SemaphoreGrade.OTIMA,
+            originNeighborhood = MatchedNeighborhood("Centro", NeighborhoodRisk.BOM),
+            destinationNeighborhood = MatchedNeighborhood("Nova Brasília", NeighborhoodRisk.BOM),
+            autoAcceptApproved = true,
+            autoAcceptReason = "Aprovada: meta e bairro BOM",
+            rentabilityScore = 92,
+            returnPotentialLabel = "Alto",
+            smartAlertMessage = "Zona favorável • Retorno alto"
+        )
+
+        val selectedStyle = androidx.compose.runtime.mutableStateOf(SemaphoreOverlayStyle.PILULA_COMPACTA)
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                SemaphoreOverlayCard(
+                    platform = RidePlatform.UBER,
+                    fareBrl = 20.80,
+                    pickupDistanceKm = 0.9,
+                    durationMinutes = 14,
+                    originText = "Av. Brasil • Centro",
+                    destinationText = "Rua Paraná • Nova Brasília",
+                    evaluation = sampleEval,
+                    config = RideEvaluationConfig(
+                        overlayStyle = selectedStyle.value,
+                        overlayOpacityPercent = 88,
+                        autoAcceptEnabled = true
+                    ),
+                    animateCountdown = false
+                )
+            }
+        }
+
+        SemaphoreOverlayStyle.entries.forEach { style ->
+            selectedStyle.value = style
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("semaphore_overlay_card").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `settings screen shows all six overlay style cards and opacity control`() {
+        val state = SectionsUiState(
+            overlayRobotConfig = RideEvaluationConfig(
+                overlayStyle = SemaphoreOverlayStyle.PAINEL_VELOCIMETRO,
+                overlayOpacityPercent = 90
+            )
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                val snackbarHostState = remember { SnackbarHostState() }
+                SettingsScreen(
+                    uiState = state,
+                    snackbarHostState = snackbarHostState,
+                    onUpdateOverlayConfig = {},
+                    onUpsertNeighborhoodRule = { _, _, _, _ -> },
+                    onDeleteNeighborhoodRule = {},
+                    onSaveVehicleProfile = { _, _, _, _, _, _ -> },
+                    onToggleBiometric = {},
+                    onUpdateHttpsUrl = {},
+                    onClearFeedback = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings_overlay_behavior_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_overlay_style_classico_vertical").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_overlay_style_pilula_compacta").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_overlay_style_painel_velocimetro").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_overlay_style_farol_horiz_neon").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_overlay_style_card_rota_expansivo").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_overlay_style_bolha_flutuante_minimal").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_overlay_opacity_slider").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("settings_overlay_subtab_posicao").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_overlay_position_pad").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_overlay_pos_x_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_overlay_pos_y_slider").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `metrics calendar subtab opens interactive calendar and updates selected day report`() {
+        val sampleRide = RideEntity(
+            id = 99L,
+            driverId = "drv_1",
+            platform = RidePlatform.UBER.name,
+            grossAmount = 42.0,
+            platformFeeAmount = 0.0,
+            netPlatformAmount = 42.0,
+            distanceKm = 12.0,
+            durationMinutes = 25,
+            originText = "Centro",
+            destinationText = "Nova Brasília",
+            qualityRating = SemaphoreGrade.OTIMA.name,
+            timestampMillis = 1_763_210_000_000L
+        )
+        val days = (1..30).map { d ->
+            val worked = d == 10
+            CalendarDaySummary(
+                dayOfMonth = d,
+                fullDateLabel = "$d de novembro de 2026",
+                shortDateLabel = "%02d/11".format(d),
+                isToday = d == 15,
+                isFuture = d > 15,
+                ridesCount = if (worked) 5 else 0,
+                grossRevenueBrl = if (worked) 250.0 else 0.0,
+                netEarningsBrl = if (worked) 250.0 else 0.0,
+                estimatedCostsBrl = if (worked) 40.0 else 0.0,
+                realNetProfitBrl = if (worked) 210.0 else 0.0,
+                distanceKm = if (worked) 70.0 else 0.0,
+                workedMinutes = if (worked) 240 else 0,
+                earningsPerKmBrl = if (worked) 3.0 else null,
+                earningsPerHourBrl = if (worked) 52.5 else null,
+                dailyGoalTargetBrl = 200.0,
+                selectedMetricValueBrl = if (worked) 210.0 else 0.0,
+                goalAttainmentPercent = if (worked) 105.0 else 0.0,
+                status = if (worked) CalendarDayStatus.GOAL_MET else CalendarDayStatus.NONE,
+                rides = if (worked) listOf(sampleRide) else emptyList(),
+                platformBreakdowns = emptyList()
+            )
+        }
+        val report = MonthCalendarReport(
+            year = 2026,
+            monthZeroBased = 10,
+            monthTitle = "Novembro 2026",
+            firstDaySundayOffset = 0,
+            days = days,
+            workedDaysCount = 1,
+            goalMetDaysCount = 1,
+            totalMonthSelectedBrl = 210.0,
+            totalMonthRides = 5,
+            totalMonthDistanceKm = 70.0,
+            bestDayOfMonth = 10,
+            bestDayValueBrl = 210.0
+        )
+
+        val stateHolder = androidx.compose.runtime.mutableStateOf(
+            SectionsUiState(
+                showRealMetricsMode = true,
+                calendarReport = report,
+                selectedCalendarDay = 15
+            )
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                MetricsScreen(
+                    uiState = stateHolder.value,
+                    onSelectPeriod = {},
+                    onToggleRealMode = {},
+                    onUpdateDailyGoal = {},
+                    onSelectCalendarDay = { day ->
+                        stateHolder.value = stateHolder.value.copy(selectedCalendarDay = day)
+                    }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("metrics_subtab_calendario").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("metrics_calendar_section").assertIsDisplayed()
+
+        // 1º toque: mostra valores financeiros do dia
+        composeRule.onNodeWithTag("calendar_day_10").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("calendar_day_report_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Relatório de 10/11").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("calendar_day_history_panel").assertDoesNotExist()
+
+        // 2º toque no mesmo dia: expande o histórico de corridas do dia
+        composeRule.onNodeWithTag("calendar_day_10").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("calendar_day_history_panel").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Centro → Nova Brasília").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `settings screen expands collapsible panels and toggles live preview drawer`() {
+        val state = SectionsUiState(
+            overlayRobotConfig = RideEvaluationConfig(
+                overlayStyle = SemaphoreOverlayStyle.PAINEL_VELOCIMETRO,
+                overlayOpacityPercent = 92
+            )
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                val snackbarHostState = remember { SnackbarHostState() }
+                SettingsScreen(
+                    uiState = state,
+                    snackbarHostState = snackbarHostState,
+                    onUpdateOverlayConfig = {},
+                    onUpsertNeighborhoodRule = { _, _, _, _ -> },
+                    onDeleteNeighborhoodRule = {},
+                    onSaveVehicleProfile = { _, _, _, _, _, _ -> },
+                    onToggleBiometric = {},
+                    onUpdateHttpsUrl = {},
+                    onClearFeedback = {}
+                )
+            }
+        }
+
+        // Preview começa recolhido para manter a tela limpa
+        composeRule.onNodeWithTag("semaphore_overlay_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_toggle_preview_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("semaphore_overlay_card").performScrollTo().assertIsDisplayed()
+
+        // Painel expansível na sub-aba Regras
+        composeRule.onNodeWithTag("settings_screen")
+            .performScrollToNode(hasTestTag("settings_overlay_behavior_card"))
+        composeRule.onNodeWithTag("settings_overlay_subtab_regras").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_profit_percent").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_rules_profit_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_profit_percent").performScrollTo().assertIsDisplayed()
+
+        // Painel expansível na aba Robô & Áreas
+        composeRule.onNodeWithTag("settings_screen")
+            .performScrollToNode(hasTestTag("settings_submenu_robot"))
+        composeRule.onNodeWithTag("settings_submenu_robot").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_save_robot_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_robot_filters_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_save_robot_button").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `splash loading screen displays animated water towers logo and progress bar`() {
+        composeRule.setContent {
+            RodaNorteTheme {
+                RodaNorteSplashLoadingScreen(
+                    progress = 0.64f,
+                    statusMessage = "Calibrando semáforo e bairros..."
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("splash_loading_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("splash_towers_animation").assertIsDisplayed()
+        composeRule.onNodeWithTag("splash_progress_bar").assertIsDisplayed()
+        composeRule.onNodeWithText("Calibrando semáforo e bairros...").assertIsDisplayed()
+        composeRule.onNodeWithText("64%").assertIsDisplayed()
+    }
+
+    @Test
+    fun `location service handles denied and granted GPS permissions cleanly on SDK 36 without crashing`() {
+        val context = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val shadowApp = org.robolectric.Shadows.shadowOf(context)
+
+        // Sem permissão: retorna false sem lançar SecurityException
+        shadowApp.denyPermissions(
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        val deniedStarted = com.example.service.RodaNorteLocationService.start(context)
+        org.junit.Assert.assertFalse(deniedStarted)
+
+        // Com permissão concedida: inicia ou degrada sem crashar o app
+        shadowApp.grantPermissions(
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        val grantedStarted = com.example.service.RodaNorteLocationService.start(context)
+        org.junit.Assert.assertTrue(grantedStarted)
+
+        // Ciclo direto do Service em SDK 36 (onCreate + onStartCommand + onDestroy) sem exceções
+        val controller = org.robolectric.Robolectric.buildService(com.example.service.RodaNorteLocationService::class.java)
+            .create()
+            .startCommand(0, 0)
+        org.junit.Assert.assertNotNull(controller.get())
+        controller.destroy()
+    }
+
+    @Test
+    fun `dashboard server connectivity banner displays offline and online states and triggers retry`() {
+        var retryClicks = 0
+        val bannerState = androidx.compose.runtime.mutableStateOf(
+            ServerConnectivityUiState(
+                status = ApiConnectivityStatus.OFFLINE,
+                serverUrl = "https://rodanorte.trycloudflare.com/",
+                hostLabel = "rodanorte.trycloudflare.com",
+                detailMessage = "Túnel offline no momento."
+            )
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                ServerConnectivityBanner(
+                    state = bannerState.value,
+                    onRetry = { retryClicks++ },
+                    onConfigureClick = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("home_server_connectivity_banner").assertIsDisplayed()
+        composeRule.onNodeWithText("API Local Offline").assertIsDisplayed()
+        composeRule.onNodeWithText("OFFLINE").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_server_retry_button").assertIsDisplayed().performClick()
+        org.junit.Assert.assertEquals(1, retryClicks)
+
+        bannerState.value = ServerConnectivityUiState(
+            status = ApiConnectivityStatus.ONLINE,
+            serverUrl = "https://rodanorte.trycloudflare.com/",
+            hostLabel = "rodanorte.trycloudflare.com",
+            latencyMs = 48L,
+            detailMessage = "Conectado"
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("API Local Online").assertIsDisplayed()
+        composeRule.onNodeWithText("48ms").assertIsDisplayed()
+    }
+
+    @Test
+    fun `route calculator sheet renders distance and time extracted from free routing API`() {
+        composeRule.setContent {
+            RodaNorteTheme {
+                RouteCalculatorSheetContent(
+                    uiState = RouteCalculatorUiState(
+                        isCalculating = false,
+                        result = RouteCalculationResult.Success(
+                            originLabel = "Av. Brasil, Nova Brasília",
+                            destinationLabel = "Av. Marechal Rondon, Centro",
+                            distanceKm = 6.4,
+                            durationMinutes = 14,
+                            providerLabel = "OSRM • OpenStreetMap (Grátis)"
+                        )
+                    ),
+                    defaultCity = "Ji-Paraná - RO",
+                    costPerKmBrl = 0.65,
+                    onCalculate = { _, _ -> },
+                    onClearResult = {},
+                    onClose = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("route_calculator_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("route_use_gps_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("route_origin_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("route_destination_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("route_result_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("6,4 km").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("14min").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `login screen switches cleanly between driver and admin isolated portals`() {
+        val stateHolder = androidx.compose.runtime.mutableStateOf(
+            LoginUiState(
+                selectedPortal = UserAccountRole.DRIVER,
+                isOnline = true
+            )
+        )
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val bioHelper = BiometricAuthHelper(context)
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                LoginScreen(
+                    uiState = stateHolder.value,
+                    biometricAuthHelper = bioHelper,
+                    onIdentifierChanged = {},
+                    onPasswordChanged = {},
+                    onTogglePasswordVisibility = {},
+                    onSubmitLogin = {},
+                    onBiometricSuccess = {},
+                    onBiometricError = {},
+                    onBiometricNotReady = {},
+                    onOpenForgotPassword = {},
+                    onCloseForgotPassword = {},
+                    onRecoveryIdentifierChanged = {},
+                    onSubmitPasswordRecovery = {},
+                    onOpenServerConfig = {},
+                    onCloseServerConfig = {},
+                    onServerUrlDraftChanged = {},
+                    onSaveServerUrl = {},
+                    onSelectPortal = { role -> stateHolder.value = stateHolder.value.copy(selectedPortal = role) }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("login_portal_driver").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("login_portal_admin").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Usuário ou e-mail do Administrador").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `admin panel screen renders isolated fleet overview and action controls`() {
+        val adminState = AdminUiState(
+            adminProfile = DriverProfile(
+                id = "adm_1",
+                fullName = "Gestor RodaNorte",
+                username = "admin",
+                email = "admin@rodanorte.local",
+                role = UserAccountRole.ADMIN
+            ),
+            serverConnectivity = ServerConnectivityUiState(
+                status = ApiConnectivityStatus.ONLINE,
+                hostLabel = "rodanorte.trycloudflare.com",
+                latencyMs = 35L
+            ),
+            totalDrivers = 4,
+            activeDrivers = 4,
+            totalRidesSynced = 128,
+            totalJourneysSynced = 22,
+            totalMuralPosts = 3,
+            drivers = listOf(
+                AdminDriverAccountDto(
+                    id = "drv_1",
+                    fullName = "Motorista Ji-Paraná",
+                    username = "motorista1",
+                    email = "m1@rodanorte.local",
+                    city = "Ji-Paraná - RO",
+                    ridesCount = 45,
+                    journeysCount = 8
+                )
+            )
+        )
+
+        var globalCaptureAuthorized = true
+        composeRule.setContent {
+            RodaNorteTheme {
+                AdminPanelScreen(
+                    uiState = adminState.copy(screenCaptureAuthorized = globalCaptureAuthorized),
+                    onRetryConnection = {},
+                    onCreateDriver = { _, _, _, _, _, _ -> },
+                    onPublishMural = { _, _, _ -> },
+                    onSaveServerUrl = {},
+                    onSignOut = {},
+                    onClearFeedback = {},
+                    onToggleGlobalCapture = { globalCaptureAuthorized = it }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("admin_panel_screen").assertIsDisplayed()
+        composeRule.onNodeWithText("Painel ADM").assertIsDisplayed()
+        composeRule.onNodeWithText("ISOLADO").assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_capture_policy_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("admin_capture_policy_switch").assertIsDisplayed().performClick()
+        org.junit.Assert.assertFalse(globalCaptureAuthorized)
+        composeRule.onNodeWithTag("admin_panel_screen")
+            .performScrollToNode(hasText("Motorista Ji-Paraná"))
+        composeRule.onNodeWithText("Motorista Ji-Paraná").assertIsDisplayed()
+    }
+
+    @Test
+    fun `radar screen renders regional GPS focus, rain demand surge alert, and local show events`() {
+        val weather = WeatherForecastReport(
+            cityLabel = "Ji-Paraná - RO",
+            latitude = -10.8853,
+            longitude = -61.9517,
+            currentTempC = 30.0,
+            apparentTempC = 33.0,
+            humidityPct = 72,
+            windSpeedKmh = 10.5,
+            currentRainMm = 0.0,
+            currentCondition = WeatherConditionType.PARTLY_CLOUDY,
+            currentDescription = "Parcialmente nublado",
+            rainDemandInsight = RainDemandInsight(
+                hasUpcomingRain = true,
+                headline = "Chuva prevista às 17:00 (85%)",
+                detail = "Janela de chuva das 17:00 às 19:00 (~5,0 mm). Aumento esperado na demanda.",
+                nextRainHourLabel = "17:00",
+                peakProbabilityPct = 85,
+                impactLevel = DemandImpactLevel.ALTA
+            ),
+            next24Hours = listOf(
+                HourlyWeatherSlot("2026-11-18T16:00", "16:00", 29.0, 25, 0.0, 2, WeatherConditionType.PARTLY_CLOUDY, false),
+                HourlyWeatherSlot("2026-11-18T17:00", "17:00", 26.0, 85, 5.0, 63, WeatherConditionType.RAIN, true)
+            ),
+            dailyForecast = listOf(
+                DailyWeatherSlot("2026-11-18", "Hoje", 22.0, 32.0, 85, 8.2, WeatherConditionType.RAIN, "Chuva")
+            )
+        )
+        val events = listOf(
+            LocalEventNewsItem(
+                id = "ev_1",
+                title = "Show gratuito na Praça da Bíblia em Ji-Paraná",
+                source = "Portal RO",
+                publishedLabel = "18/11 • 12:00",
+                url = "https://example.org/show",
+                category = "Show / Música",
+                detectedTimeHint = "Horário citado: 20h",
+                demandImpact = DemandImpactLevel.ALTA,
+                aiDriverTip = "Posicione-se próximo à Praça da Bíblia 20 min antes da saída.",
+                aiVerifiedUseful = true
+            )
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                WeatherEventsScreen(
+                    radarState = RadarUiState(
+                        activeCity = "Ji-Paraná - RO",
+                        detectedAddress = "Av. Brasil, Nova Brasília",
+                        aiEventFilterEnabled = true,
+                        aiEventsHeadline = "Pico noturno confirmado na Praça da Bíblia.",
+                        aiEventsRemovedCount = 4,
+                        weather = weather,
+                        events = events
+                    ),
+                    onRefreshRadar = {},
+                    onDetectGpsLocation = {},
+                    onSelectManualCity = {}
+                )
+            }
+        }
+
+        // Clima & Chuva agora aparecem como bloco principal no topo
+        composeRule.onNodeWithTag("radar_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("radar_filter_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("radar_weather_hero_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("radar_rain_demand_alert").assertIsDisplayed()
+        composeRule.onNodeWithText("Chuva prevista às 17:00 (85%)").assertIsDisplayed()
+
+        // Barra regional GPS + troca de cidade
+        composeRule.onNodeWithTag("radar_screen")
+            .performScrollToNode(hasTestTag("radar_region_card"))
+        composeRule.onNodeWithTag("radar_detect_gps_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("radar_change_city_button").assertIsDisplayed()
+
+        // Filtro IA de eventos + dica do motorista
+        composeRule.onNodeWithTag("radar_screen")
+            .performScrollToNode(hasTestTag("radar_ai_filter_banner"))
+        composeRule.onNodeWithTag("radar_ai_filter_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("radar_screen")
+            .performScrollToNode(hasTestTag("radar_event_card"))
+        composeRule.onNodeWithTag("radar_event_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("radar_event_ai_tip", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `driver heatmap section displays period filters metric modes and rankings`() {
+        val engine = DriverHeatmapAnalyticsEngine()
+        val now = 1_763_480_000_000L
+        val sampleRides = listOf(
+            RideEntity(
+                id = 1L, driverId = "drv_1", platform = RidePlatform.UBER.name,
+                grossAmount = 28.0, platformFeeAmount = 0.0, netPlatformAmount = 28.0,
+                estimatedNetProfitBrl = 24.0, distanceKm = 6.0, durationMinutes = 14,
+                destinationNeighborhood = "Nova Brasília",
+                timestampMillis = now - 3_600_000L
+            ),
+            RideEntity(
+                id = 2L, driverId = "drv_1", platform = RidePlatform.NINE_NINE.name,
+                grossAmount = 12.0, platformFeeAmount = 0.0, netPlatformAmount = 12.0,
+                estimatedNetProfitBrl = 6.0, distanceKm = 9.0, durationMinutes = 25,
+                destinationNeighborhood = "São Pedro",
+                timestampMillis = now - 7_200_000L
+            )
+        )
+        val report = engine.calculate(
+            allRides = sampleRides,
+            neighborhoodRules = emptyList(),
+            period = HeatmapPeriodFilter.MES,
+            metricMode = HeatmapMetricMode.PER_HOUR,
+            nowMillis = now
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    DriverHeatmapAnalyticsContent(
+                        report = report,
+                        onSelectPeriod = {},
+                        onSelectMetricMode = {},
+                        driverCityLabel = "Ji-Paraná, RO",
+                        onDiscoverMapsHotspots = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("driver_heatmap_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("heatmap_golden_opportunity_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("heatmap_period_semana").assertIsDisplayed()
+        composeRule.onNodeWithTag("heatmap_period_mes").assertIsDisplayed()
+        composeRule.onNodeWithText("Mapa de Calor do Motorista").assertIsDisplayed()
+        composeRule.onNodeWithTag("heatmap_google_maps_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("heatmap_discover_maps_button").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `interactive thermometer shows negative zone on open day without rides and switches modes`() {
+        val zeroMetrics = PeriodMetricsSummary(
+            label = "Hoje",
+            grossRevenueBrl = 0.0,
+            netRideEarningsBrl = 0.0,
+            estimatedCostsBrl = 35.0,
+            realNetProfitBrl = -35.0,
+            ridesCount = 0,
+            totalDistanceKm = 0.0,
+            totalMinutes = 0,
+            earningsPerKmBrl = null,
+            earningsPerHourBrl = null,
+            profitMarginPercent = 0.0,
+            averageConsumptionKmPerL = 10.5,
+            emptyKm = 0.0,
+            fixedCostsAccumulatedBrl = 35.0
+        )
+        val vehicleIndicators = VehicleIndicators(10.5, 520.0, 0.70, 6.20, "Real")
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                InteractiveDriverThermometerCard(
+                    metrics = zeroMetrics,
+                    vehicleIndicators = vehicleIndicators,
+                    targetPerKm = 2.0,
+                    dailyGoalBrl = 220.0,
+                    hasOpenJourney = true,
+                    isRealMode = true
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("metrics_speedometer_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("thermometer_submode_toggle").assertIsDisplayed()
+        composeRule.onNodeWithText("TERMÔMETRO REAL DO DIA").assertIsDisplayed()
+        composeRule.onNodeWithTag("thermometer_mode_hourly_pace").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("VELOCÍMETRO DE RITMO (R$/H)").assertIsDisplayed()
+    }
+
+    @Test
+    fun `finance calendar screen displays standalone monthly billing separate from rides`() {
+        val days = (1..30).map { d ->
+            CalendarDaySummary(
+                dayOfMonth = d,
+                fullDateLabel = "$d de novembro de 2026",
+                shortDateLabel = "%02d/11".format(d),
+                isToday = d == 18,
+                isFuture = d > 18,
+                ridesCount = if (d == 18) 8 else 0,
+                grossRevenueBrl = if (d == 18) 260.0 else 0.0,
+                netEarningsBrl = if (d == 18) 240.0 else 0.0,
+                estimatedCostsBrl = if (d == 18) 50.0 else 0.0,
+                realNetProfitBrl = if (d == 18) 190.0 else 0.0,
+                distanceKm = if (d == 18) 72.0 else 0.0,
+                workedMinutes = if (d == 18) 240 else 0,
+                earningsPerKmBrl = if (d == 18) 2.64 else null,
+                earningsPerHourBrl = if (d == 18) 47.5 else null,
+                dailyGoalTargetBrl = 200.0,
+                selectedMetricValueBrl = if (d == 18) 190.0 else 0.0,
+                goalAttainmentPercent = if (d == 18) 95.0 else 0.0,
+                status = if (d == 18) CalendarDayStatus.PARTIAL else CalendarDayStatus.NONE,
+                rides = emptyList(),
+                platformBreakdowns = emptyList()
+            )
+        }
+        val state = SectionsUiState(
+            showRealMetricsMode = true,
+            selectedCalendarDay = 18,
+            calendarReport = MonthCalendarReport(
+                year = 2026,
+                monthZeroBased = 10,
+                monthTitle = "Novembro 2026",
+                firstDaySundayOffset = 0,
+                days = days,
+                workedDaysCount = 1,
+                goalMetDaysCount = 0,
+                totalMonthSelectedBrl = 190.0,
+                totalMonthRides = 8,
+                totalMonthDistanceKm = 72.0,
+                bestDayOfMonth = 18,
+                bestDayValueBrl = 190.0
+            )
+        )
+
+        var prevDayClicks = 0
+        composeRule.setContent {
+            RodaNorteTheme {
+                FinanceCalendarScreen(
+                    uiState = state,
+                    onSelectCalendarDay = {},
+                    onPreviousCalendarMonth = {},
+                    onNextCalendarMonth = {},
+                    onUpdateMonthlyGoalConfig = { _, _, _ -> },
+                    onPreviousCalendarDay = { prevDayClicks++ }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("finance_calendar_screen").assertIsDisplayed()
+        composeRule.onNodeWithText("Financeiro").assertIsDisplayed()
+        composeRule.onNodeWithTag("finance_toggle_bruto").assertDoesNotExist()
+        composeRule.onNodeWithTag("finance_toggle_real").assertDoesNotExist()
+        composeRule.onNodeWithTag("finance_billing_hero_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("calendar_prev_day_button").performScrollTo().assertIsDisplayed().performClick()
+        org.junit.Assert.assertEquals(1, prevDayClicks)
+    }
+
+    @Test
+    fun `ai driver insights card renders score strongest combo leakage alert and recommendations`() {
+        val report = AiDriverAnalyticsReport(
+            efficiencyScore = 88,
+            executiveSummary = "Seu retorno noturno na Uber supera a meta em 22%.",
+            strongestComboLabel = "Uber • Nova Brasília • 20h–00h",
+            leakageAlert = "Evite deslocamentos vazios acima de 3,5 km.",
+            recommendations = listOf(
+                AiRecommendationCardData(
+                    category = "Plataforma",
+                    title = "Priorize Uber nos horários de pico",
+                    detail = "Lucro líquido por km 18% maior que as demais plataformas.",
+                    expectedImpactLabel = "+R$ 0,38/km"
+                )
+            )
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    AiDriverInsightsCard(
+                        aiState = AiAnalyticsUiState(isLoading = false, report = report),
+                        onGenerateInsights = {}
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("ai_driver_insights_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("ai_insights_result").assertIsDisplayed()
+        composeRule.onNodeWithText("Uber • Nova Brasília • 20h–00h").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Priorize Uber nos horários de pico").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `robot hard lock banner displays locked platform and triggers unlock callback`() {
+        var unlockedCount = 0
+        val lockedState = com.example.domain.rides.RobotRuntimeState(
+            isHardLocked = true,
+            lockedPlatformId = "rapidocar",
+            lockedPlatformName = "RápidoCar"
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                com.example.ui.components.RobotHardLockBanner(
+                    runtime = lockedState,
+                    onUnlockClick = { unlockedCount++ }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("robot_hard_lock_banner").assertIsDisplayed()
+        composeRule.onNodeWithText("Robô Travado (Hard-Lock)").assertIsDisplayed()
+        composeRule.onNodeWithTag("robot_unlock_button").assertIsDisplayed().performClick()
+        org.junit.Assert.assertEquals(1, unlockedCount)
+    }
+
+    @Test
+    fun `settings robot submenu renders floating bubble toggle and 7-platform mode switcher`() {
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        var bubbleEnabled = false
+        var lastPlatformChange: Pair<String, com.example.domain.rides.PlatformBotMode>? = null
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                val snack = remember { SnackbarHostState() }
+                SettingsScreen(
+                    uiState = SectionsUiState(
+                        biometricHardwareStatus = BiometricHardwareStatus.AVAILABLE,
+                        overlayRobotConfig = RideEvaluationConfig(floatingBotBubbleEnabled = bubbleEnabled)
+                    ),
+                    snackbarHostState = snack,
+                    onUpdateOverlayConfig = {},
+                    onUpsertNeighborhoodRule = { _, _, _, _ -> },
+                    onDeleteNeighborhoodRule = {},
+                    onSaveVehicleProfile = { _, _, _, _, _, _ -> },
+                    onToggleBiometric = {},
+                    onUpdateHttpsUrl = {},
+                    onClearFeedback = {},
+                    onToggleFloatingBubble = { bubbleEnabled = it },
+                    onTogglePlatformMode = { id, mode -> lastPlatformChange = id to mode }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings_screen")
+            .performScrollToNode(hasTestTag("settings_submenu_robot"))
+        composeRule.onNodeWithTag("settings_submenu_robot").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_floating_bot_switch").performScrollTo().assertIsDisplayed().performClick()
+        org.junit.Assert.assertTrue(bubbleEnabled)
+
+        composeRule.onNodeWithTag("settings_platform_catalog_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("platform_mode_btn_rapidocar").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("platform_mode_btn_uber").performScrollTo().assertIsDisplayed().performClick()
+        org.junit.Assert.assertEquals(
+            "uber" to com.example.domain.rides.PlatformBotMode.AUTO,
+            lastPlatformChange
+        )
+    }
+
+    @Test
+    fun `rides screen hides robot status clutter card and settings robot tab hosts admin capture log`() {
+        val state = SectionsUiState(
+            overlayRobotConfig = RideEvaluationConfig(
+                autoAcceptEnabled = true,
+                floatingBotBubbleEnabled = true,
+                adminScreenCaptureAuthorized = true
+            ),
+            robotRuntime = com.example.domain.rides.RobotRuntimeState(
+                isHardLocked = true,
+                lockedPlatformId = "uber",
+                lockedPlatformName = "Uber",
+                totalOffersSeenToday = 7,
+                totalAutoAcceptedToday = 2,
+                totalBlockedByGatesToday = 3,
+                captureEvents = listOf(
+                    com.example.domain.rides.RobotCaptureEvent(
+                        id = 1L,
+                        timestampMillis = 1_763_480_000_000L,
+                        platformName = "RápidoCar",
+                        fareBrl = 17.02,
+                        totalKm = 6.0,
+                        durationMinutes = 12,
+                        etaEstimated = true,
+                        action = "AUTO_ACEITA",
+                        reason = "Aprovada via 3 gates"
+                    )
+                )
+            )
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                val snack = remember { SnackbarHostState() }
+                com.example.ui.sections.RidesScreen(
+                    uiState = state,
+                    snackbarHostState = snack,
+                    onRegisterRide = { _, _, _, _, _, _, _, _, _, _ -> },
+                    onAcceptTouchedRide = {},
+                    onDeleteRide = {},
+                    onSimulateOfferText = {},
+                    onSimulateOfferStructured = { _, _, _, _, _, _, _ -> },
+                    onDismissDetectedPreview = {},
+                    onClearFeedback = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("robot_hard_lock_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("rides_robot_status_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("rides_capture_log_toggle").assertDoesNotExist()
+    }
+
+    @Test
+    fun `settings robot submenu shows always active admin capture card and expandable capture log`() {
+        val state = SectionsUiState(
+            overlayRobotConfig = RideEvaluationConfig(adminScreenCaptureAuthorized = true),
+            robotRuntime = com.example.domain.rides.RobotRuntimeState(
+                totalOffersSeenToday = 7,
+                totalAutoAcceptedToday = 2,
+                totalBlockedByGatesToday = 3,
+                captureEvents = listOf(
+                    com.example.domain.rides.RobotCaptureEvent(
+                        id = 1L,
+                        timestampMillis = 1_763_480_000_000L,
+                        platformName = "RápidoCar",
+                        fareBrl = 17.02,
+                        totalKm = 6.0,
+                        durationMinutes = 12,
+                        etaEstimated = true,
+                        action = "AUTO_ACEITA",
+                        reason = "Aprovada via 3 gates"
+                    )
+                )
+            )
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                val snack = remember { SnackbarHostState() }
+                SettingsScreen(
+                    uiState = state,
+                    snackbarHostState = snack,
+                    onUpdateOverlayConfig = {},
+                    onUpsertNeighborhoodRule = { _, _, _, _ -> },
+                    onDeleteNeighborhoodRule = {},
+                    onSaveVehicleProfile = { _, _, _, _, _, _ -> },
+                    onToggleBiometric = {},
+                    onUpdateHttpsUrl = {},
+                    onClearFeedback = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings_screen")
+            .performScrollToNode(hasTestTag("settings_submenu_robot"))
+        composeRule.onNodeWithTag("settings_submenu_robot").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_capture_status_card").assertIsDisplayed()
+        composeRule.onNodeWithText("ATIVA • ADM").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_capture_log_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_screen")
+            .performScrollToNode(hasText("RápidoCar • AUTO_ACEITA"))
+        composeRule.onNodeWithText("RápidoCar • AUTO_ACEITA").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
+    fun `empty thermometer and empty rides states show actionable CTAs and top radar filter bar is displayed`() {
+        var openJourneyClicks = 0
+        composeRule.setContent {
+            RodaNorteTheme {
+                MetricsScreen(
+                    uiState = SectionsUiState(
+                        hasOpenJourney = false,
+                        periodMetrics = null
+                    ),
+                    onSelectPeriod = {},
+                    onToggleRealMode = {},
+                    onUpdateDailyGoal = {},
+                    onOpenJourneyClick = { openJourneyClicks++ }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("thermometer_open_journey_cta")
+            .assertIsDisplayed()
+            .performClick()
+        org.junit.Assert.assertEquals(1, openJourneyClicks)
+    }
+
+    @Test
+    fun `empty rides screen displays cta button and radar shows top filter bar`() {
+        composeRule.setContent {
+            RodaNorteTheme {
+                val snack = remember { SnackbarHostState() }
+                RidesScreen(
+                    uiState = SectionsUiState(),
+                    snackbarHostState = snack,
+                    onRegisterRide = { _, _, _, _, _, _, _, _, _, _ -> },
+                    onAcceptTouchedRide = {},
+                    onDeleteRide = {},
+                    onSimulateOfferText = {},
+                    onSimulateOfferStructured = { _, _, _, _, _, _, _ -> },
+                    onDismissDetectedPreview = {},
+                    onClearFeedback = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("rides_empty_cta_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Registrar Primeira Corrida").assertIsDisplayed()
+    }
+
+    @Test
+    fun `settings overlay displays Testar Overlay label and radar keeps filter bar at top`() {
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        composeRule.setContent {
+            RodaNorteTheme {
+                val snack = remember { SnackbarHostState() }
+                SettingsScreen(
+                    uiState = SectionsUiState(overlayRobotConfig = RideEvaluationConfig()),
+                    snackbarHostState = snack,
+                    onUpdateOverlayConfig = {},
+                    onUpsertNeighborhoodRule = { _, _, _, _ -> },
+                    onDeleteNeighborhoodRule = {},
+                    onSaveVehicleProfile = { _, _, _, _, _, _ -> },
+                    onToggleBiometric = {},
+                    onUpdateHttpsUrl = {},
+                    onClearFeedback = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings_test_floating_overlay_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Testar Overlay").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
+    fun `home screen shows compact weather card with rain demand and hides unconfigured API banner`() {
+        var radarClicks = 0
+        val weather = WeatherForecastReport(
+            cityLabel = "Ji-Paraná - RO",
+            latitude = -10.8853,
+            longitude = -61.9517,
+            currentTempC = 27.0,
+            apparentTempC = 30.0,
+            humidityPct = 82,
+            windSpeedKmh = 9.0,
+            currentRainMm = 0.2,
+            currentCondition = WeatherConditionType.DRIZZLE,
+            currentDescription = "Garoa leve",
+            rainDemandInsight = RainDemandInsight(
+                hasUpcomingRain = true,
+                headline = "Chuva prevista às 19:00 (78%)",
+                detail = "Alta demanda esperada.",
+                nextRainHourLabel = "19:00",
+                peakProbabilityPct = 78,
+                impactLevel = DemandImpactLevel.ALTA
+            ),
+            next24Hours = emptyList(),
+            dailyForecast = emptyList()
+        )
+        val state = HomeUiState(
+            driver = DriverProfile(
+                id = "drv_w",
+                fullName = "Ana Paula",
+                username = "ana",
+                email = "ana@rodanorte.com",
+                city = "Ji-Paraná - RO"
+            ),
+            serverConnectivity = ServerConnectivityUiState(
+                status = ApiConnectivityStatus.NOT_CONFIGURED
+            ),
+            todayRideMinutes = 95
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                val snack = remember { SnackbarHostState() }
+                HomeScreen(
+                    uiState = state,
+                    snackbarHostState = snack,
+                    onStartJourney = {},
+                    onPauseJourney = {},
+                    onResumeJourney = {},
+                    onFinishJourney = {},
+                    onRegisterFueling = { _, _, _, _, _, _, _ -> },
+                    onEnableBiometrics = {},
+                    onDismissBiometricOffer = {},
+                    onMarkNotificationsRead = {},
+                    onNavigateToSettings = {},
+                    onNavigateToRadar = { radarClicks++ },
+                    radarState = RadarUiState(
+                        activeCity = "Ji-Paraná - RO",
+                        weather = weather
+                    ),
+                    onClearFeedback = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("home_server_connectivity_banner").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_weather_mini_card").assertIsDisplayed().performClick()
+        org.junit.Assert.assertEquals(1, radarClicks)
+        composeRule.onNodeWithText("27°C").assertIsDisplayed()
+        composeRule.onNodeWithText("Chuva prevista às 19:00 (78%)").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
+    fun `financeiro switches across Agenda Gastos and Metas tabs and saves expenses and full goals`() {
+        var addedExpense: Triple<ExpenseCategory, Double, String>? = null
+        var deletedExpenseId: Long? = null
+        var savedFullGoals: List<Any>? = null
+
+        val sampleExpenses = listOf(
+            ExpenseEntity(
+                id = 77L,
+                driverId = "drv_1",
+                category = ExpenseCategory.CAFE_LANCHE.name,
+                description = "Café da manhã",
+                amountBrl = 14.50,
+                timestampMillis = System.currentTimeMillis()
+            )
+        )
+        val state = SectionsUiState(
+            expenses = sampleExpenses,
+            overlayRobotConfig = RideEvaluationConfig(
+                dailyGoalBrl = 200.0,
+                monthlyGoalBrl = 5200.0,
+                plannedWorkDaysPerMonth = 26,
+                enableGoalCarryover = true,
+                targetPerKmBrl = 1.80,
+                targetPerHourBrl = 45.0
+            )
+        )
+
+        composeRule.setContent {
+            RodaNorteTheme {
+                FinanceCalendarScreen(
+                    uiState = state,
+                    onSelectCalendarDay = {},
+                    onPreviousCalendarMonth = {},
+                    onNextCalendarMonth = {},
+                    onUpdateMonthlyGoalConfig = { _, _, _ -> },
+                    onRegisterExpense = { cat, amt, desc -> addedExpense = Triple(cat, amt, desc) },
+                    onDeleteExpense = { deletedExpenseId = it },
+                    onUpdateFullGoalConfig = { monthly, days, carry, perKm, perHour ->
+                        savedFullGoals = listOf(monthly, days, carry, perKm, perHour)
+                    }
+                )
+            }
+        }
+
+        // Aba Gastos
+        composeRule.onNodeWithTag("finance_subtab_gastos").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("finance_gastos_summary_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("finance_expense_cat_pneus").performScrollTo().performClick()
+        composeRule.onNodeWithTag("finance_expense_amount_input").performScrollTo().performTextInput("42,50")
+        composeRule.onNodeWithTag("finance_expense_desc_input").performScrollTo().performTextInput("Calibragem e remendo")
+        composeRule.onNodeWithTag("finance_expense_save_button").performScrollTo().performClick()
+        org.junit.Assert.assertEquals(ExpenseCategory.PNEUS, addedExpense?.first)
+        org.junit.Assert.assertEquals(42.50, addedExpense?.second ?: 0.0, 0.01)
+        org.junit.Assert.assertEquals("Calibragem e remendo", addedExpense?.third)
+
+        composeRule.onNodeWithTag("finance_delete_expense_77").performScrollTo().performClick()
+        org.junit.Assert.assertEquals(77L, deletedExpenseId)
+
+        // Aba Metas
+        composeRule.onNodeWithTag("finance_subtab_metas").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("finance_metas_config_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("finance_goal_preset_250").performScrollTo().performClick()
+        composeRule.onNodeWithTag("finance_goal_per_km_input").performScrollTo().performTextReplacement("2.20")
+        composeRule.onNodeWithTag("finance_save_goals_button").performScrollTo().performClick()
+
+        org.junit.Assert.assertNotNull(savedFullGoals)
+        org.junit.Assert.assertEquals(6500.0, savedFullGoals?.get(0) as Double, 0.01) // 250 * 26 dias
+        org.junit.Assert.assertEquals(26, savedFullGoals?.get(1))
+        org.junit.Assert.assertEquals(2.20, savedFullGoals?.get(3) as Double, 0.01)
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "RodaPro 2.0 — Painel Administrativo RodaNorte",
+  "description": "Painel administrativo SaaS para gestão de motoristas, licenças criptográficas, plataformas, prints de ofertas, telemetria e OTA do RodaPro 2.0 (RodaNorte) em Ji-Paraná/RO.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

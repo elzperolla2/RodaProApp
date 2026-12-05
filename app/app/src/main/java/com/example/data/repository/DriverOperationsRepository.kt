@@ -1,0 +1,1064 @@
+package com.example.data.repository
+
+import com.example.core.network.CaptureUploadRequestDto
+import com.example.core.network.EnrouteDecisionDto
+import com.example.core.network.EnroutePlanRequestDto
+import com.example.core.network.FuelingSyncDto
+import com.example.core.network.HttpsClientFactory
+import com.example.core.network.JourneySyncDto
+import com.example.core.network.NetworkMonitor
+import com.example.core.network.PlatformLogoCache
+import com.example.core.network.RideSyncDto
+import com.example.core.security.SecureSessionStore
+import com.example.data.local.CaptureSource
+import com.example.data.local.DaySessionStore
+import com.example.data.local.ExpenseCategory
+import com.example.data.local.ExpenseDao
+import com.example.data.local.ExpenseEntity
+import com.example.data.local.FuelingDao
+import com.example.data.local.FuelingEntity
+import com.example.data.local.GpsTrackDao
+import com.example.data.local.JourneyDao
+import com.example.data.local.JourneyDistanceSource
+import com.example.data.local.JourneyEntity
+import com.example.data.local.JourneyStatus
+import com.example.data.local.MaintenanceCategory
+import com.example.data.local.MaintenanceDao
+import com.example.data.local.MaintenanceItemEntity
+import com.example.data.local.MaintenanceLogEntity
+import com.example.data.local.MuralDao
+import com.example.data.local.MuralPostEntity
+import com.example.data.local.NeighborhoodRuleDao
+import com.example.data.local.NeighborhoodRuleEntity
+import com.example.data.local.NotificationDao
+import com.example.data.local.NotificationEntity
+import com.example.data.local.OverlayRobotConfigStore
+import com.example.data.local.RideDao
+import com.example.data.local.RideEntity
+import com.example.data.local.RidePlatform
+import com.example.data.local.SyncStatus
+import com.example.data.local.VehicleProfileDao
+import com.example.data.local.VehicleProfileEntity
+import com.example.data.local.VehiclePropulsionType
+import com.example.domain.financial.FinancialEngine
+import com.example.domain.financial.MonthlyGoalAndProjectionEngine
+import com.example.domain.journey.JourneyStateMachine
+import com.example.domain.journey.JourneyTransitionResult
+import com.example.domain.journey.OdometerInput
+import com.example.domain.maintenance.MaintenanceEngine
+import com.example.domain.rides.NeighborhoodRisk
+import com.example.domain.rides.OverlayRegistrationMode
+import com.example.domain.rides.ParsedRideOffer
+import com.example.domain.rides.RideEvaluationConfig
+import com.example.domain.rides.RideEvaluationEngine
+import com.example.domain.rides.RideEvaluationResult
+import com.example.domain.rides.RideRecordState
+import com.example.domain.rides.RideTextAndRouteParser
+import com.example.domain.rides.SemaphoreGrade
+import com.example.domain.rides.TextNormalizer
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+
+sealed class OperationFeedback {
+    data class Success(val message: String) : OperationFeedback()
+    data class Error(val message: String) : OperationFeedback()
+}
+
+data class DetectedOfferOutcome(
+    val rideId: Long,
+    val offer: ParsedRideOffer,
+    val evaluation: RideEvaluationResult,
+    val savedState: RideRecordState,
+    val config: RideEvaluationConfig
+)
+
+private val backgroundScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+class DriverOperationsRepository(
+    private val journeyDao: JourneyDao,
+    private val gpsTrackDao: GpsTrackDao,
+    private val fuelingDao: FuelingDao,
+    private val rideDao: RideDao,
+    private val neighborhoodRuleDao: NeighborhoodRuleDao,
+    private val vehicleProfileDao: VehicleProfileDao,
+    private val maintenanceDao: MaintenanceDao,
+    private val notificationDao: NotificationDao,
+    private val muralDao: MuralDao,
+    private val expenseDao: ExpenseDao,
+    private val overlayRobotConfigStore: OverlayRobotConfigStore,
+    private val sessionStore: SecureSessionStore,
+    private val networkMonitor: NetworkMonitor,
+    private val httpsClientFactory: HttpsClientFactory,
+    private val daySessionStore: DaySessionStore? = null,
+    val journeyStateMachine: JourneyStateMachine = JourneyStateMachine(),
+    val financialEngine: FinancialEngine = FinancialEngine(),
+    val monthlyGoalEngine: MonthlyGoalAndProjectionEngine = MonthlyGoalAndProjectionEngine(),
+    val maintenanceEngine: MaintenanceEngine = MaintenanceEngine(),
+    val rideEvaluationEngine: RideEvaluationEngine = RideEvaluationEngine(),
+    val rideTextParser: RideTextAndRouteParser = RideTextAndRouteParser()
+) {
+    fun observeCurrentOpenJourney(driverId: String): Flow<JourneyEntity?> =
+        journeyDao.observeCurrentOpenJourney(driverId)
+
+    fun observeJourneys(driverId: String): Flow<List<JourneyEntity>> =
+        journeyDao.observeJourneys(driverId)
+
+    fun observeFuelings(driverId: String): Flow<List<FuelingEntity>> =
+        fuelingDao.observeFuelings(driverId)
+
+    fun observeLatestFueling(driverId: String): Flow<FuelingEntity?> =
+        fuelingDao.observeLatestFueling(driverId)
+
+    fun observeRides(driverId: String): Flow<List<RideEntity>> =
+        rideDao.observeRides(driverId)
+
+    fun observeTodayRegisteredRides(driverId: String): Flow<List<RideEntity>> =
+        rideDao.observeTodayRegisteredRides(driverId, financialEngine.startOfTodayMillis())
+
+    /**
+     * Inicio da visao do "dia" atual. Fechar o turno avanca essa marca: a lista
+     * do dia fica vazia para comecar um novo dia, sem apagar o historico.
+     *
+     * Quando ainda nao existe marca salva (instalacao nova ou app atualizado),
+     * usa o fim da ultima jornada encerrada como referencia para o motorista que
+     * acabou de fechar o turno nao continuar vendo o dia anterior.
+     */
+    fun observeDayViewStartMillis(driverId: String): Flow<Long> {
+        val stored = daySessionStore?.dayViewStartMillisFlow ?: flowOf(0L)
+        return combine(stored, journeyDao.observeJourneys(driverId)) { saved, journeys ->
+            if (saved > 0L) {
+                saved
+            } else {
+                journeys
+                    .filter { it.status == JourneyStatus.FINISHED.name }
+                    .mapNotNull { it.endedAtMillis }
+                    .maxOrNull()
+                    ?: 0L
+            }
+        }
+    }
+
+    fun observeNeighborhoodRules(): Flow<List<NeighborhoodRuleEntity>> =
+        neighborhoodRuleDao.observeRules()
+
+    fun observeOverlayRobotConfig(): Flow<RideEvaluationConfig> =
+        overlayRobotConfigStore.configFlow
+
+    fun observeVehicleProfile(driverId: String): Flow<VehicleProfileEntity?> =
+        vehicleProfileDao.observeVehicleProfile(driverId)
+
+    fun observeMaintenanceItems(driverId: String): Flow<List<MaintenanceItemEntity>> =
+        maintenanceDao.observeItems(driverId)
+
+    fun observeMaintenanceLogs(driverId: String): Flow<List<MaintenanceLogEntity>> =
+        maintenanceDao.observeLogs(driverId)
+
+    fun observeNotifications(driverId: String): Flow<List<NotificationEntity>> =
+        notificationDao.observeNotifications(driverId)
+
+    fun observeUnreadNotificationsCount(driverId: String): Flow<Int> =
+        notificationDao.observeUnreadCount(driverId)
+
+    fun observeMuralPosts(): Flow<List<MuralPostEntity>> =
+        muralDao.observePosts()
+
+    fun observeExpenses(driverId: String): Flow<List<ExpenseEntity>> =
+        expenseDao.observeExpenses(driverId)
+
+    fun observeTodayExpenses(driverId: String): Flow<List<ExpenseEntity>> =
+        expenseDao.observeTodayExpenses(driverId, financialEngine.startOfTodayMillis())
+
+    suspend fun getOverlayRobotConfig(): RideEvaluationConfig =
+        overlayRobotConfigStore.getCurrent()
+
+    suspend fun updateOverlayRobotConfig(
+        transform: (RideEvaluationConfig) -> RideEvaluationConfig
+    ): OperationFeedback {
+        overlayRobotConfigStore.update(transform)
+        return OperationFeedback.Success("Configurações do semáforo e robô salvas.")
+    }
+
+    suspend fun startJourney(
+        driverId: String,
+        initialOdometerKm: Double,
+        dailyFixedCostBrl: Double
+    ): OperationFeedback {
+        val current = journeyDao.getCurrentOpenJourney(driverId)
+        return when (val result = journeyStateMachine.startJourney(
+            current = current,
+            driverId = driverId,
+            initialOdometerKm = initialOdometerKm,
+            dailyFixedCostBrl = dailyFixedCostBrl
+        )) {
+            is JourneyTransitionResult.InvalidTransition -> OperationFeedback.Error(result.reason)
+            is JourneyTransitionResult.Success -> {
+                val id = journeyDao.insertJourney(result.journey)
+                syncVehicleOdometer(driverId, initialOdometerKm)
+                val saved = result.journey.copy(id = id)
+                trySyncJourney(saved)
+                OperationFeedback.Success("Jornada iniciada com odômetro em ${"%.1f".format(initialOdometerKm)} km.")
+            }
+        }
+    }
+
+    suspend fun pauseJourney(driverId: String): OperationFeedback {
+        val current = journeyDao.getCurrentOpenJourney(driverId)
+        return when (val result = journeyStateMachine.pauseJourney(current)) {
+            is JourneyTransitionResult.InvalidTransition -> OperationFeedback.Error(result.reason)
+            is JourneyTransitionResult.Success -> {
+                journeyDao.updateJourney(result.journey)
+                trySyncJourney(result.journey)
+                OperationFeedback.Success("Jornada pausada. GPS em espera até retomar.")
+            }
+        }
+    }
+
+    suspend fun resumeJourney(driverId: String): OperationFeedback {
+        val current = journeyDao.getCurrentOpenJourney(driverId)
+        return when (val result = journeyStateMachine.resumeJourney(current)) {
+            is JourneyTransitionResult.InvalidTransition -> OperationFeedback.Error(result.reason)
+            is JourneyTransitionResult.Success -> {
+                journeyDao.updateJourney(result.journey)
+                trySyncJourney(result.journey)
+                OperationFeedback.Success("Jornada retomada com sucesso.")
+            }
+        }
+    }
+
+    suspend fun finishJourney(driverId: String, finalOdometerKm: Double): OperationFeedback =
+        finishJourneyWithMode(
+            driverId = driverId,
+            useGpsDistance = false,
+            manualFinalOdometerKm = finalOdometerKm
+        )
+
+    suspend fun finishJourneyWithMode(
+        driverId: String,
+        useGpsDistance: Boolean,
+        manualFinalOdometerKm: Double?
+    ): OperationFeedback {
+        val current = journeyDao.getCurrentOpenJourney(driverId)
+        return when (
+            val result = journeyStateMachine.finishJourneyWithMode(
+                current = current,
+                useGpsDistance = useGpsDistance,
+                manualFinalOdometerKm = manualFinalOdometerKm
+            )
+        ) {
+            is JourneyTransitionResult.InvalidTransition -> OperationFeedback.Error(result.reason)
+            is JourneyTransitionResult.Success -> {
+                journeyDao.updateJourney(result.journey)
+                result.journey.endOdometerKm?.let { syncVehicleOdometer(driverId, it) }
+                trySyncJourney(result.journey)
+                // Fecha o "dia" na visao do app: a lista de corridas/ofertas zera
+                // para o proximo turno, mas nada e apagado do banco.
+                daySessionStore?.setDayViewStartMillis(
+                    result.journey.endedAtMillis ?: System.currentTimeMillis()
+                )
+                // Fecha o dia tentando enviar tudo ao servidor; se estiver
+                // offline os registros ficam pendentes e sincronizam depois.
+                backgroundScope.launch {
+                    runCatching { syncMuralAndNotifications(driverId) }
+                }
+                val sourceLabel = if (useGpsDistance) "via GPS" else "por odômetro manual"
+                OperationFeedback.Success(
+                    "Jornada encerrada ($sourceLabel). Distância: ${"%.1f".format(result.journey.distanceKm)} km."
+                )
+            }
+        }
+    }
+
+    suspend fun updateJourneyManualOdometer(
+        driverId: String,
+        currentOdometerKm: Double
+    ): OperationFeedback {
+        val current = journeyDao.getCurrentOpenJourney(driverId)
+            ?: return OperationFeedback.Error("Nenhuma jornada aberta para atualizar o km manual.")
+        if (currentOdometerKm < current.startOdometerKm) {
+            return OperationFeedback.Error(
+                "O odômetro atual deve ser maior ou igual ao inicial (${"%.1f".format(current.startOdometerKm)} km)."
+            )
+        }
+        val manualDelta = (currentOdometerKm - current.startOdometerKm).coerceAtLeast(0.0)
+        OdometerInput.validateShiftDistanceKm(manualDelta)?.let { reason ->
+            return OperationFeedback.Error(reason)
+        }
+        journeyDao.updateJourney(
+            current.copy(
+                distanceKm = manualDelta,
+                distanceSource = JourneyDistanceSource.ODOMETRO.name,
+                syncStatus = SyncStatus.PENDING_SYNC.name
+            )
+        )
+        syncVehicleOdometer(driverId, currentOdometerKm)
+        return OperationFeedback.Success(
+            "Km manual atualizado: +${"%.1f".format(manualDelta)} km (odômetro ${"%.1f".format(currentOdometerKm)} km)."
+        )
+    }
+
+    /**
+     * Corrige os odometros de um turno ja encerrado (ex.: dia aberto com km
+     * errado). Nao apaga nada: recalcula a distancia do turno e mantem o
+     * historico intacto.
+     */
+    suspend fun correctJourneyOdometer(
+        driverId: String,
+        journeyId: Long,
+        startOdometerKm: Double,
+        endOdometerKm: Double
+    ): OperationFeedback {
+        val journey = journeyDao.getJourneyById(journeyId)
+            ?: return OperationFeedback.Error("Jornada não encontrada.")
+        if (journey.driverId != driverId) {
+            return OperationFeedback.Error("Jornada não pertence a este motorista.")
+        }
+        return when (
+            val result = journeyStateMachine.correctFinishedJourney(
+                current = journey,
+                startOdometerKm = startOdometerKm,
+                endOdometerKm = endOdometerKm
+            )
+        ) {
+            is JourneyTransitionResult.InvalidTransition -> OperationFeedback.Error(result.reason)
+            is JourneyTransitionResult.Success -> {
+                journeyDao.updateJourney(result.journey)
+                trySyncJourney(result.journey)
+                OperationFeedback.Success(
+                    "Turno corrigido. Distância: ${"%.1f".format(result.journey.distanceKm)} km."
+                )
+            }
+        }
+    }
+
+    suspend fun registerExpense(
+        driverId: String,
+        category: ExpenseCategory,
+        amountBrl: Double,
+        description: String,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): OperationFeedback {
+        if (amountBrl <= 0.0) {
+            return OperationFeedback.Error("Informe um valor de gasto maior que zero.")
+        }
+        val openJourney = journeyDao.getCurrentOpenJourney(driverId)
+        val cleanDesc = description.trim().ifBlank { category.displayName }
+        expenseDao.insertExpense(
+            ExpenseEntity(
+                driverId = driverId,
+                journeyId = openJourney?.id,
+                category = category.name,
+                description = cleanDesc,
+                amountBrl = amountBrl,
+                timestampMillis = timestampMillis,
+                syncStatus = SyncStatus.PENDING_SYNC.name
+            )
+        )
+        return OperationFeedback.Success(
+            "Gasto salvo: ${category.displayName} (-R$ ${"%.2f".format(amountBrl).replace('.', ',')})."
+        )
+    }
+
+    suspend fun deleteExpense(expenseId: Long): OperationFeedback {
+        expenseDao.deleteExpenseById(expenseId)
+        return OperationFeedback.Success("Gasto removido do histórico.")
+    }
+
+    suspend fun deleteFueling(fuelingId: Long): OperationFeedback {
+        fuelingDao.deleteFuelingById(fuelingId)
+        return OperationFeedback.Success("Abastecimento removido do histórico.")
+    }
+
+    suspend fun registerFueling(
+        driverId: String,
+        liters: Double,
+        totalPaid: Double,
+        odometerKm: Double?,
+        fuelType: String,
+        stationName: String,
+        timestampMillis: Long = System.currentTimeMillis(),
+        isElectricCharge: Boolean = false
+    ): OperationFeedback {
+        if (liters <= 0.0) {
+            return OperationFeedback.Error(
+                if (isElectricCharge) "Informe a energia recarregada (kWh) maior que zero."
+                else "Informe uma litragem maior que zero."
+            )
+        }
+        if (totalPaid <= 0.0) return OperationFeedback.Error("Informe um valor pago maior que zero.")
+        if (odometerKm != null && odometerKm < 0.0) {
+            return OperationFeedback.Error("A quilometragem do odômetro não pode ser negativa.")
+        }
+
+        val currentJourney = journeyDao.getCurrentOpenJourney(driverId)
+        val pricePerUnit = totalPaid / liters
+        val entity = FuelingEntity(
+            driverId = driverId,
+            journeyId = currentJourney?.id,
+            liters = liters,
+            totalPaid = totalPaid,
+            pricePerLiter = pricePerUnit,
+            odometerKm = odometerKm,
+            fuelType = fuelType.ifBlank { if (isElectricCharge) "Recarga AC (EV)" else "Gasolina Comum" },
+            stationName = stationName.trim(),
+            timestampMillis = timestampMillis,
+            syncStatus = SyncStatus.PENDING_SYNC.name,
+            isElectricCharge = isElectricCharge
+        )
+        val id = fuelingDao.insertFueling(entity)
+        if (odometerKm != null) {
+            syncVehicleOdometer(driverId, odometerKm)
+        }
+        trySyncFueling(entity.copy(id = id))
+        return OperationFeedback.Success(
+            if (isElectricCharge) "Recarga elétrica (kWh) registrada com sucesso."
+            else "Abastecimento registrado com sucesso."
+        )
+    }
+
+    private suspend fun syncVehicleOdometer(driverId: String, odometerKm: Double) {
+        if (odometerKm <= 0.0) return
+        val existing = vehicleProfileDao.getVehicleProfileOnce(driverId)
+        if (existing == null) {
+            vehicleProfileDao.upsertVehicleProfile(
+                VehicleProfileEntity(
+                    driverId = driverId,
+                    currentOdometerKm = odometerKm,
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+            )
+        } else if (odometerKm > existing.currentOdometerKm) {
+            vehicleProfileDao.upsertVehicleProfile(
+                existing.copy(
+                    currentOdometerKm = odometerKm,
+                    updatedAtMillis = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    suspend fun registerRide(
+        driverId: String,
+        platform: RidePlatform,
+        grossAmount: Double,
+        platformFeeAmount: Double,
+        distanceKm: Double,
+        durationMinutes: Int,
+        captureSource: CaptureSource,
+        notes: String,
+        fuelings: List<FuelingEntity>,
+        vehicleProfile: VehicleProfileEntity?,
+        pickupDistanceKm: Double = 0.0,
+        originText: String = "",
+        destinationText: String = ""
+    ): OperationFeedback {
+        if (grossAmount <= 0.0) return OperationFeedback.Error("Informe o valor da corrida.")
+        if (platformFeeAmount < 0.0 || platformFeeAmount > grossAmount) {
+            return OperationFeedback.Error("A taxa da plataforma deve estar entre R$ 0,00 e o valor bruto.")
+        }
+        if (distanceKm < 0.0) return OperationFeedback.Error("A distância não pode ser negativa.")
+        if (durationMinutes < 0) return OperationFeedback.Error("O tempo não pode ser negativo.")
+
+        val netPlatformAmount = grossAmount - platformFeeAmount
+        val config = overlayRobotConfigStore.getCurrent()
+        val rules = neighborhoodRuleDao.getRulesOnce()
+        val indicators = financialEngine.calculateVehicleIndicators(
+            fuelings = fuelings,
+            vehicleProfile = vehicleProfile,
+            fallbackFuelPricePerL = config.referenceFuelPriceBrl
+        )
+
+        val evaluation = rideEvaluationEngine.evaluateOffer(
+            offer = ParsedRideOffer(
+                platform = platform,
+                fareBrl = netPlatformAmount,
+                pickupDistanceKm = pickupDistanceKm.coerceAtLeast(0.0),
+                tripDistanceKm = distanceKm.coerceAtLeast(0.0),
+                durationMinutes = durationMinutes.coerceAtLeast(1),
+                originText = originText,
+                destinationText = destinationText
+            ),
+            config = config,
+            fuelCostPerKmBrl = indicators.fuelCostPerKmBrl ?: 0.0,
+            maintenanceCostPerKmBrl = indicators.maintenanceCostPerKmBrl +
+                indicators.tireCostPerKmBrl +
+                indicators.depreciationPerKmBrl,
+            dailyFixedCostPerRideBrl = ((vehicleProfile?.dailyFixedCostBrl ?: 0.0) / 15.0).coerceAtLeast(0.0),
+            neighborhoodRules = rules
+        )
+
+        val openJourney = journeyDao.getCurrentOpenJourney(driverId)
+
+        val ride = RideEntity(
+            driverId = driverId,
+            journeyId = openJourney?.id,
+            platform = platform.name,
+            grossAmount = grossAmount,
+            platformFeeAmount = platformFeeAmount,
+            netPlatformAmount = netPlatformAmount,
+            distanceKm = distanceKm,
+            durationMinutes = durationMinutes,
+            captureSource = captureSource.name,
+            estimatedCostBrl = evaluation.estimatedCostBrl,
+            estimatedNetProfitBrl = evaluation.estimatedNetProfitBrl,
+            timestampMillis = System.currentTimeMillis(),
+            notes = notes.trim(),
+            syncStatus = SyncStatus.PENDING_SYNC.name,
+            rideState = RideRecordState.REGISTRADA.name,
+            pickupDistanceKm = pickupDistanceKm.coerceAtLeast(0.0),
+            originText = originText.trim(),
+            destinationText = destinationText.trim(),
+            originNeighborhood = evaluation.originNeighborhood.name,
+            destinationNeighborhood = evaluation.destinationNeighborhood.name,
+            destinationRisk = evaluation.destinationNeighborhood.risk.name,
+            qualityRating = evaluation.semaphoreGrade.name,
+            autoAcceptedByRobot = false
+        )
+        val id = rideDao.insertRide(ride)
+        trySyncRide(ride.copy(id = id))
+        return OperationFeedback.Success("Corrida registrada no histórico.")
+    }
+
+    suspend fun processDetectedOffer(
+        driverId: String,
+        offer: ParsedRideOffer,
+        promoteImmediatelyIfRobotAccepts: Boolean = true
+    ): DetectedOfferOutcome {
+        val config = overlayRobotConfigStore.getCurrent()
+        val rules = neighborhoodRuleDao.getRulesOnce()
+        val fuelings = fuelingDao.getFuelingsOnce(driverId)
+        val vehicleProfile = vehicleProfileDao.getVehicleProfileOnce(driverId)
+        val indicators = financialEngine.calculateVehicleIndicators(
+            fuelings = fuelings,
+            vehicleProfile = vehicleProfile,
+            fallbackFuelPricePerL = config.referenceFuelPriceBrl
+        )
+
+        val evaluation = rideEvaluationEngine.evaluateOffer(
+            offer = offer,
+            config = config,
+            fuelCostPerKmBrl = indicators.fuelCostPerKmBrl ?: 0.0,
+            maintenanceCostPerKmBrl = indicators.maintenanceCostPerKmBrl +
+                indicators.tireCostPerKmBrl +
+                indicators.depreciationPerKmBrl,
+            dailyFixedCostPerRideBrl = ((vehicleProfile?.dailyFixedCostBrl ?: 0.0) / 15.0).coerceAtLeast(0.0),
+            neighborhoodRules = rules
+        )
+
+        val shouldAutoRegister = promoteImmediatelyIfRobotAccepts &&
+            evaluation.autoAcceptApproved &&
+            config.registrationMode == OverlayRegistrationMode.AUTO_REGISTER
+
+        val savedState = if (shouldAutoRegister) {
+            RideRecordState.REGISTRADA
+        } else {
+            RideRecordState.TOCADA
+        }
+
+        val openJourney = journeyDao.getCurrentOpenJourney(driverId)
+        val entity = RideEntity(
+            driverId = driverId,
+            journeyId = openJourney?.id,
+            platform = offer.platform.name,
+            grossAmount = offer.fareBrl,
+            platformFeeAmount = 0.0,
+            netPlatformAmount = offer.fareBrl,
+            distanceKm = offer.tripDistanceKm,
+            durationMinutes = offer.durationMinutes,
+            captureSource = CaptureSource.AUTO_CAPTURE.name,
+            estimatedCostBrl = evaluation.estimatedCostBrl,
+            estimatedNetProfitBrl = evaluation.estimatedNetProfitBrl,
+            timestampMillis = System.currentTimeMillis(),
+            notes = evaluation.autoAcceptReason,
+            syncStatus = SyncStatus.PENDING_SYNC.name,
+            rideState = savedState.name,
+            pickupDistanceKm = offer.pickupDistanceKm,
+            originText = offer.originText,
+            destinationText = offer.destinationText,
+            originNeighborhood = evaluation.originNeighborhood.name,
+            destinationNeighborhood = evaluation.destinationNeighborhood.name,
+            destinationRisk = evaluation.destinationNeighborhood.risk.name,
+            qualityRating = evaluation.semaphoreGrade.name,
+            autoAcceptedByRobot = shouldAutoRegister
+        )
+        val rideId = rideDao.insertRide(entity)
+        if (savedState == RideRecordState.REGISTRADA) {
+            trySyncRide(entity.copy(id = rideId))
+        }
+        return DetectedOfferOutcome(
+            rideId = rideId,
+            offer = offer,
+            evaluation = evaluation,
+            savedState = savedState,
+            config = config
+        )
+    }
+
+    suspend fun acceptTouchedRide(
+        rideId: Long,
+        autoAcceptedByRobot: Boolean = false
+    ): OperationFeedback {
+        val ride = rideDao.getRideById(rideId)
+            ?: return OperationFeedback.Error("Corrida tocada não encontrada.")
+        rideDao.promoteTouchedToRegistered(
+            rideId = rideId,
+            captureSource = CaptureSource.AUTO_CAPTURE.name,
+            autoAccepted = autoAcceptedByRobot
+        )
+        trySyncRide(
+            ride.copy(
+                rideState = RideRecordState.REGISTRADA.name,
+                captureSource = CaptureSource.AUTO_CAPTURE.name,
+                autoAcceptedByRobot = autoAcceptedByRobot
+            )
+        )
+        return OperationFeedback.Success("Corrida aceita e movida para Registradas.")
+    }
+
+    suspend fun deleteRide(rideId: Long): OperationFeedback {
+        // Corridas que apenas "tocaram" (detectadas/ofertadas) ficam no
+        // historico e NAO podem ser apagadas. So corridas confirmadas
+        // (REGISTRADA) podem ser removidas, ex.: aceite por engano ou cancelada.
+        val ride = rideDao.getRideById(rideId)
+            ?: return OperationFeedback.Error("Corrida nao encontrada.")
+        if (ride.rideState == RideRecordState.TOCADA.name) {
+            return OperationFeedback.Error(
+                "Corridas detectadas ficam fixas no historico e nao podem ser apagadas."
+            )
+        }
+        rideDao.deleteRideById(rideId)
+        return OperationFeedback.Success("Corrida removida.")
+    }
+
+    suspend fun upsertNeighborhoodRule(
+        id: Long = 0,
+        name: String,
+        risk: NeighborhoodRisk,
+        notes: String = ""
+    ): OperationFeedback {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) {
+            return OperationFeedback.Error("Informe o nome do bairro.")
+        }
+        val normalized = TextNormalizer.normalize(cleanName)
+        neighborhoodRuleDao.insertRule(
+            NeighborhoodRuleEntity(
+                id = id,
+                name = cleanName,
+                normalizedName = normalized,
+                riskLevel = risk.name,
+                notes = notes.trim(),
+                updatedAtMillis = System.currentTimeMillis()
+            )
+        )
+        return OperationFeedback.Success("Bairro \"$cleanName\" salvo como ${risk.label}.")
+    }
+
+    suspend fun deleteNeighborhoodRule(ruleId: Long): OperationFeedback {
+        neighborhoodRuleDao.deleteRuleById(ruleId)
+        return OperationFeedback.Success("Regra de bairro removida.")
+    }
+
+    suspend fun saveVehicleProfile(profile: VehicleProfileEntity): OperationFeedback {
+        vehicleProfileDao.upsertVehicleProfile(profile.copy(updatedAtMillis = System.currentTimeMillis()))
+        return OperationFeedback.Success("Parâmetros do veículo atualizados.")
+    }
+
+    suspend fun addMaintenanceItem(
+        driverId: String,
+        title: String,
+        category: MaintenanceCategory,
+        intervalKm: Double,
+        lastServiceOdometerKm: Double,
+        notes: String = ""
+    ): OperationFeedback {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank()) return OperationFeedback.Error("Informe o nome do item de manutenção.")
+        if (intervalKm <= 0.0) return OperationFeedback.Error("Informe um intervalo em km maior que zero.")
+        if (lastServiceOdometerKm < 0.0) return OperationFeedback.Error("Odômetro inválido.")
+
+        maintenanceDao.insertItem(
+            MaintenanceItemEntity(
+                driverId = driverId,
+                title = cleanTitle,
+                category = category.name,
+                intervalKm = intervalKm,
+                lastServiceOdometerKm = lastServiceOdometerKm,
+                lastServiceAtMillis = System.currentTimeMillis(),
+                notes = notes.trim()
+            )
+        )
+        return OperationFeedback.Success("Item \"$cleanTitle\" adicionado ao plano preventivo.")
+    }
+
+    suspend fun recordMaintenanceService(
+        item: MaintenanceItemEntity,
+        costBrl: Double,
+        currentOdometerKm: Double,
+        notes: String = ""
+    ): OperationFeedback {
+        if (currentOdometerKm < 0.0) return OperationFeedback.Error("Odômetro inválido.")
+        if (costBrl < 0.0) return OperationFeedback.Error("O valor não pode ser negativo.")
+        val now = System.currentTimeMillis()
+        maintenanceDao.insertLog(
+            MaintenanceLogEntity(
+                driverId = item.driverId,
+                maintenanceItemId = item.id,
+                title = item.title,
+                category = item.category,
+                odometerKm = currentOdometerKm,
+                costBrl = costBrl,
+                timestampMillis = now,
+                notes = notes.trim()
+            )
+        )
+        maintenanceDao.updateItem(
+            item.copy(
+                lastServiceOdometerKm = currentOdometerKm,
+                lastServiceCostBrl = costBrl,
+                lastServiceAtMillis = now,
+                notes = notes.trim().ifBlank { item.notes }
+            )
+        )
+        syncVehicleOdometer(item.driverId, currentOdometerKm)
+        return OperationFeedback.Success("Serviço \"${item.title}\" registrado em ${"%.0f".format(currentOdometerKm)} km.")
+    }
+
+    suspend fun deleteMaintenanceItem(itemId: Long): OperationFeedback {
+        maintenanceDao.deleteItemById(itemId)
+        return OperationFeedback.Success("Item de manutenção removido.")
+    }
+
+    suspend fun loadSuggestedMaintenanceTemplates(
+        driverId: String,
+        propulsionType: VehiclePropulsionType,
+        currentOdometerKm: Double
+    ): OperationFeedback {
+        val templates = maintenanceEngine.suggestedTemplates(
+            driverId = driverId,
+            currentOdometerKm = currentOdometerKm.coerceAtLeast(0.0),
+            propulsionType = propulsionType
+        )
+        maintenanceDao.insertItems(templates)
+        return OperationFeedback.Success("Plano preventivo (${propulsionType.displayName}) carregado!")
+    }
+
+    suspend fun markAllNotificationsRead(driverId: String) {
+        notificationDao.markAllRead(driverId)
+    }
+
+    /**
+     * Cadastra automaticamente os bairros vistos nos cards na lista de regras
+     * (normalizando acentos/maiusculas). Ficam como "nao mapeado" ate o
+     * motorista classificar (ex.: RUIM para o robo recusar).
+     */
+    private suspend fun rememberNeighborhoods(vararg names: String) {
+        val existing = neighborhoodRuleDao.getRulesOnce()
+            .map { it.normalizedName }
+            .toHashSet()
+        for (raw in names) {
+            val name = raw.trim()
+            if (name.isBlank()) continue
+            val normalized = com.example.domain.rides.TextNormalizer.normalize(name)
+            if (normalized.isBlank() || existing.contains(normalized)) continue
+            neighborhoodRuleDao.insertRule(
+                com.example.data.local.NeighborhoodRuleEntity(
+                    name = name,
+                    normalizedName = normalized,
+                    riskLevel = com.example.domain.rides.NeighborhoodRisk.DESCONHECIDO.name
+                )
+            )
+            existing.add(normalized)
+        }
+    }
+    /**
+     * Cadastro de bairros FORA do caminho critico: roda em segundo plano, depois
+     * que o card ja foi avaliado e exibido. Nunca atrasa a decisao.
+     */
+    fun rememberBairrosAsync(originText: String, destinationText: String) {
+        val origin = rideEvaluationEngine.extractBairro(originText)
+        val destination = rideEvaluationEngine.extractBairro(destinationText)
+        if (origin.isBlank() && destination.isBlank()) return
+        backgroundScope.launch {
+            runCatching { rememberNeighborhoods(origin, destination) }
+        }
+    }
+    /** Recalcula o bairro das corridas antigas gravadas com a regra velha. */
+    suspend fun repairRideNeighborhoods(driverId: String): Int {
+        val rides = rideDao.getAllRidesOnce(driverId)
+        var changed = 0
+        for (ride in rides) {
+            val origin = rideEvaluationEngine.extractBairro(ride.originText)
+            val destination = rideEvaluationEngine.extractBairro(ride.destinationText)
+            val originChanged = origin.isNotBlank() && origin != ride.originNeighborhood
+            val destinationChanged = destination.isNotBlank() && destination != ride.destinationNeighborhood
+            if (originChanged || destinationChanged) {
+                rideDao.updateNeighborhoods(
+                    ride.id,
+                    if (originChanged) origin else ride.originNeighborhood,
+                    if (destinationChanged) destination else ride.destinationNeighborhood
+                )
+                changed++
+            }
+        }
+        return changed
+    }
+    /** Decide se a proxima oferta cabe no trajeto atual (robo engatilhado). */
+    suspend fun planEnroute(
+        currentPickupAddress: String,
+        currentDropoffAddress: String,
+        newPickupAddress: String
+    ): EnrouteDecisionDto? {
+        val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
+        if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) return null
+        if (!networkMonitor.hasActiveInternet()) return null
+        return runCatching {
+            val response = httpsClientFactory.createService(baseUrl).planEnroute(
+                EnroutePlanRequestDto(
+                    currentPickupAddress = currentPickupAddress,
+                    currentDropoffAddress = currentDropoffAddress,
+                    newPickupAddress = newPickupAddress
+                )
+            )
+            if (response.isSuccessful) response.body()?.decision else null
+        }.getOrNull()
+    }
+
+    /** Baixa as logos cadastradas no painel (usadas no overlay/historico). */    suspend fun refreshPlatformLogos(): Boolean {
+        val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
+        if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) return false
+        if (!networkMonitor.hasActiveInternet()) return false
+        return runCatching {
+            val response = httpsClientFactory.createService(baseUrl).getPlatformLogos()
+            if (response.isSuccessful) {
+                PlatformLogoCache.apply(response.body()?.items.orEmpty())
+                true
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Envia o print (JPEG base64) da oferta detectada para o painel ADM.
+     * Falhas nunca interrompem o leitor/semaforo.
+     */
+    suspend fun uploadScreenCapture(
+        platformName: String,
+        fareBrl: Double,
+        totalKm: Double,
+        durationMinutes: Int,
+        action: String,
+        reason: String,
+        width: Int,
+        height: Int,
+        imageJpegBase64: String,
+        capturedAtMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
+        if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) return false
+        if (!networkMonitor.hasActiveInternet()) return false
+        return runCatching {
+            val response = httpsClientFactory.createService(baseUrl).uploadCapture(
+                CaptureUploadRequestDto(
+                    platformName = platformName,
+                    fareBrl = fareBrl,
+                    totalKm = totalKm,
+                    durationMinutes = durationMinutes,
+                    action = action,
+                    reason = reason,
+                    capturedAtMillis = capturedAtMillis,
+                    width = width,
+                    height = height,
+                    imageJpegBase64 = imageJpegBase64
+                )
+            )
+            response.isSuccessful
+        }.getOrDefault(false)
+    }
+
+    suspend fun syncMuralAndNotifications(driverId: String): OperationFeedback {
+        if (!networkMonitor.hasActiveInternet()) {
+            return OperationFeedback.Error("Sem conexão com a internet para sincronizar.")
+        }
+        val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
+        if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) {
+            return OperationFeedback.Error("Servidor HTTPS não configurado.")
+        }
+        return runCatching {
+            val api = httpsClientFactory.createService(baseUrl)
+            val pushedCount = flushPendingToServer(driverId = driverId, baseUrl = baseUrl)
+
+            val muralResp = api.getMuralPosts()
+            if (muralResp.isSuccessful) {
+                val posts = muralResp.body().orEmpty().map {
+                    MuralPostEntity(
+                        id = it.id,
+                        authorName = it.authorName,
+                        authorRole = it.authorRole,
+                        title = it.title,
+                        content = it.content,
+                        priority = it.priority,
+                        publishedAtMillis = it.publishedAtMillis
+                    )
+                }
+                if (posts.isNotEmpty()) muralDao.insertAll(posts)
+            }
+            val notifResp = api.getNotifications()
+            if (notifResp.isSuccessful) {
+                val items = notifResp.body().orEmpty().map {
+                    NotificationEntity(
+                        id = it.id,
+                        driverId = driverId,
+                        title = it.title,
+                        body = it.body,
+                        category = it.category,
+                        isRead = false,
+                        createdAtMillis = it.createdAtMillis
+                    )
+                }
+                if (items.isNotEmpty()) notificationDao.insertAll(items)
+            }
+            if (pushedCount > 0) {
+                OperationFeedback.Success("Servidor sincronizado ($pushedCount registros pendentes enviados).")
+            } else {
+                OperationFeedback.Success("Dados sincronizados com o servidor RodaNorte.")
+            }
+        }.getOrElse {
+            OperationFeedback.Error("Não foi possível atualizar do servidor agora. Verifique se o túnel HTTPS está ativo.")
+        }
+    }
+
+    private suspend fun flushPendingToServer(driverId: String, baseUrl: String): Int {
+        var synced = 0
+        val api = httpsClientFactory.createService(baseUrl)
+
+        journeyDao.getPendingSyncJourneys(driverId).forEach { journey ->
+            val resp = api.syncJourney(
+                JourneySyncDto(
+                    localId = journey.id,
+                    status = journey.status,
+                    startOdometerKm = journey.startOdometerKm,
+                    endOdometerKm = journey.endOdometerKm,
+                    startedAtMillis = journey.startedAtMillis,
+                    endedAtMillis = journey.endedAtMillis,
+                    distanceKm = journey.distanceKm
+                )
+            )
+            if (resp.isSuccessful) {
+                journeyDao.updateJourney(journey.copy(syncStatus = SyncStatus.SYNCED.name))
+                synced++
+            }
+        }
+
+        fuelingDao.getPendingSyncFuelings(driverId).forEach { fueling ->
+            val resp = api.syncFueling(
+                FuelingSyncDto(
+                    localId = fueling.id,
+                    liters = fueling.liters,
+                    totalPaid = fueling.totalPaid,
+                    pricePerLiter = fueling.pricePerLiter,
+                    odometerKm = fueling.odometerKm,
+                    timestampMillis = fueling.timestampMillis
+                )
+            )
+            if (resp.isSuccessful) {
+                fuelingDao.insertFueling(fueling.copy(syncStatus = SyncStatus.SYNCED.name))
+                synced++
+            }
+        }
+
+        rideDao.getPendingSyncRides(driverId).forEach { ride ->
+            val resp = api.syncRide(
+                RideSyncDto(
+                    localId = ride.id,
+                    platform = ride.platform,
+                    grossAmount = ride.grossAmount,
+                    platformFeeAmount = ride.platformFeeAmount,
+                    netPlatformAmount = ride.netPlatformAmount,
+                    distanceKm = ride.distanceKm,
+                    durationMinutes = ride.durationMinutes,
+                    timestampMillis = ride.timestampMillis
+                )
+            )
+            if (resp.isSuccessful) {
+                rideDao.insertRide(ride.copy(syncStatus = SyncStatus.SYNCED.name))
+                synced++
+            }
+        }
+        return synced
+    }
+
+    private suspend fun trySyncJourney(journey: JourneyEntity) {
+        if (journey.id <= 0L) return
+        val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
+        if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl) || !networkMonitor.hasActiveInternet()) {
+            return
+        }
+        runCatching {
+            val resp = httpsClientFactory.createService(baseUrl).syncJourney(
+                JourneySyncDto(
+                    localId = journey.id,
+                    status = journey.status,
+                    startOdometerKm = journey.startOdometerKm,
+                    endOdometerKm = journey.endOdometerKm,
+                    startedAtMillis = journey.startedAtMillis,
+                    endedAtMillis = journey.endedAtMillis,
+                    distanceKm = journey.distanceKm
+                )
+            )
+            if (resp.isSuccessful) {
+                journeyDao.updateJourney(journey.copy(syncStatus = SyncStatus.SYNCED.name))
+            }
+        }
+    }
+
+    private suspend fun trySyncFueling(fueling: FuelingEntity) {
+        if (fueling.id <= 0L) return
+        val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
+        if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl) || !networkMonitor.hasActiveInternet()) {
+            return
+        }
+        runCatching {
+            val resp = httpsClientFactory.createService(baseUrl).syncFueling(
+                FuelingSyncDto(
+                    localId = fueling.id,
+                    liters = fueling.liters,
+                    totalPaid = fueling.totalPaid,
+                    pricePerLiter = fueling.pricePerLiter,
+                    odometerKm = fueling.odometerKm,
+                    timestampMillis = fueling.timestampMillis
+                )
+            )
+            if (resp.isSuccessful) {
+                fuelingDao.insertFueling(fueling.copy(syncStatus = SyncStatus.SYNCED.name))
+            }
+        }
+    }
+
+    private suspend fun trySyncRide(ride: RideEntity) {
+        if (ride.id <= 0L) return
+        val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
+        if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl) || !networkMonitor.hasActiveInternet()) {
+            return
+        }
+        runCatching {
+            val resp = httpsClientFactory.createService(baseUrl).syncRide(
+                RideSyncDto(
+                    localId = ride.id,
+                    platform = ride.platform,
+                    grossAmount = ride.grossAmount,
+                    platformFeeAmount = ride.platformFeeAmount,
+                    netPlatformAmount = ride.netPlatformAmount,
+                    distanceKm = ride.distanceKm,
+                    durationMinutes = ride.durationMinutes,
+                    timestampMillis = ride.timestampMillis
+                )
+            )
+            if (resp.isSuccessful) {
+                rideDao.insertRide(ride.copy(syncStatus = SyncStatus.SYNCED.name))
+            }
+        }
+    }
+}

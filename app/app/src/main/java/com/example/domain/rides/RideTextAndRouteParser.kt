@@ -1,0 +1,700 @@
+package com.example.domain.rides
+
+import com.example.data.local.RidePlatform
+import kotlin.math.roundToInt
+
+sealed class OfferGateResult {
+    data class Allowed(val offer: ParsedRideOffer) : OfferGateResult()
+    data class Rejected(val reason: String) : OfferGateResult()
+}
+
+data class LocalCalcResult(
+    val fareBrl: Double,
+    val totalKm: Double,
+    val durationMinutes: Int,
+    val perKm: Double,
+    val perHour: Double,
+    val estimatedCostBrl: Double,
+    val netProfitBrl: Double,
+    val profitPercent: Int,
+    val verdict: String // "aceitar" | "atencao" | "recusar"
+)
+
+object LocalCalc {
+    const val DEFAULT_COST_PER_KM = 1.2
+    const val DEFAULT_MIN_PER_KM = 1.8
+    const val DEFAULT_MIN_PER_HOUR = 25.0
+
+    fun evaluate(
+        fareBrl: Double,
+        totalKm: Double,
+        durationMinutes: Int,
+        costPerKm: Double = DEFAULT_COST_PER_KM,
+        minPerKm: Double = DEFAULT_MIN_PER_KM,
+        minPerHour: Double = DEFAULT_MIN_PER_HOUR
+    ): LocalCalcResult {
+        val hasKm = totalKm > 0.0
+        val hasTime = durationMinutes > 0
+        val rkm = if (hasKm) round2(fareBrl / totalKm) else 0.0
+        val rh = if (hasTime) round2(fareBrl / (durationMinutes / 60.0)) else 0.0
+        val cost = if (hasKm) round2(totalKm * costPerKm.coerceAtLeast(0.0)) else 0.0
+        val net = round2(fareBrl - cost)
+        var problems = 0
+        if (hasKm && rkm < minPerKm) problems++
+        if (hasTime && rh < minPerHour) problems++
+        if (net <= 0.0) problems++
+        val verdict = when {
+            problems == 0 -> "aceitar"
+            problems == 1 -> "atencao"
+            else -> "recusar"
+        }
+        val profitPct = if (fareBrl > 0.0) ((net / fareBrl) * 100.0).roundToInt() else 0
+        return LocalCalcResult(
+            fareBrl = round2(fareBrl),
+            totalKm = round2(totalKm),
+            durationMinutes = durationMinutes.coerceAtLeast(0),
+            perKm = rkm,
+            perHour = rh,
+            estimatedCostBrl = cost,
+            netProfitBrl = net,
+            profitPercent = profitPct,
+            verdict = verdict
+        )
+    }
+
+    private fun round2(v: Double): Double = kotlin.math.round(v * 100.0) / 100.0
+}
+
+class RideTextAndRouteParser {
+
+    companion object {
+        const val ETA_AVG_KMH = 30.0
+        private const val MIN_VALID_FARE_BRL = 3.0
+        private const val MAX_VALID_FARE_BRL = 500.0
+
+        private val MONEY_REGEX = Regex("""R\$\s*(\d{1,4}(?:[.,]\d{1,2})?)""", RegexOption.IGNORE_CASE)
+        private val BARE_MONEY_REGEX = Regex("""^(\d{1,4}[.,]\d{2})$""")
+        private val BARE_MONEY_INLINE_REGEX = Regex("""(?<![\d.,])(\d{1,4}[.,]\d{2})(?!\s*(?:km|min|m\b|/|h\b|\d))""", RegexOption.IGNORE_CASE)
+        private val CURRENCY_TOKEN_REGEX = Regex("""^R\$?\s*$""", RegexOption.IGNORE_CASE)
+        private val RATE_UNIT_REGEX = Regex("""(?:/\s*(?:km|min|hora|h)\b|r\$\s*[\d.,]+\s*/|km/h\b)""", RegexOption.IGNORE_CASE)
+        // Valor de taxa por unidade (ex.: "R$ 3,50/km", "R$ 1,20/min"). Serve
+        // para remover a taxa e nao confundir com a tarifa nem com a distancia.
+        private val RATE_VALUE_REGEX = Regex("""R\$\s*[\d.,]+\s*/\s*(?:km|min|hora|h)\b""", RegexOption.IGNORE_CASE)
+
+        private val DIST_REGEX = Regex(
+            """(\d+(?:[.,]\d+)?)\s*(km|quil[oô]metros?|metros?|m(?![a-zA-Z/]))""",
+            RegexOption.IGNORE_CASE
+        )
+        private val MIN_REGEX = Regex("""(\d+)\s*min(?:utos?)?\b""", RegexOption.IGNORE_CASE)
+
+        private val RC_DIST_TEMPO_REGEX = Regex(
+            """(\d+(?:[.,]\d+)?)\s*(km|quil[oô]metros?|metros?|m(?![a-zA-Z/]))\s*\(\s*(\d+)\s*min(?:utos?)?\s*\)""",
+            RegexOption.IGNORE_CASE
+        )
+        private val RC_SUMMARY_KM_REGEX = Regex(
+            """(\d+(?:[.,]\d+)?)\s*km\s*\(\s*R\$\s*([\d.,]+)\s*/\s*km\s*\)""",
+            RegexOption.IGNORE_CASE
+        )
+        private val ANY_RATE_PER_KM_REGEX = Regex(
+            """R\$\s*([\d.,]+)\s*/\s*km\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val DIST_PREFIX_REGEX = Regex(
+            """\(\s*\d+(?:[.,]\d+)?\s*(?:km|m|metros?)\s*\)\s*""",
+            RegexOption.IGNORE_CASE
+        )
+        private val TIME_DIST_PREFIX_REGEX = Regex(
+            """\d+\s*min(?:utos?)?\s*\(\s*\d+(?:[.,]\d+)?\s*(?:km|m|metros?)\s*\)\s*""",
+            RegexOption.IGNORE_CASE
+        )
+        private val RC_SUMMARY_MIN_REGEX = Regex(
+            """(\d+)\s*min(?:utos?)?\s*\(\s*R\$\s*[\d.,]+\s*/\s*min\s*\)""",
+            RegexOption.IGNORE_CASE
+        )
+        private val PASSENGER_RATING_REGEX = Regex(
+            """(?:[★⭐]\s*([345][.,]\d{1,2})|([345][.,]\d{1,2})\s*[★⭐]|nota\s*:?\s*([345][.,]\d{1,2}))""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val STREET_PREFIX_REGEX = Regex(
+            """^(?:r\.|rua|av\.|av\b|avenida|trav\.|travessa|alameda|al\.|rod\.|rodovia|br-\d+|est\.|estrada|praça|praca|largo|loteamento|condom[ií]nio|setor|bairro)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val ACCEPT_ANCHORS = listOf(
+            "aceitar",
+            "accept",
+            "pegar corrida",
+            "confirmar corrida",
+            "aceitar oferta",
+            "aceitar viagem",
+            "deslize",
+            "deslizar",
+            "arraste",
+            "arrastar",
+            "puxe para aceitar"
+        )
+
+        private val POST_ACCEPT_ANCHORS = listOf(
+            "cheguei ao local",
+            "cheguei no local",
+            "iniciar viagem",
+            "iniciar corrida",
+            "finalizar viagem",
+            "finalizar corrida",
+            "cancelar viagem",
+            "cancelar corrida",
+            "a caminho do embarque",
+            "a caminho do passageiro",
+            "a caminho do destino",
+            "aguardando passageiro",
+            "em andamento",
+            "avaliar passageiro",
+            "detalhes da viagem",
+            "detalhes da corrida",
+            "detalhes da rota",
+            "corrida aceita",
+            "viagem aceita",
+            "ir para embarque",
+            "navegar ate",
+            "navegar até"
+        )
+
+        private val HOME_ANCHORS = listOf(
+            "carteira",
+            "saldo disponivel",
+            "saldo disponível",
+            "meu saldo",
+            "extrato",
+            "ficar online",
+            "ficar offline",
+            "voce esta online",
+            "você está online",
+            "voce esta offline",
+            "você está offline",
+            "ganhos de hoje",
+            "taxa de aceita",
+            "taxa de cancelamento",
+            "procurando corridas",
+            "buscando viagens"
+        )
+    }
+
+    fun detectPlatform(packageName: String?, rawText: String): RidePlatform {
+        PlatformCatalog.forPackage(packageName)?.let { return it.platform }
+        val pkg = packageName.orEmpty().lowercase()
+        val text = rawText.lowercase()
+        return when {
+            pkg.contains("uber") || text.contains("uber") -> RidePlatform.UBER
+            pkg.contains("99") || pkg.contains("didi") || text.contains("99pop") || Regex("""\b99\b""").containsMatchIn(text) -> RidePlatform.NINE_NINE
+            pkg.contains("indriver") || text.contains("indrive") || text.contains("indriver") -> RidePlatform.INDRIVE
+            pkg.contains("lamov") || text.contains("la move") || text.contains("lamove") -> RidePlatform.LAMOVE
+            pkg.contains("urban66") || text.contains("urban66") || text.contains("urban 66") -> RidePlatform.URBAN66
+            pkg.contains("urbanonorte") || text.contains("urbano") -> RidePlatform.URBANO
+            pkg.contains("rapidoc") || text.contains("rapidocar") || text.contains("rápidocar") || text.contains("rapidoc") -> RidePlatform.RAPIDOC
+            text.contains("particular") -> RidePlatform.PARTICULAR
+            else -> RidePlatform.OUTRA
+        }
+    }
+
+    fun parseOffer(rawText: String, sourcePackage: String? = null): ParsedRideOffer? {
+        val nodes = splitRawTextToNodes(rawText)
+        return parseNodes(nodes, sourcePackage)
+    }
+
+    fun parseNodes(nodes: List<String>, sourcePackage: String? = null): ParsedRideOffer? {
+        val cleanNodes = nodes.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleanNodes.isEmpty()) return null
+
+        val joined = cleanNodes.joinToString("\n")
+        val spec = PlatformCatalog.forPackage(sourcePackage)
+        val platform = spec?.platform ?: detectPlatform(sourcePackage, joined)
+        val isRapidocar = spec?.id == "rapidocar" || platform == RidePlatform.RAPIDOC
+
+        val baseOffer = if (isRapidocar) {
+            parseRapidocar(cleanNodes, joined, platform) ?: parseGeneric(cleanNodes, joined, platform)
+        } else {
+            parseGeneric(cleanNodes, joined, platform)
+        } ?: return null
+
+        val passengerRating = extractPassengerRating(cleanNodes)
+        return applyEtaEstimate(baseOffer).copy(
+            rawText = joined,
+            rawNodes = cleanNodes,
+            passengerRating = passengerRating
+        )
+    }
+
+    private fun extractPassengerRating(nodes: List<String>): Double? {
+        for (node in nodes) {
+            if (node.contains("R$", ignoreCase = true) ||
+                node.contains("km", ignoreCase = true) ||
+                node.contains("min", ignoreCase = true)
+            ) {
+                // Only inspect nodes with explicit star/nota token if currency or km are also on same line
+                if (!node.contains("★") && !node.contains("⭐") && !node.contains("nota", ignoreCase = true)) {
+                    continue
+                }
+            }
+            val m = PASSENGER_RATING_REGEX.find(node) ?: continue
+            val rawNum = listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3])
+                .firstOrNull { it.isNotBlank() }
+                ?.replace(',', '.')
+                ?.toDoubleOrNull()
+            if (rawNum != null && rawNum in 3.0..5.0) {
+                return rawNum
+            }
+        }
+        return null
+    }
+
+    /**
+     * Pipeline oficial anti-falso-positivo (4 camadas no modo automático):
+     * 1) Bloqueia telas pós-aceite / corrida em andamento
+     * 2) Bloqueia telas de mapa / carteira / resumo sem âncora de aceite
+     * 3) Faz parsing nó-a-nó (+ RápidoCar dedicado + ETA 30 km/h)
+     * 4) Valida que o card é de oferta real (valor, distância/tempo, âncora ou 2+ endereços)
+     */
+    fun parseAndValidateAutoOffer(
+        nodes: List<String>,
+        sourcePackage: String?
+    ): OfferGateResult {
+        val cleanNodes = nodes.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleanNodes.isEmpty()) return OfferGateResult.Rejected("Tela vazia")
+
+        if (isPostAcceptScreen(cleanNodes)) {
+            return OfferGateResult.Rejected("Gate pós-aceite: corrida em andamento ou tela final")
+        }
+        if (isHomeOrWalletScreen(cleanNodes)) {
+            return OfferGateResult.Rejected("Gate inicial/carteira: tela sem botão de aceite")
+        }
+
+        val parsed = parseNodes(cleanNodes, sourcePackage)
+            ?: return OfferGateResult.Rejected("Sem valor ou estrutura mínima de oferta")
+
+        if (!isOfferScreen(cleanNodes, parsed)) {
+            return OfferGateResult.Rejected("Gate oferta: sem distância/tempo ou âncoras válidas de chamada")
+        }
+
+        return OfferGateResult.Allowed(parsed)
+    }
+
+    fun hasAcceptAnchors(nodes: List<String>): Boolean {
+        val normalized = nodes.map { TextNormalizer.normalize(it) }
+        return normalized.any { line ->
+            ACCEPT_ANCHORS.any { anchor -> line.contains(anchor) }
+        }
+    }
+
+    fun isPostAcceptScreen(nodes: List<String>): Boolean {
+        if (hasAcceptAnchors(nodes)) return false
+        val normalized = nodes.map { TextNormalizer.normalize(it) }
+        return normalized.any { line ->
+            POST_ACCEPT_ANCHORS.any { anchor -> line.contains(TextNormalizer.normalize(anchor)) }
+        }
+    }
+
+    fun isHomeOrWalletScreen(nodes: List<String>): Boolean {
+        if (hasAcceptAnchors(nodes)) return false
+        val normalized = nodes.map { TextNormalizer.normalize(it) }
+        return normalized.any { line ->
+            HOME_ANCHORS.any { anchor -> line.contains(TextNormalizer.normalize(anchor)) }
+        }
+    }
+
+    fun isOfferScreen(nodes: List<String>, parsed: ParsedRideOffer): Boolean {
+        if (parsed.fareBrl < MIN_VALID_FARE_BRL) return false
+        val hasMetrics = parsed.pickupDistanceKm > 0.0 ||
+            parsed.tripDistanceKm > 0.0 ||
+            parsed.durationMinutes > 0
+        if (!hasMetrics) return false
+
+        if (hasAcceptAnchors(nodes)) return true
+        if (parsed.originText.isNotBlank() && parsed.destinationText.isNotBlank()) return true
+
+        val addressCount = nodes.count { isLikelyStreetAddress(it) }
+        return addressCount >= 2
+    }
+
+    fun applyEtaEstimate(offer: ParsedRideOffer): ParsedRideOffer {
+        if (offer.durationMinutes > 0) {
+            return offer.copy(etaEstimated = false)
+        }
+        val baseKm = if (offer.tripDistanceKm > 0.0) offer.tripDistanceKm else offer.pickupDistanceKm
+        return if (baseKm > 0.0) {
+            val estMin = ((baseKm / ETA_AVG_KMH) * 60.0).roundToInt().coerceAtLeast(1)
+            offer.copy(durationMinutes = estMin, etaEstimated = true)
+        } else {
+            offer.copy(durationMinutes = 0, etaEstimated = false)
+        }
+    }
+
+    private fun parseRapidocar(
+        nodes: List<String>,
+        joinedRawText: String,
+        platform: RidePlatform
+    ): ParsedRideOffer? {
+        // 1) Fare: "(Motorista)" followed by value or inline, else valid R$ 3..300
+        var fare: Double? = null
+        for (i in nodes.indices) {
+            val lower = nodes[i].lowercase()
+            if (lower.contains("(motorista)") || lower.contains("motorista")) {
+                fare = extractFirstMoneyValue(nodes[i], allowBare = true, maxCap = 300.0)
+                    ?: nodes.getOrNull(i + 1)?.let { extractFirstMoneyValue(it, allowBare = true, maxCap = 300.0) }
+                if (fare != null) break
+            }
+        }
+        if (fare == null) {
+            fare = extractFareFromNodes(nodes, maxCap = 300.0)
+        }
+        if (fare == null) return null
+
+        // 2) Extract summary rate lines (if any): e.g. "5,5 km (R$ 2,84/km)" & "9 min (R$ 1,71/min)"
+        var summaryKm: Double? = null
+        var summaryMin: Int? = null
+        var summaryRate: Double? = null
+        val rcLegs = mutableListOf<Pair<Double, Int>>()
+
+        for (node in nodes) {
+            RC_SUMMARY_KM_REGEX.find(node)?.let { m ->
+                summaryKm = m.groupValues[1].replace(",", ".").toDoubleOrNull()
+                summaryRate = m.groupValues[2].replace(",", ".").toDoubleOrNull()
+            }
+            RC_SUMMARY_MIN_REGEX.find(node)?.let { m ->
+                summaryMin = m.groupValues[1].toIntOrNull()
+            }
+            if (!RATE_UNIT_REGEX.containsMatchIn(node)) {
+                RC_DIST_TEMPO_REGEX.findAll(node).forEach { match ->
+                    val valNum = match.groupValues[1].replace(",", ".").toDoubleOrNull() ?: return@forEach
+                    val unit = match.groupValues[2].lowercase()
+                    val kmVal = toKm(valNum, unit)
+                    val minsVal = match.groupValues[3].toIntOrNull() ?: 0
+                    rcLegs.add(kmVal to minsVal)
+                }
+            }
+        }
+
+        val (origin, destination) = extractOriginAndDestination(nodes)
+
+        var pickupKm: Double
+        var tripKm: Double
+        val totalMin: Int
+
+        when {
+            rcLegs.size >= 2 -> {
+                pickupKm = rcLegs.first().first
+                tripKm = rcLegs.drop(1).sumOf { it.first }
+                totalMin = summaryMin ?: rcLegs.sumOf { it.second }
+            }
+            rcLegs.size == 1 -> {
+                val firstKm = rcLegs.first().first
+                val firstMin = rcLegs.first().second
+                val sumKm = summaryKm
+                if (sumKm != null && sumKm > firstKm) {
+                    // Só um trecho foi lido. Na dúvida, o trecho maior é tratado
+                    // como deslocamento (o robô nunca aceita por engano um
+                    // embarque distante). Falso negativo é seguro; falso
+                    // positivo não é.
+                    val otherKm = (sumKm - firstKm).coerceAtLeast(0.0)
+                    pickupKm = maxOf(firstKm, otherKm)
+                    tripKm = minOf(firstKm, otherKm)
+                } else {
+                    pickupKm = 0.0
+                    tripKm = firstKm
+                }
+                totalMin = summaryMin ?: firstMin
+            }
+            else -> {
+                val (genPickup, genTrip, genMin) = extractGenericDistancesAndTime(nodes)
+                pickupKm = genPickup
+                tripKm = genTrip
+                totalMin = summaryMin ?: genMin
+            }
+        }
+
+        // O card do RápidoCar repete o total em "7,7 km (R$ 1,71/km)". Se as
+        // pernas lidas somarem menos que o total, a parte que faltou é o
+        // deslocamento (que aparece antes na tela) — corrige o caso em que o
+        // leitor perde a linha do embarque e o robô aceita achando que é perto.
+        val summaryTotal = summaryKm
+        if (summaryTotal != null && summaryTotal > pickupKm + tripKm + 0.05) {
+            val missing = summaryTotal - pickupKm - tripKm
+            if (pickupKm <= 0.0) {
+                pickupKm = missing
+            } else {
+                tripKm += missing
+            }
+        }
+        if (rcLegs.isEmpty() && summaryTotal != null) {
+            tripKm = summaryTotal
+        }
+
+        return ParsedRideOffer(
+            platform = platform,
+            fareBrl = fare,
+            pickupDistanceKm = pickupKm,
+            tripDistanceKm = tripKm,
+            durationMinutes = totalMin,
+            originText = origin,
+            destinationText = destination,
+            rawText = joinedRawText,
+            displayedRatePerKm = summaryRate
+        )
+    }
+
+    private fun parseGeneric(
+        nodes: List<String>,
+        joinedRawText: String,
+        platform: RidePlatform
+    ): ParsedRideOffer? {
+        val fareBrl = extractFareFromNodes(nodes, maxCap = MAX_VALID_FARE_BRL) ?: return null
+        val (pickupKm, tripKm, totalMin) = extractGenericDistancesAndTime(nodes)
+        val (origin, destination) = extractOriginAndDestination(nodes)
+        val displayedRate = nodes.firstNotNullOfOrNull { node ->
+            ANY_RATE_PER_KM_REGEX.find(node)?.groupValues?.getOrNull(1)
+                ?.replace(",", ".")
+                ?.toDoubleOrNull()
+        }
+
+        return ParsedRideOffer(
+            platform = platform,
+            fareBrl = fareBrl,
+            pickupDistanceKm = pickupKm,
+            tripDistanceKm = tripKm,
+            durationMinutes = totalMin,
+            originText = origin,
+            destinationText = destination,
+            rawText = joinedRawText,
+            displayedRatePerKm = displayedRate
+        )
+    }
+
+    private fun extractFareFromNodes(nodes: List<String>, maxCap: Double): Double? {
+        val hasCurrencyMarker = nodes.any {
+            it.contains("R$", ignoreCase = true) || CURRENCY_TOKEN_REGEX.matches(it)
+        }
+
+        for (i in nodes.indices) {
+            val node = nodes[i]
+            // Linha com taxa por km/min: remove SO a taxa e procura a tarifa
+            // de verdade que possa estar na mesma linha. Antes a linha inteira
+            // era descartada e "R$ 19,80 • R$ 3,30/km" podia virar 3,30.
+            if (RATE_UNIT_REGEX.containsMatchIn(node)) {
+                val withoutRates = RATE_VALUE_REGEX.replace(node, " ")
+                extractFirstMoneyValue(withoutRates, allowBare = false, maxCap = maxCap)?.let { return it }
+                continue
+            }
+
+            // Explicit R$ inside node
+            extractFirstMoneyValue(node, allowBare = false, maxCap = maxCap)?.let { return it }
+
+            // Split node case: node[i] == "R$" and node[i+1] == "17,02"
+            if (CURRENCY_TOKEN_REGEX.matches(node)) {
+                val nextNode = nodes.getOrNull(i + 1)
+                if (nextNode != null && !RATE_UNIT_REGEX.containsMatchIn(nextNode)) {
+                    extractFirstMoneyValue(nextNode, allowBare = true, maxCap = maxCap)?.let { return it }
+                }
+            }
+        }
+
+        // Bare money fallback ONLY when currency marker is present anywhere on
+        // the screen. Pega o MAIOR valor plausivel: evita confundir nota do
+        // motorista ("4,90") ou contador com a tarifa.
+        if (hasCurrencyMarker) {
+            var best: Double? = null
+            for (node in nodes) {
+                if (RATE_UNIT_REGEX.containsMatchIn(node)) continue
+                BARE_MONEY_REGEX.find(node)?.let { match ->
+                    val parsed = match.groupValues[1].replace(",", ".").toDoubleOrNull()
+                    if (parsed != null && parsed in MIN_VALID_FARE_BRL..maxCap) {
+                        if (best == null || parsed > best!!) best = parsed
+                    }
+                }
+            }
+            if (best != null) return best
+        }
+
+        return null
+    }
+
+    private fun extractFirstMoneyValue(
+        text: String,
+        allowBare: Boolean,
+        maxCap: Double
+    ): Double? {
+        MONEY_REGEX.findAll(text).forEach { match ->
+            val raw = match.groupValues[1].replace(",", ".")
+            val value = raw.toDoubleOrNull()
+            if (value != null && value in MIN_VALID_FARE_BRL..maxCap) {
+                return value
+            }
+        }
+        if (allowBare) {
+            val trimmed = text.trim()
+            val match = BARE_MONEY_REGEX.find(trimmed) ?: BARE_MONEY_INLINE_REGEX.find(trimmed)
+            match?.let {
+                val value = it.groupValues[1].replace(",", ".").toDoubleOrNull()
+                if (value != null && value in MIN_VALID_FARE_BRL..maxCap) {
+                    return value
+                }
+            }
+        }
+        return null
+    }
+
+    private fun extractGenericDistancesAndTime(nodes: List<String>): Triple<Double, Double, Int> {
+        val distanceLegsKm = mutableListOf<Double>()
+        var totalMinutes = 0
+
+        for (node in nodes) {
+            val cleanedForDistance = node
+                .replace(RATE_VALUE_REGEX, " ")
+                .replace(Regex("""\(\s*R\$\s*[\d.,]+\s*/\s*(?:km|min)\s*\)""", RegexOption.IGNORE_CASE), "")
+            if (!cleanedForDistance.contains("km/h", ignoreCase = true) &&
+                !cleanedForDistance.contains("/km", ignoreCase = true)
+            ) {
+                DIST_REGEX.findAll(cleanedForDistance).forEach { m ->
+                    val num = m.groupValues[1].replace(",", ".").toDoubleOrNull() ?: return@forEach
+                    val unit = m.groupValues[2].lowercase()
+                    val km = toKm(num, unit)
+                    if (km in 0.02..250.0) {
+                        distanceLegsKm.add(km)
+                    }
+                }
+            }
+
+            if (!node.contains("/min", ignoreCase = true)) {
+                MIN_REGEX.findAll(cleanedForDistance).forEach { m ->
+                    val mins = m.groupValues[1].toIntOrNull() ?: 0
+                    if (mins in 1..360) {
+                        totalMinutes += mins
+                    }
+                }
+            }
+        }
+
+        // Alguns cards repetem a distancia total num resumo. Se uma perna for
+        // ~igual a soma das outras, ela e o total (nao uma terceira perna) e
+        // somar tudo dobraria a viagem, derrubando o R$/km. Vale tanto para o
+        // total no fim quanto no comeco do card.
+        var changed = true
+        while (changed && distanceLegsKm.size >= 3) {
+            changed = false
+            for (idx in listOf(distanceLegsKm.lastIndex, 0)) {
+                if (idx !in distanceLegsKm.indices) continue
+                val total = distanceLegsKm[idx]
+                val others = distanceLegsKm.filterIndexed { i, _ -> i != idx }
+                if (others.isNotEmpty() && kotlin.math.abs(total - others.sum()) <= 0.15) {
+                    distanceLegsKm.removeAt(idx)
+                    changed = true
+                    break
+                }
+            }
+        }
+
+        val pickupKm: Double
+        val tripKm: Double
+        when {
+            distanceLegsKm.size >= 2 -> {
+                pickupKm = distanceLegsKm.first()
+                tripKm = distanceLegsKm.drop(1).sum()
+            }
+            distanceLegsKm.size == 1 -> {
+                pickupKm = 0.0
+                tripKm = distanceLegsKm.first()
+            }
+            else -> {
+                pickupKm = 0.0
+                tripKm = 0.0
+            }
+        }
+
+        return Triple(pickupKm, tripKm, totalMinutes)
+    }
+
+    private fun toKm(value: Double, unit: String): Double {
+        return if (unit == "m" || unit.startsWith("metro")) {
+            value / 1000.0
+        } else {
+            value
+        }
+    }
+
+    private fun extractOriginAndDestination(lines: List<String>): Pair<String, String> {
+        var origin = ""
+        var destination = ""
+
+        for (line in lines) {
+            val lower = line.lowercase()
+            when {
+                lower.startsWith("origem:") || lower.startsWith("de:") || lower.startsWith("embarque:") -> {
+                    origin = line.substringAfter(":").trim()
+                }
+                lower.startsWith("destino:") || lower.startsWith("para:") || lower.startsWith("desembarque:") -> {
+                    destination = line.substringAfter(":").trim()
+                }
+            }
+        }
+
+        if (origin.isNotBlank() || destination.isNotBlank()) {
+            return origin to destination
+        }
+
+        // Enderecos ancorados no marcador de distancia do card
+        // ("(1,30 km) Rua ...", "2 min (667m) R. ...", "7,0 km (11 min) Rua ...").
+        // Evita pegar rotulos do mapa ("Av. Brasil", "Nova Brasília").
+        val anchored = lines.mapNotNull { raw ->
+            val stripped = raw
+                .replace(TIME_DIST_PREFIX_REGEX, "")
+                .replace(DIST_PREFIX_REGEX, "")
+                .trim()
+            if (stripped == raw.trim() || stripped.isEmpty()) return@mapNotNull null
+            if (!isLikelyStreetAddress(stripped)) return@mapNotNull null
+            stripped
+        }
+        if (anchored.size >= 2) {
+            return anchored[0] to anchored[1]
+        }
+
+        val addressCandidates = lines.filter { isLikelyStreetAddress(it) }
+        return when {
+            addressCandidates.size >= 2 -> addressCandidates[0] to addressCandidates[1]
+            addressCandidates.size == 1 -> "" to addressCandidates[0]
+            else -> "" to ""
+        }
+    }
+
+    private fun isLikelyStreetAddress(line: String): Boolean {
+        val trimmed = line.trim()
+        if (trimmed.length < 10) return false
+        val l = trimmed.lowercase()
+        if (MONEY_REGEX.containsMatchIn(l) || CURRENCY_TOKEN_REGEX.matches(l) || BARE_MONEY_REGEX.matches(l)) {
+            return false
+        }
+        if (ACCEPT_ANCHORS.any { l.contains(it) } ||
+            l.contains("recusar") ||
+            l.contains("rejeitar") ||
+            l.contains("mapa do google")
+        ) {
+            return false
+        }
+        // Rotulo de mapa nao tem numero nem virgula (ex.: "Av. Brasil").
+        val looksLikeMapLabel = !trimmed.any { it.isDigit() } && !trimmed.contains(",")
+        if (looksLikeMapLabel) return false
+        return STREET_PREFIX_REGEX.containsMatchIn(trimmed) ||
+            l.contains("rua ") ||
+            l.contains("av.") ||
+            l.contains("av ") ||
+            l.contains("avenida") ||
+            l.contains("bairro") ||
+            l.contains(" - ") ||
+            l.contains(",")
+    }
+
+    private fun splitRawTextToNodes(rawText: String): List<String> {
+        return rawText
+            .split("\n", "|")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+    }
+}

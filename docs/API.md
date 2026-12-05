@@ -1,0 +1,115 @@
+# API — contrato entre app e painel
+
+Base: URL pública do painel (padrão `https://painel-rodapro.onrender.com`). Todas as rotas são
+HTTPS e trafegam JSON. O app descobre a URL em `BuildConfig.RODANORTE_API_BASE_URL` e permite
+troca manual em Configurações → Conexão Backend (validada via `GET /api/v1/health`).
+
+Autenticação do app: token Ed25519 no header `Authorization: Bearer <token>`, validado com a
+chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `httpOnly` `ra_admin`
++ CSRF.
+
+## Rotas do app (`/api/v1`)
+
+### Sessão e licença
+
+| Método | Rota | Descrição |
+|---|---|---|
+| POST | `/auth/login` | Login com `user`/`password`, `licenseKey` (opcional) e `hwid` |
+| POST | `/auth/refresh` | Renova tokens Ed25519 |
+| POST | `/auth/logout` | Encerra a sessão |
+| POST | `/auth/register` | Cadastro de motorista |
+| POST | `/auth/password-recovery` | Recuperação de senha |
+| POST | `/auth/reset-access` | Reset de acesso/dispositivo |
+| POST | `/auth/license-check` | Valida licença sem autenticar |
+| POST | `/activate` | Ativação inicial do aparelho |
+| GET | `/driver/me` | Perfil do motorista autenticado |
+
+### Operação
+
+| Método | Rota | Descrição |
+|---|---|---|
+| POST | `/report` | Heartbeat (~1 min); devolve `blocked`, `blockCode`, `blockMessage` |
+| POST | `/journeys/sync` | Sincroniza jornadas locais |
+| POST | `/fuelings/sync` | Sincroniza abastecimentos |
+| POST | `/rides/sync` | Sincroniza corridas |
+| POST | `/offer` | Envia captura de oferta (offline por padrão; exige `diagnostic_on`) |
+| POST | `/captures` | Registro de capturas/prints |
+| GET | `/mural` | Mural de recados |
+| GET | `/notifications` | Notificações |
+| GET | `/platforms` | Catálogo de plataformas (Uber, 99, etc.) |
+| GET | `/health` | Health check (sem autenticação) |
+| GET | `/public-key` | Chave pública Ed25519 |
+
+### Geo e rotas
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/geo/health` | Saúde do serviço de rotas |
+| GET | `/geo/search` | Busca de endereço |
+| GET | `/geo/route` | Rota entre dois pontos |
+| POST | `/geo/plan` | Planejamento de rota |
+| POST | `/geo/enroute` | Verifica se um ponto está no caminho |
+
+### Distribuição do app
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/app/latest` | Metadados da última versão (`versionCode`, URL, SHA-256) |
+| GET | `/app/latest.apk` | Download do APK publicado |
+| GET | `/download/apk` | Atalho de download usada pelo painel |
+
+## Rotas do painel (`/api/admin`)
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/auth-status` | Verifica se há sessão ativa / primeiro acesso |
+| GET | `/me` | Dados do administrador logado |
+| POST | `/bootstrap` | Criação do Super Admin no primeiro acesso |
+| POST | `/login` | Login do painel (cookie `ra_admin`) |
+| POST | `/logout` | Encerra a sessão |
+
+O CRUD operacional (motoristas, licenças, aparelhos, ofertas, configuração do app, logs) é exposto
+pelas demais rotas de `/api/admin/*` implementadas em `painel/server/app.ts`.
+
+## Heartbeat e bloqueio
+
+`POST /api/v1/report` é chamado a cada ~1 minuto enquanto houver sessão ativa (sessões de teste
+`dev-*` são ignoradas). A resposta pode trazer `blocked=true` com um dos códigos:
+
+| Código | Situação |
+|---|---|
+| `LICENSE_REVOKED` | Licença revogada pelo ADM |
+| `LICENSE_EXPIRED` | Licença vencida |
+| `LICENSE_NOT_FOUND` | Licença removida |
+| `DEVICE_NOT_BOUND` / `DEVICE_REVOKED` | Aparelho desvinculado ou removido |
+| `DEVICE_MISMATCH` | Aparelho vinculado a outra conta |
+| `ACCOUNT_DISABLED` | Conta do motorista desativada |
+| `SUBSCRIPTION_SUSPENDED` | Assinatura suspensa/cancelada |
+
+Enquanto bloqueado, as rotas de dados respondem `403 BLOCKED`. O app permanece consultando o
+heartbeat, então o desbloqueio feito no painel é aplicado automaticamente.
+
+## Atualização do APK
+
+1. O build é publicado no painel (upload de release).
+2. O app consulta `/api/v1/app/latest`, compara `versionCode` e baixa o APK.
+3. O download é validado por SHA-256 antes de abrir o instalador (`FileProvider`).
+
+## Divergência conhecida (ação necessária)
+
+O app declara endpoints administrativos que **não existem** no painel atual:
+
+| Chamado pelo app | Existe no painel? |
+|---|---|
+| `GET /api/v1/admin/overview` | não |
+| `POST /api/v1/admin/drivers` | não |
+| `POST /api/v1/admin/mural` | não |
+| `POST /api/v1/admin/capture-policy` | não |
+
+O painel expõe essas funções em `/api/admin/*` (uso do navegador, com cookie). Para o app, é
+preciso decidir entre:
+
+- criar os endpoints `/api/v1/admin/*` autenticados por token Ed25519 com papel de administrador, ou
+- remover a tela de administração do app e apontar o ADM para o painel web.
+
+Referência de implementação: `app/app/src/main/java/com/example/core/network/RodaNorteApiService.kt`.

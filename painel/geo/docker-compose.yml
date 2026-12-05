@@ -1,0 +1,17 @@
+services:
+  # OSRM com o grafo de Rondonia (imagem gerada pelo Dockerfile).
+  rotas:
+    build: .
+    image: rota-ro
+    ports:
+      - "5000:5000"
+    restart: unless-stopped
+
+  # Tunel publico gratuito (Cloudflare quick tunnel, sem conta e sem cartao).
+  # A URL aparece em: docker compose logs tunel
+  tunel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://rotas:5000
+    depends_on:
+      - rotas
+    restart: unless-stopped

@@ -1,0 +1,683 @@
+package com.example.service
+
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import com.example.core.network.PlatformLogoCache
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import com.example.MainActivity
+import com.example.RodaNorteApp
+import com.example.data.repository.DetectedOfferOutcome
+import com.example.domain.rides.NeighborhoodRisk
+import com.example.domain.rides.OverlayRegistrationMode
+import com.example.domain.rides.PlatformCatalog
+import com.example.domain.rides.ProfitDisplayMode
+import com.example.domain.rides.RideEvaluationConfig
+import com.example.domain.rides.SemaphoreGrade
+import com.example.domain.rides.SemaphoreOverlayStyle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+
+class RodaNorteOverlayService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var windowManager: WindowManager? = null
+    private var overlayRoot: View? = null
+    private var dismissRunnable: Runnable? = null
+    private var pulseAnimator: ObjectAnimator? = null
+    private var progressAnimator: ValueAnimator? = null
+
+    private var floatingBotOverlay: FloatingBotBubbleOverlay? = null
+    private var bubbleObserverJob: Job? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        isRunning = true
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        ensureChannel()
+        startBubbleStateObserver()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!startForegroundSafely()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (intent == null) return START_NOT_STICKY
+
+        when (intent.action) {
+            ACTION_WARM_UP -> {
+                // Só aquece o serviço: mantém a notificação pronta para o
+                // primeiro card aparecer sem atraso de criação de serviço.
+                return START_STICKY
+            }
+
+            ACTION_DISMISS -> {
+                removeCurrentOverlay()
+                // NAO encerra o servico: no Android 15 reiniciar um foreground
+                // service em segundo plano pode ser bloqueado e o proximo card
+                // nao apareceria. O servico fica aquecido para a proxima oferta.
+                return START_STICKY
+            }
+
+            ACTION_HIDE_FLOATING_BOT -> {
+                detachFloatingBotBubble()
+                if (overlayRoot == null) stopSelf()
+                return START_NOT_STICKY
+            }
+
+            ACTION_SYNC_FLOATING_BOT -> {
+                if (Settings.canDrawOverlays(this)) {
+                    syncBubbleNow()
+                }
+                return START_STICKY
+            }
+        }
+
+        if (!Settings.canDrawOverlays(this)) {
+            return START_NOT_STICKY
+        }
+
+        val spec = OverlayRenderSpec(
+            rideId = intent.getLongExtra(EXTRA_RIDE_ID, -1L),
+            platformName = intent.getStringExtra(EXTRA_PLATFORM) ?: "App",
+            fareBrl = intent.getDoubleExtra(EXTRA_FARE_BRL, 0.0),
+            perKm = intent.getDoubleExtra(EXTRA_PER_KM, 0.0),
+            perHour = intent.getDoubleExtra(EXTRA_PER_HOUR, 0.0),
+            netProfitBrl = intent.getDoubleExtra(EXTRA_NET_PROFIT, 0.0),
+            marginPct = intent.getDoubleExtra(EXTRA_MARGIN_PCT, 0.0),
+            costBrl = intent.getDoubleExtra(EXTRA_COST_BRL, 0.0),
+            costPerKmBrl = intent.getDoubleExtra(EXTRA_COST_PER_KM, 0.0),
+            logoBitmap = PlatformLogoCache.bitmapFor(intent.getStringExtra(EXTRA_PLATFORM_PACKAGE)),
+            distanceKm = intent.getDoubleExtra(EXTRA_DISTANCE_KM, 0.0),
+            durationMin = intent.getIntExtra(EXTRA_DURATION_MIN, 0),
+            originDest = intent.getStringExtra(EXTRA_ROUTE).orEmpty(),
+            neighborhoodLabel = intent.getStringExtra(EXTRA_NEIGHBORHOOD).orEmpty(),
+            grade = runCatching {
+                SemaphoreGrade.valueOf(intent.getStringExtra(EXTRA_GRADE) ?: SemaphoreGrade.MEDIA.name)
+            }.getOrDefault(SemaphoreGrade.MEDIA),
+            risk = runCatching {
+                NeighborhoodRisk.valueOf(intent.getStringExtra(EXTRA_RISK) ?: NeighborhoodRisk.DESCONHECIDO.name)
+            }.getOrDefault(NeighborhoodRisk.DESCONHECIDO),
+            durationSec = intent.getIntExtra(EXTRA_DURATION_SEC, 25).coerceIn(5, 60),
+            profitMode = runCatching {
+                ProfitDisplayMode.valueOf(intent.getStringExtra(EXTRA_PROFIT_MODE) ?: ProfitDisplayMode.NET_VALUE.name)
+            }.getOrDefault(ProfitDisplayMode.NET_VALUE),
+            regMode = runCatching {
+                OverlayRegistrationMode.valueOf(
+                    intent.getStringExtra(EXTRA_REG_MODE) ?: OverlayRegistrationMode.AUTO_REGISTER.name
+                )
+            }.getOrDefault(OverlayRegistrationMode.AUTO_REGISTER),
+            autoAccepted = intent.getBooleanExtra(EXTRA_AUTO_ACCEPTED, false),
+            style = runCatching {
+                SemaphoreOverlayStyle.valueOf(
+                    intent.getStringExtra(EXTRA_OVERLAY_STYLE) ?: SemaphoreOverlayStyle.CLASSICO_VERTICAL.name
+                )
+            }.getOrDefault(SemaphoreOverlayStyle.CLASSICO_VERTICAL),
+            opacityPercent = intent.getIntExtra(EXTRA_OVERLAY_OPACITY, 94).coerceIn(65, 100),
+            scalePercent = intent.getIntExtra(EXTRA_OVERLAY_SCALE, 100).coerceIn(75, 135),
+            positionXPercent = intent.getIntExtra(EXTRA_POS_X, 50).coerceIn(0, 100),
+            positionYPercent = intent.getIntExtra(EXTRA_POS_Y, 14).coerceIn(0, 100),
+            targetPerKmBrl = intent.getDoubleExtra(EXTRA_TARGET_PER_KM, 1.80),
+            pickupDistanceKm = intent.getDoubleExtra(EXTRA_PICKUP_KM, 0.9),
+            rentabilityScore = intent.getIntExtra(EXTRA_SCORE, 72).coerceIn(0, 100),
+            returnPotentialLabel = intent.getStringExtra(EXTRA_RETURN_POTENTIAL) ?: "Médio",
+            smartAlertMessage = intent.getStringExtra(EXTRA_SMART_ALERT),
+            etaEstimated = intent.getBooleanExtra(EXTRA_ETA_ESTIMATED, false)
+        )
+
+        showSemaphoreCard(spec)
+        return START_NOT_STICKY
+    }
+
+    private fun startBubbleStateObserver() {
+        val app = application as? RodaNorteApp ?: return
+        val container = app.container
+        bubbleObserverJob?.cancel()
+        bubbleObserverJob = scope.launch {
+            combine(
+                container.overlayRobotConfigStore.configFlow,
+                container.robotRuntimeController.state
+            ) { config, runtime ->
+                config to runtime
+            }.collect { (config, runtime) ->
+                mainHandler.post {
+                    if (!Settings.canDrawOverlays(this@RodaNorteOverlayService)) return@post
+                    if (config.floatingBotBubbleEnabled) {
+                        val visualState = when {
+                            runtime.isHardLocked -> BotBubbleColorState.RED
+                            config.autoAcceptEnabled -> BotBubbleColorState.GREEN
+                            else -> BotBubbleColorState.GRAY
+                        }
+                        attachOrUpdateFloatingBot(visualState)
+                    } else {
+                        detachFloatingBotBubble()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun syncBubbleNow() {
+        val app = application as? RodaNorteApp ?: return
+        val container = app.container
+        scope.launch {
+            val config = container.overlayRobotConfigStore.getCurrent()
+            val runtime = container.robotRuntimeController.state.value
+            mainHandler.post {
+                if (config.floatingBotBubbleEnabled) {
+                    val visualState = when {
+                        runtime.isHardLocked -> BotBubbleColorState.RED
+                        config.autoAcceptEnabled -> BotBubbleColorState.GREEN
+                        else -> BotBubbleColorState.GRAY
+                    }
+                    attachOrUpdateFloatingBot(visualState)
+                } else {
+                    detachFloatingBotBubble()
+                }
+            }
+        }
+    }
+
+    private fun attachOrUpdateFloatingBot(visualState: BotBubbleColorState) {
+        val wm = windowManager ?: return
+        val app = application as? RodaNorteApp ?: return
+        val container = app.container
+
+        if (floatingBotOverlay == null) {
+            floatingBotOverlay = FloatingBotBubbleOverlay(
+                context = this,
+                windowManager = wm,
+                onShortTap = { tappedState ->
+                    when (tappedState) {
+                        BotBubbleColorState.RED -> {
+                            container.robotRuntimeController.forceUnlock("Destravado pela bolha vermelha")
+                            Toast.makeText(this, "Bot destravado", Toast.LENGTH_SHORT).show()
+                        }
+                        BotBubbleColorState.GREEN -> {
+                            scope.launch {
+                                container.overlayRobotConfigStore.update { it.copy(autoAcceptEnabled = false) }
+                            }
+                            Toast.makeText(this, "Robô pausado", Toast.LENGTH_SHORT).show()
+                        }
+                        BotBubbleColorState.GRAY -> {
+                            scope.launch {
+                                container.overlayRobotConfigStore.update { it.copy(autoAcceptEnabled = true) }
+                            }
+                            Toast.makeText(this, "Robô ligado", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                onHoldStopCompleted = {
+                    scope.launch {
+                        container.overlayRobotConfigStore.update {
+                            it.copy(
+                                autoAcceptEnabled = false,
+                                floatingBotBubbleEnabled = false
+                            )
+                        }
+                    }
+                    detachFloatingBotBubble()
+                    Toast.makeText(this, "Bot parado e botão oculto", Toast.LENGTH_SHORT).show()
+                    if (overlayRoot == null) stopSelf()
+                }
+            )
+        }
+        floatingBotOverlay?.attachOrUpdate(visualState)
+        container.robotRuntimeController.setFloatingBubbleAttached(floatingBotOverlay?.isAttached() == true)
+    }
+
+    private fun detachFloatingBotBubble() {
+        floatingBotOverlay?.detach()
+        (application as? RodaNorteApp)?.container?.robotRuntimeController?.setFloatingBubbleAttached(false)
+    }
+
+    private fun startForegroundSafely(): Boolean {
+        return try {
+            val openAppIntent = PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_menu_compass)
+                .setContentTitle("RodaNorte Semáforo Ativo")
+                .setContentText("Analisando ofertas de corrida em tempo real")
+                .setOngoing(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setContentIntent(openAppIntent)
+                .build()
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (err: Throwable) {
+            Log.e(
+                TAG,
+                "startForeground falhou (sdk=${Build.VERSION.SDK_INT}, " +
+                    "canDrawOverlays=${Settings.canDrawOverlays(this)})",
+                err
+            )
+            false
+        }
+    }
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val mgr = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            val ch = NotificationChannel(
+                CHANNEL_ID,
+                "Semáforo RodaNorte",
+                NotificationManager.IMPORTANCE_LOW
+            )
+            mgr.createNotificationChannel(ch)
+        }
+    }
+
+    private fun showSemaphoreCard(spec: OverlayRenderSpec) {
+        removeCurrentOverlay()
+
+        val onClose = { removeCurrentOverlay() }
+        val built = try {
+            OverlayViewBuilders.build(
+                context = this,
+                spec = spec,
+                onClose = onClose
+            )
+        } catch (err: Throwable) {
+            Log.e(TAG, "Falha ao montar o card no estilo ${spec.style}; usando o basico", err)
+            try {
+                OverlayViewBuilders.build(
+                    context = this,
+                    spec = spec.copy(style = SemaphoreOverlayStyle.CLASSICO_VERTICAL),
+                    onClose = onClose
+                )
+            } catch (fallbackErr: Throwable) {
+                Log.e(TAG, "Falha ao montar o card mesmo no estilo basico", fallbackErr)
+                runCatching {
+                    Toast.makeText(this, "RodaNorte: falha ao montar o card", Toast.LENGTH_LONG).show()
+                }
+                return
+            }
+        }
+        val root = built.root
+
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val dm = resources.displayMetrics
+        val overlayWidthPx = dp(built.widthDp).coerceAtMost(dm.widthPixels - dp(8))
+        // Reserva a altura maxima real dos estilos (nao 180dp) para o card
+        // nunca ser empurrado para fora da parte de baixo da tela.
+        val estimatedHeightPx = dp(360)
+        val availWidth = (dm.widthPixels - overlayWidthPx).coerceAtLeast(0)
+        val maxY = (dm.heightPixels - estimatedHeightPx).coerceAtLeast(0)
+        val minY = dp(24).coerceAtMost(maxY)
+        val availHeight = maxY
+
+        // Posição fixa conforme configuração exata do usuário (arraste desabilitado).
+        val params = WindowManager.LayoutParams(
+            overlayWidthPx,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            layoutType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = ((spec.positionXPercent / 100f) * availWidth).toInt().coerceIn(0, availWidth)
+            y = ((spec.positionYPercent / 100f) * availHeight).toInt().coerceIn(minY, maxY)
+        }
+
+        if (spec.regMode == OverlayRegistrationMode.TAP_TO_REGISTER && spec.rideId > 0L) {
+            root.setOnClickListener {
+                scope.launch {
+                    (application as? RodaNorteApp)?.container?.driverRepository
+                        ?.acceptTouchedRide(spec.rideId, autoAcceptedByRobot = false)
+                }
+                removeCurrentOverlay()
+            }
+        } else {
+            root.isClickable = false
+        }
+
+        runCatching {
+            windowManager?.addView(root, params)
+            overlayRoot = root
+        }.onFailure { err ->
+            Log.e(TAG, "Falha ao exibir o card do overlay (addView)", err)
+            runCatching {
+                Toast.makeText(this, "RodaNorte: não foi possível exibir o card", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+
+        // Confirma se a janela realmente ficou visivel. Apps da plataforma
+        // podem esconder overlays (HIDE_OVERLAY_WINDOWS) sem dar erro, e nesse
+        // caso o addView "funciona" mas o motorista nao ve nada.
+        mainHandler.postDelayed({
+            val attached = root.isAttachedToWindow
+            val shown = root.isShown
+            val visibility = root.windowVisibility
+            if (!attached || !shown || visibility != View.VISIBLE) {
+                Log.e(
+                    TAG,
+                    "Card adicionado mas NAO visivel (attached=$attached shown=$shown " +
+                        "windowVisibility=$visibility). O app da plataforma pode estar ocultando overlays."
+                )
+            }
+        }, 500)
+
+        root.alpha = 0f
+        root.translationY = -28f
+        root.scaleX = 0.94f
+        root.scaleY = 0.94f
+        root.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(260)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        pulseAnimator = ObjectAnimator.ofFloat(built.pulseTarget, View.ALPHA, 1f, 0.50f, 1f).apply {
+            duration = 950
+            repeatCount = ValueAnimator.INFINITE
+            start()
+        }
+
+        progressAnimator = ValueAnimator.ofInt(1000, 0).apply {
+            duration = spec.durationSec * 1000L
+            addUpdateListener { anim ->
+                built.progressBar.progress = anim.animatedValue as Int
+            }
+            start()
+        }
+
+        dismissRunnable = Runnable {
+            removeCurrentOverlay()
+        }.also {
+            mainHandler.postDelayed(it, spec.durationSec * 1000L)
+        }
+    }
+
+    private fun removeCurrentOverlay() {
+        dismissRunnable?.let { mainHandler.removeCallbacks(it) }
+        dismissRunnable = null
+        pulseAnimator?.cancel()
+        pulseAnimator = null
+        progressAnimator?.cancel()
+        progressAnimator = null
+        overlayRoot?.let { view ->
+            runCatching { windowManager?.removeViewImmediate(view) }
+        }
+        overlayRoot = null
+    }
+
+    override fun onDestroy() {
+        isRunning = false
+        bubbleObserverJob?.cancel()
+        detachFloatingBotBubble()
+        removeCurrentOverlay()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private const val TAG = "RodaNorteOverlay"
+        private const val CHANNEL_ID = "rodanorte_semaphore_overlay"
+        private const val NOTIFICATION_ID = 4401
+        private const val ACTION_SHOW_OFFER = "com.example.action.SHOW_OFFER"
+        private const val ACTION_WARM_UP = "com.example.action.WARM_UP"
+        private const val ACTION_DISMISS = "com.example.action.DISMISS"
+        private const val ACTION_SYNC_FLOATING_BOT = "com.example.action.SYNC_FLOATING_BOT"
+        private const val ACTION_HIDE_FLOATING_BOT = "com.example.action.HIDE_FLOATING_BOT"
+
+        private const val EXTRA_RIDE_ID = "ride_id"
+        private const val EXTRA_PLATFORM = "platform"
+        private const val EXTRA_PLATFORM_PACKAGE = "platform_package"
+        private const val EXTRA_FARE_BRL = "fare_brl"
+        private const val EXTRA_PER_KM = "per_km"
+        private const val EXTRA_PER_HOUR = "per_hour"
+        private const val EXTRA_NET_PROFIT = "net_profit"
+        private const val EXTRA_MARGIN_PCT = "margin_pct"
+        private const val EXTRA_COST_BRL = "cost_brl"
+        private const val EXTRA_COST_PER_KM = "cost_per_km"
+        private const val EXTRA_DISTANCE_KM = "distance_km"
+        private const val EXTRA_DURATION_MIN = "duration_min"
+        private const val EXTRA_ROUTE = "route"
+        private const val EXTRA_NEIGHBORHOOD = "neighborhood"
+        private const val EXTRA_GRADE = "grade"
+        private const val EXTRA_RISK = "risk"
+        private const val EXTRA_DURATION_SEC = "duration_sec"
+        private const val EXTRA_PROFIT_MODE = "profit_mode"
+        private const val EXTRA_REG_MODE = "reg_mode"
+        private const val EXTRA_AUTO_ACCEPTED = "auto_accepted"
+        private const val EXTRA_OVERLAY_STYLE = "overlay_style"
+        private const val EXTRA_OVERLAY_OPACITY = "overlay_opacity"
+        private const val EXTRA_OVERLAY_SCALE = "overlay_scale"
+        private const val EXTRA_POS_X = "overlay_pos_x"
+        private const val EXTRA_POS_Y = "overlay_pos_y"
+        private const val EXTRA_TARGET_PER_KM = "target_per_km"
+        private const val EXTRA_PICKUP_KM = "pickup_km"
+        private const val EXTRA_SCORE = "rentability_score"
+        private const val EXTRA_RETURN_POTENTIAL = "return_potential"
+        private const val EXTRA_SMART_ALERT = "smart_alert"
+        private const val EXTRA_ETA_ESTIMATED = "eta_estimated"
+
+        fun syncFloatingBotBubble(context: Context, enabled: Boolean) {
+            if (enabled && !Settings.canDrawOverlays(context)) return
+            val intent = Intent(context, RodaNorteOverlayService::class.java).apply {
+                action = if (enabled) ACTION_SYNC_FLOATING_BOT else ACTION_HIDE_FLOATING_BOT
+            }
+            startCompat(context, intent)
+        }
+
+        fun showOffer(context: Context, outcome: DetectedOfferOutcome): Boolean {
+            if (!Settings.canDrawOverlays(context)) {
+                Log.e(TAG, "Sem permissao de sobreposicao: card nao exibido (${outcome.offer.platform.displayName})")
+                return false
+            }
+            val destNeigh = outcome.evaluation.destinationNeighborhood
+            val originNeigh = outcome.evaluation.originNeighborhood
+            val routeSummary = buildString {
+                if (outcome.offer.originText.isNotBlank()) append(outcome.offer.originText)
+                if (outcome.offer.destinationText.isNotBlank()) {
+                    if (isNotEmpty()) append(" → ")
+                    append(outcome.offer.destinationText)
+                }
+            }
+            val neighborhoodSummary = destNeigh.name.ifBlank { originNeigh.name }
+            val intent = Intent(context, RodaNorteOverlayService::class.java).apply {
+                action = ACTION_SHOW_OFFER
+                putExtra(EXTRA_RIDE_ID, outcome.rideId)
+                putExtra(EXTRA_PLATFORM, outcome.offer.platform.displayName)
+                putExtra(EXTRA_PLATFORM_PACKAGE, PlatformCatalog.forPlatform(outcome.offer.platform)?.packageName.orEmpty())
+                putExtra(EXTRA_FARE_BRL, outcome.offer.fareBrl)
+                putExtra(EXTRA_PER_KM, outcome.evaluation.earningsPerKm)
+                putExtra(EXTRA_PER_HOUR, outcome.evaluation.earningsPerHour)
+                putExtra(EXTRA_NET_PROFIT, outcome.evaluation.estimatedNetProfitBrl)
+                putExtra(EXTRA_MARGIN_PCT, outcome.evaluation.profitMarginPercent)
+                putExtra(EXTRA_COST_BRL, outcome.evaluation.estimatedCostBrl)
+                putExtra(EXTRA_COST_PER_KM, outcome.evaluation.costPerKmBrl)
+                putExtra(EXTRA_DISTANCE_KM, outcome.evaluation.totalDistanceKm)
+                putExtra(EXTRA_DURATION_MIN, outcome.offer.durationMinutes)
+                putExtra(EXTRA_ROUTE, routeSummary)
+                putExtra(EXTRA_NEIGHBORHOOD, neighborhoodSummary)
+                putExtra(EXTRA_GRADE, outcome.evaluation.semaphoreGrade.name)
+                putExtra(EXTRA_RISK, destNeigh.risk.name)
+                putExtra(EXTRA_DURATION_SEC, outcome.config.overlayDurationSeconds)
+                putExtra(EXTRA_PROFIT_MODE, outcome.config.profitDisplayMode.name)
+                putExtra(EXTRA_REG_MODE, outcome.config.registrationMode.name)
+                putExtra(EXTRA_AUTO_ACCEPTED, outcome.evaluation.autoAcceptApproved)
+                putExtra(EXTRA_OVERLAY_STYLE, outcome.config.overlayStyle.name)
+                putExtra(EXTRA_OVERLAY_OPACITY, outcome.config.overlayOpacityPercent)
+                putExtra(EXTRA_OVERLAY_SCALE, outcome.config.overlayScalePercent)
+                putExtra(EXTRA_POS_X, outcome.config.overlayPositionXPercent)
+                putExtra(EXTRA_POS_Y, outcome.config.overlayPositionYPercent)
+                putExtra(EXTRA_TARGET_PER_KM, outcome.config.targetPerKmBrl)
+                putExtra(EXTRA_PICKUP_KM, outcome.offer.pickupDistanceKm)
+                putExtra(EXTRA_SCORE, outcome.evaluation.rentabilityScore)
+                putExtra(EXTRA_RETURN_POTENTIAL, outcome.evaluation.returnPotentialLabel)
+                putExtra(EXTRA_ETA_ESTIMATED, outcome.offer.etaEstimated)
+                outcome.evaluation.smartAlertMessage?.let { putExtra(EXTRA_SMART_ALERT, it) }
+            }
+            return startCompat(context, intent)
+        }
+
+        fun showPreviewSample(
+            context: Context,
+            config: RideEvaluationConfig,
+            grade: SemaphoreGrade
+        ) {
+            if (!Settings.canDrawOverlays(context)) return
+            val fare: Double
+            val perKm: Double
+            val perHour: Double
+            val profit: Double
+            val marginPct: Double
+            val risk: NeighborhoodRisk
+            val score: Int
+            val returnLabel: String
+            val smartAlert: String?
+            when (grade) {
+                SemaphoreGrade.CATASTROFE -> {
+                    fare = 8.90; perKm = 0.95; perHour = 19.0; profit = -1.20; marginPct = -13.5
+                    risk = NeighborhoodRisk.RUIM; score = 12; returnLabel = "Baixo"
+                    smartAlert = "Catástrofe: paga para trabalhar"
+                }
+                SemaphoreGrade.OTIMA -> {
+                    fare = 20.80; perKm = 3.35; perHour = 85.5; profit = 16.50; marginPct = 79.3
+                    risk = NeighborhoodRisk.BOM; score = 92; returnLabel = "Alto"
+                    smartAlert = "Zona favorável • Retorno alto"
+                }
+                SemaphoreGrade.BOA -> {
+                    fare = 13.20; perKm = 2.45; perHour = 62.0; profit = 9.40; marginPct = 71.2
+                    risk = NeighborhoodRisk.MEDIO; score = 78; returnLabel = "Médio"
+                    smartAlert = "Destino com demanda moderada"
+                }
+                SemaphoreGrade.MEDIA -> {
+                    fare = 12.90; perKm = 1.72; perHour = 41.0; profit = 7.70; marginPct = 59.7
+                    risk = NeighborhoodRisk.MEDIO; score = 58; returnLabel = "Médio"
+                    smartAlert = "Destino com demanda moderada"
+                }
+                SemaphoreGrade.RUIM -> {
+                    fare = 9.45; perKm = 1.05; perHour = 24.5; profit = 2.55; marginPct = 27.0
+                    risk = NeighborhoodRisk.RUIM; score = 26; returnLabel = "Baixo"
+                    smartAlert = "Área de risco (São Pedro)"
+                }
+            }
+            val intent = Intent(context, RodaNorteOverlayService::class.java).apply {
+                action = ACTION_SHOW_OFFER
+                putExtra(EXTRA_RIDE_ID, -1L)
+                putExtra(EXTRA_PLATFORM, "Uber")
+                putExtra(EXTRA_FARE_BRL, fare)
+                putExtra(EXTRA_PER_KM, perKm)
+                putExtra(EXTRA_PER_HOUR, perHour)
+                putExtra(EXTRA_NET_PROFIT, profit)
+                putExtra(EXTRA_MARGIN_PCT, marginPct)
+                putExtra(EXTRA_DISTANCE_KM, 6.2)
+                putExtra(EXTRA_DURATION_MIN, 14)
+                putExtra(EXTRA_ROUTE, "Av. Brasil → Nova Brasília")
+                putExtra(EXTRA_NEIGHBORHOOD, if (grade == SemaphoreGrade.RUIM) "São Pedro" else "Nova Brasília")
+                putExtra(EXTRA_GRADE, grade.name)
+                putExtra(EXTRA_RISK, risk.name)
+                putExtra(EXTRA_DURATION_SEC, config.overlayDurationSeconds.coerceAtMost(15))
+                putExtra(EXTRA_PROFIT_MODE, config.profitDisplayMode.name)
+                putExtra(EXTRA_REG_MODE, config.registrationMode.name)
+                putExtra(EXTRA_AUTO_ACCEPTED, config.autoAcceptEnabled && grade == SemaphoreGrade.OTIMA)
+                putExtra(EXTRA_OVERLAY_STYLE, config.overlayStyle.name)
+                putExtra(EXTRA_OVERLAY_OPACITY, config.overlayOpacityPercent)
+                putExtra(EXTRA_OVERLAY_SCALE, config.overlayScalePercent)
+                putExtra(EXTRA_POS_X, config.overlayPositionXPercent)
+                putExtra(EXTRA_POS_Y, config.overlayPositionYPercent)
+                putExtra(EXTRA_TARGET_PER_KM, config.targetPerKmBrl)
+                putExtra(EXTRA_PICKUP_KM, 0.9)
+                putExtra(EXTRA_SCORE, score)
+                putExtra(EXTRA_RETURN_POTENTIAL, returnLabel)
+                putExtra(EXTRA_ETA_ESTIMATED, false)
+                smartAlert?.let { putExtra(EXTRA_SMART_ALERT, it) }
+            }
+            startCompat(context, intent)
+        }
+
+        fun warmUp(context: Context) {
+            runCatching {
+                val intent = Intent(context, RodaNorteOverlayService::class.java).apply {
+                    action = ACTION_WARM_UP
+                }
+                startCompat(context, intent)
+            }
+        }
+
+        /** Remove o card atual (se visivel) para nao interceptar o toque do robo. */
+        fun dismissIfShowing(context: Context) {
+            if (!isRunning) return
+            val intent = Intent(context, RodaNorteOverlayService::class.java).apply {
+                action = ACTION_DISMISS
+            }
+            startCompat(context, intent)
+        }
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        private fun startCompat(context: Context, intent: Intent): Boolean {
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+                true
+            } catch (err: Throwable) {
+                Log.e(TAG, "Falha ao iniciar overlay (${intent.action})", err)
+                // Fallback: serviço comum, caso o Android bloqueie o
+                // startForegroundService em segundo plano.
+                runCatching { context.startService(intent) }
+                    .onSuccess { return true }
+                    .onFailure { Log.e(TAG, "Fallback startService também falhou", it) }
+                false
+            }
+        }
+    }
+}

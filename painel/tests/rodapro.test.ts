@@ -1,0 +1,1145 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import test from 'node:test';
+import { createApp } from '../server/app.ts';
+import { generateLicenseKey, signAppTokenEd25519, unsealLicenseKey, verifyAppTokenEd25519 } from '../server/crypto.ts';
+import { UPLOADS_RELEASES_DIR, createDatabase, ensureServerSecrets } from '../server/db.ts';
+import { seedDatabaseIfEmpty } from '../server/seed.ts';
+import {
+  calculateProfitability,
+  canAccessSection,
+  canDeleteLicense,
+  canManageAdmins,
+  evaluateOfferGates,
+  normalizeAndValidateLicense,
+  ownsPackage,
+} from '../src/shared/rodapro.ts';
+
+test('Chave Crockford Base32: geração, normalização, substituição e transposição', () => {
+  const { rawKey, keyPrefix, keySealed } = generateLicenseKey();
+  assert.match(rawKey, /^RA-[0-9A-Z]{5}-[0-9A-Z]{5}-[0-9A-Z]{5}-[0-9A-Z]{5}-[0-9A-Z]{5}$/);
+  assert.equal(keyPrefix, rawKey.slice(0, 8));
+  assert.equal(unsealLicenseKey(keySealed), rawKey);
+
+  // Normalização com minúsculas, espaços e confusões O->0, I->1, L->1
+  const noisy = rawKey.toLowerCase().replace(/0/g, 'o').replace(/1/g, 'i').replace(/-/g, ' ');
+  const norm = normalizeAndValidateLicense(noisy);
+  assert.equal(norm.valid, true);
+  assert.equal(norm.formatted, rawKey);
+
+  // Substituição de 1 caractere deve falhar checksum
+  const chars = rawKey.split('');
+  chars[4] = chars[4] === 'A' ? 'B' : 'A';
+  const corrupted = normalizeAndValidateLicense(chars.join(''));
+  assert.equal(corrupted.valid, false);
+  assert.equal(corrupted.error, 'BAD_FORMAT');
+
+  // Transposição de vizinhos distintos deve falhar checksum
+  const bodyOnly = rawKey.replace(/^RA-/, '').replace(/-/g, '').split('');
+  let swapped = false;
+  for (let i = 0; i < 22; i++) {
+    if (bodyOnly[i] !== bodyOnly[i + 1]) {
+      const tmp = bodyOnly[i];
+      bodyOnly[i] = bodyOnly[i + 1];
+      bodyOnly[i + 1] = tmp;
+      swapped = true;
+      break;
+    }
+  }
+  assert.equal(swapped, true);
+  assert.equal(normalizeAndValidateLicense('RA-' + bodyOnly.join('')).valid, false);
+});
+
+test('Cálculo de rentabilidade, regra de tempo 30km/h e 3 portões', () => {
+  // Semáforo VERDE (aceitar): R$ 25,00 em 10km (15 min) -> R$2.50/km, R$100/h, líquido R$13.00
+  const green = calculateProfitability({
+    fareCents: 2500,
+    pickupKm: 1,
+    dropKm: 9,
+    etaMin: 15,
+  });
+  assert.equal(green.veredito, 'aceitar');
+  assert.equal(green.rkm, 2.5);
+  assert.equal(green.rh, 100);
+  assert.equal(green.liquido, 13);
+
+  // Regra de tempo GLOBAL: sem etaMin, estima 30 km/h (10 km -> 20 min)
+  const est = calculateProfitability({
+    fareCents: 2000,
+    pickupKm: 2,
+    dropKm: 8,
+    etaMin: null,
+  });
+  assert.equal(est.tempo_estimado, true);
+  assert.equal(est.tempo_min, 20);
+  assert.equal(est.tempo_label, '~20 min');
+
+  // Sem distância -> "—"
+  const noDist = calculateProfitability({ fareCents: 1500, pickupKm: 0, dropKm: 0 });
+  assert.equal(noDist.tempo_label, '—');
+  assert.equal(noDist.veredito, 'recusar');
+
+  // Portões anti-falso-positivo
+  assert.equal(
+    evaluateOfferGates('Saldo disponível R$ 420,00 | Solicitar saque').gateFailed,
+    3
+  );
+  assert.equal(
+    evaluateOfferGates('Cheguei ao local | Iniciar viagem | R$ 18,00 | 5 km').gateFailed,
+    2
+  );
+  assert.equal(
+    evaluateOfferGates('R$ 22,50 | 7,4 km | 15 min | Aceitar | Recusar').accepted,
+    true
+  );
+  assert.equal(
+    evaluateOfferGates('R$ 22,50 | 7,4 km | Aceitar', { hardLocked: true }).gateFailed,
+    'hard_lock'
+  );
+});
+
+test('ownsPackage e matriz RBAC', () => {
+  const uber = {
+    id: 'uber',
+    name: 'Uber',
+    package_name: 'com.ubercab.driver',
+    keywords: 'uber|ubercab',
+    mode: 'manual' as const,
+    active: true,
+  };
+  assert.equal(ownsPackage('com.ubercab.driver', uber).reason, 'exact');
+  assert.equal(ownsPackage('com.ubercab.driver.beta', uber).reason, 'prefix');
+  assert.equal(ownsPackage('br.com.ubercab.test', uber).reason, 'keyword');
+  assert.equal(ownsPackage('com.whatsapp', uber).matched, false);
+
+  assert.equal(canAccessSection('whitelabel', 'licenses'), true);
+  assert.equal(canAccessSection('whitelabel', 'drivers'), false);
+  assert.equal(canAccessSection('operator', 'licenses'), false);
+  assert.equal(canAccessSection('finance', 'financeiro'), true);
+  assert.equal(canAccessSection('finance', 'drivers'), false);
+  assert.equal(canDeleteLicense('super'), true);
+  assert.equal(canDeleteLicense('admin'), false);
+  assert.equal(canManageAdmins('super'), true);
+  assert.equal(canManageAdmins('admin'), false);
+});
+
+test('API End-to-End: Bootstrap, RBAC, Licenças, Sync Idempotente, Isolamento e Prints Opt-in', async () => {
+  const db = createDatabase(':memory:');
+  seedDatabaseIfEmpty(db, { skipMediaFiles: true });
+  const app = createApp(db);
+
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    // 1. Bootstrap Super Admin + bloqueio de segundo bootstrap
+    const bootRes = await fetch(`${baseUrl}/api/admin/bootstrap`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({ username: 'supertest', password: 'Password123!' }),
+    });
+    assert.equal(bootRes.status, 201);
+    const cookieHeader = bootRes.headers.get('set-cookie')!.split(';')[0];
+
+    const secondBoot = await fetch(`${baseUrl}/api/admin/bootstrap`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({ username: 'hacker', password: 'Password123!' }),
+    });
+    assert.equal(secondBoot.status, 409);
+
+    // 2. Criar operador e verificar bloqueio RBAC em /api/admin/licenses
+    const createOp = await fetch(`${baseUrl}/api/admin/admins`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        Cookie: cookieHeader,
+      },
+      body: JSON.stringify({
+        username: 'operador1',
+        password: 'OpPassword123!',
+        role: 'operator',
+      }),
+    });
+    assert.equal(createOp.status, 201);
+
+    const opLogin = await fetch(`${baseUrl}/api/admin/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({ username: 'operador1', password: 'OpPassword123!' }),
+    });
+    assert.equal(opLogin.status, 200);
+    const opCookie = opLogin.headers.get('set-cookie')!.split(';')[0];
+
+    const opTryLicenses = await fetch(`${baseUrl}/api/admin/licenses`, {
+      headers: { Cookie: opCookie },
+    });
+    assert.equal(opTryLicenses.status, 403);
+
+    // 3. Super cria chave de licença -> ativa no HWID 1 -> bloqueia HWID 2 (DEVICE_MISMATCH)
+    const createLic = await fetch(`${baseUrl}/api/admin/licenses`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        Cookie: cookieHeader,
+      },
+      body: JSON.stringify({ plan: 'monthly', clientName: 'Teste Ji-Paraná' }),
+    });
+    assert.equal(createLic.status, 201);
+    const licData = (await createLic.json()) as { id: string; rawKey: string };
+    assert.equal(normalizeAndValidateLicense(licData.rawKey).valid, true);
+
+    const act1 = await fetch(`${baseUrl}/api/v1/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ licenseKey: licData.rawKey, hwid: 'device-a' }),
+    });
+    assert.equal(act1.status, 200);
+
+    const act2 = await fetch(`${baseUrl}/api/v1/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ licenseKey: licData.rawKey, hwid: 'device-b' }),
+    });
+    assert.equal(act2.status, 403);
+    assert.equal(((await act2.json()) as { error: string }).error, 'DEVICE_MISMATCH');
+
+    // 4. Criar dois motoristas, logar, sync idempotente e provar isolamento multi-tenant
+    const drvARes = await fetch(`${baseUrl}/api/admin/drivers`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        Cookie: cookieHeader,
+      },
+      body: JSON.stringify({
+        fullName: 'Motorista A',
+        username: 'motorista.a',
+        email: 'a@rodanorte.ro.br',
+        password: 'DriverPass123!',
+      }),
+    });
+    assert.equal(drvARes.status, 201);
+    const drvA = (await drvARes.json()) as { id: string };
+
+    const drvBRes = await fetch(`${baseUrl}/api/admin/drivers`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        Cookie: cookieHeader,
+      },
+      body: JSON.stringify({
+        fullName: 'Motorista B',
+        username: 'motorista.b',
+        email: 'b@rodanorte.ro.br',
+        password: 'DriverPass123!',
+      }),
+    });
+    assert.equal(drvBRes.status, 201);
+    const drvB = (await drvBRes.json()) as { id: string };
+
+    const loginA = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        identifier: 'motorista.a',
+        password: 'DriverPass123!',
+        hwid: 'hwid-motorista-a',
+      }),
+    });
+    assert.equal(loginA.status, 200);
+    const tokenA = ((await loginA.json()) as { accessToken: string }).accessToken;
+
+    // Notificação enviada exclusivamente para Motorista B não pode aparecer para Motorista A
+    await fetch(`${baseUrl}/api/admin/notifications`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        Cookie: cookieHeader,
+      },
+      body: JSON.stringify({
+        driverId: drvB.id,
+        title: 'Privado B',
+        body: 'Somente B',
+      }),
+    });
+
+    const notifsA = await fetch(`${baseUrl}/api/v1/notifications`, {
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
+    const notifsAData = (await notifsA.json()) as { items: Array<{ driver_id: string }> };
+    assert.equal(notifsAData.items.length, 0);
+
+    // Sync idempotente de corrida para Motorista A (localId = 55)
+    for (let i = 0; i < 2; i++) {
+      const syncRes = await fetch(`${baseUrl}/api/v1/rides/sync`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokenA}`,
+        },
+        body: JSON.stringify({
+          localId: 55,
+          platform: 'Uber',
+          grossAmount: 22.5,
+          netAmount: 18.0,
+          distanceKm: 6.4,
+          durationMin: 14,
+        }),
+      });
+      assert.equal(syncRes.status, 200);
+    }
+    const rideCountA = (
+      db.prepare('SELECT COUNT(*) as c FROM rides WHERE driver_id = ?').get(drvA.id) as {
+        c: number;
+      }
+    ).c;
+    assert.equal(rideCountA, 1);
+
+    // 5. Prints bloqueados por padrão (403) e permitidos após habilitar diagnóstico pelo ADM
+    const blockedOffer = await fetch(`${baseUrl}/api/v1/offer`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tokenA}`,
+      },
+      body: JSON.stringify({
+        platformId: 'uber',
+        platformName: 'Uber',
+        fareCents: 2100,
+        pickupKm: 1.0,
+        dropKm: 6.0,
+        etaMin: 14,
+      }),
+    });
+    assert.equal(blockedOffer.status, 403);
+
+    // ADM busca lista de dispositivos, envia telemetria via /api/v1/report e habilita captura de prints
+    const devsRes = await fetch(`${baseUrl}/api/admin/devices?search=motorista`, {
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(devsRes.status, 200);
+    const devsData = (await devsRes.json()) as {
+      summary: { totalDevices: number };
+      items: Array<{ hwid_hash: string; driver_id: string }>;
+    };
+    const hwidA = devsData.items.find((d) => d.driver_id === drvA.id)!.hwid_hash;
+    assert.ok(hwidA);
+
+    const reportRes = await fetch(`${baseUrl}/api/v1/report`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tokenA}`,
+      },
+      body: JSON.stringify({
+        appVersion: '2.0.5',
+        manufacturer: 'samsung',
+        model: 'SM-S908E',
+        batteryPct: 77,
+        charging: true,
+        accessibilityOk: true,
+        overlayOk: true,
+        isRooted: false,
+        lat: -10.89425,
+        lng: -61.92594,
+        recentDecision: {
+          decision: 'Accepted',
+          platformId: 'uber',
+          platformName: 'Uber',
+          fareBrl: 24.0,
+        },
+      }),
+    });
+    assert.equal(reportRes.status, 200);
+
+    const enableDiagRes = await fetch(`${baseUrl}/api/admin/devices/${hwidA}/flags`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        Cookie: cookieHeader,
+      },
+      body: JSON.stringify({ diagnosticOn: true }),
+    });
+    assert.equal(enableDiagRes.status, 200);
+
+    // Agora oferta de plataforma ainda não cadastrada é enviada e aparece em captured-candidates
+    const allowedOffer = await fetch(`${baseUrl}/api/v1/offer`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tokenA}`,
+      },
+      body: JSON.stringify({
+        platformId: 'desconhecida',
+        platformName: 'BoraJa Motorista',
+        packageName: 'br.com.boraja.driver',
+        fareCents: 2600,
+        pickupKm: 1.0,
+        dropKm: 7.0,
+        etaMin: 16,
+        rawText: 'BoraJa | R$ 26,00 | 1 km coleta | 7 km corrida | Aceitar',
+      }),
+    });
+    assert.equal(allowedOffer.status, 201);
+
+    const candBefore = await fetch(`${baseUrl}/api/admin/platforms/captured-candidates`, {
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(candBefore.status, 200);
+    const candBeforeData = (await candBefore.json()) as {
+      items: Array<{ package_name: string; registered: boolean }>;
+    };
+    const boraCand = candBeforeData.items.find((c) => c.package_name === 'br.com.boraja.driver');
+    assert.ok(boraCand);
+    assert.equal(boraCand.registered, false);
+
+    // Cadastra plataforma via captura e valida registered = true
+    const createPlatRes = await fetch(`${baseUrl}/api/admin/platforms`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        Cookie: cookieHeader,
+      },
+      body: JSON.stringify({
+        id: 'boraja',
+        name: 'BoraJa Motorista',
+        packageName: 'br.com.boraja.driver',
+        keywords: 'boraja',
+        mode: 'manual',
+        active: true,
+      }),
+    });
+    assert.equal(createPlatRes.status, 200);
+
+    const candAfter = await fetch(`${baseUrl}/api/admin/platforms/captured-candidates`, {
+      headers: { Cookie: cookieHeader },
+    });
+    const candAfterData = (await candAfter.json()) as {
+      items: Array<{ package_name: string; registered: boolean }>;
+    };
+    assert.equal(
+      candAfterData.items.find((c) => c.package_name === 'br.com.boraja.driver')?.registered,
+      true
+    );
+
+    // Endpoint de monitoramento detalhado + recálculo de ofertas + limpeza/unbind
+    const monitorRes = await fetch(`${baseUrl}/api/admin/devices/${hwidA}/monitor`, {
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(monitorRes.status, 200);
+    const monitorJson = (await monitorRes.json()) as {
+      device: { model: string; battery_pct: number };
+      recentActivity: Array<{ decision: string }>;
+      rides: Array<{ id: string }>;
+    };
+    assert.equal(monitorJson.device.model, 'SM-S908E');
+    assert.equal(monitorJson.device.battery_pct, 77);
+    assert.equal(monitorJson.recentActivity.length, 1);
+    assert.equal(monitorJson.rides.length, 1);
+
+    const calcRes = await fetch(`${baseUrl}/api/admin/offers/calc`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        Cookie: cookieHeader,
+      },
+      body: JSON.stringify({ custo_por_km: 1.4, rkm_min: 2.0, rh_min: 30 }),
+    });
+    assert.equal(calcRes.status, 200);
+
+    const delRideRes = await fetch(`${baseUrl}/api/admin/rides/${monitorJson.rides[0].id}`, {
+      method: 'DELETE',
+      headers: { 'X-Requested-With': 'XMLHttpRequest', Cookie: cookieHeader },
+    });
+    assert.equal(delRideRes.status, 200);
+
+    const clearHistRes = await fetch(`${baseUrl}/api/admin/devices/${hwidA}/history`, {
+      method: 'DELETE',
+      headers: { 'X-Requested-With': 'XMLHttpRequest', Cookie: cookieHeader },
+    });
+    assert.equal(clearHistRes.status, 200);
+
+    const delOffersRes = await fetch(`${baseUrl}/api/admin/offers?driverId=${drvA.id}`, {
+      method: 'DELETE',
+      headers: { 'X-Requested-With': 'XMLHttpRequest', Cookie: cookieHeader },
+    });
+    assert.equal(delOffersRes.status, 200);
+
+    const unbindRes = await fetch(`${baseUrl}/api/admin/devices/${hwidA}/unbind`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        Cookie: cookieHeader,
+      },
+      body: '{}',
+    });
+    assert.equal(unbindRes.status, 200);
+  } finally {
+    server.close();
+  }
+});
+
+test('Kill-switch: revogar bloqueia na hora e restaurar no ADM desbloqueia sozinho', async () => {
+  const db = createDatabase(':memory:');
+  seedDatabaseIfEmpty(db, { skipMediaFiles: true });
+  const app = createApp(db);
+
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const bootRes = await fetch(`${baseUrl}/api/admin/bootstrap`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ username: 'killswitch', password: 'Password123!' }),
+    });
+    assert.equal(bootRes.status, 201);
+    const cookieHeader = bootRes.headers.get('set-cookie')!.split(';')[0];
+
+    const createLic = await fetch(`${baseUrl}/api/admin/licenses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', Cookie: cookieHeader },
+      body: JSON.stringify({ plan: 'monthly', clientName: 'Kill Switch Test' }),
+    });
+    assert.equal(createLic.status, 201);
+    const lic = (await createLic.json()) as { id: string; rawKey: string };
+
+    const activate = await fetch(`${baseUrl}/api/v1/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ licenseKey: lic.rawKey, hwid: 'device-killswitch' }),
+    });
+    assert.equal(activate.status, 200);
+    const token = ((await activate.json()) as { token: string }).token;
+
+    // Antes de revogar: heartbeat reporta blocked=false
+    const before = await fetch(`${baseUrl}/api/v1/report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ appVersion: '2.0.4' }),
+    });
+    assert.equal(before.status, 200);
+    const beforeData = (await before.json()) as { blocked: boolean };
+    assert.equal(beforeData.blocked, false);
+
+    // Admin revoga a licenca
+    const revoke = await fetch(`${baseUrl}/api/admin/licenses/${lic.id}/revoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', Cookie: cookieHeader },
+      body: JSON.stringify({ reason: 'Teste de kill-switch' }),
+    });
+    assert.equal(revoke.status, 200);
+
+    // Heartbeat continua respondendo, mas agora blocked=true
+    const after = await fetch(`${baseUrl}/api/v1/report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ appVersion: '2.0.4' }),
+    });
+    assert.equal(after.status, 200);
+    const afterData = (await after.json()) as { blocked: boolean; blockCode: string | null };
+    assert.equal(afterData.blocked, true);
+    assert.equal(afterData.blockCode, 'LICENSE_REVOKED');
+
+    // Rotas de dados passam a responder 403 BLOCKED
+    const mural = await fetch(`${baseUrl}/api/v1/mural`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(mural.status, 403);
+    const muralData = (await mural.json()) as { error: string };
+    assert.equal(muralData.error, 'BLOCKED');
+
+    // ADM libera (restore): o app se desbloqueia sozinho no proximo heartbeat
+    const restore = await fetch(`${baseUrl}/api/admin/licenses/${lic.id}/restore`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', Cookie: cookieHeader },
+      body: '{}',
+    });
+    assert.equal(restore.status, 200);
+    const restoreData = (await restore.json()) as { status: string };
+    assert.equal(restoreData.status, 'active');
+
+    const unlocked = await fetch(`${baseUrl}/api/v1/report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ appVersion: '2.0.7' }),
+    });
+    const unlockedData = (await unlocked.json()) as { blocked: boolean };
+    assert.equal(unlockedData.blocked, false);
+
+    const muralAfterRestore = await fetch(`${baseUrl}/api/v1/mural`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(muralAfterRestore.status, 200);
+  } finally {
+    server.close();
+  }
+});
+test('Login com chave de licenca: vincula aparelho, heartbeat e bloqueio imediato na revogacao', async () => {
+  const db = createDatabase(':memory:');
+  seedDatabaseIfEmpty(db, { skipMediaFiles: true });
+  const app = createApp(db);
+
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const bootRes = await fetch(`${baseUrl}/api/admin/bootstrap`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ username: 'logincomkey', password: 'Password123!' }),
+    });
+    assert.equal(bootRes.status, 201);
+    const cookieHeader = bootRes.headers.get('set-cookie')!.split(';')[0];
+
+    const createLic = await fetch(`${baseUrl}/api/admin/licenses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', Cookie: cookieHeader },
+      body: JSON.stringify({ plan: 'monthly', clientName: 'Motorista Key Login' }),
+    });
+    assert.equal(createLic.status, 201);
+    const lic = (await createLic.json()) as { id: string; rawKey: string };
+
+    const createDriver = await fetch(`${baseUrl}/api/admin/drivers`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', Cookie: cookieHeader },
+      body: JSON.stringify({
+        fullName: 'Motorista Key Login',
+        username: 'motorista.key',
+        email: 'key@rodanorte.ro.br',
+        password: 'DriverPass123!',
+      }),
+    });
+    assert.equal(createDriver.status, 201);
+
+    const hwid = 'a'.repeat(64);
+    const login = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        identifier: 'motorista.key',
+        password: 'DriverPass123!',
+        licenseKey: lic.rawKey,
+        hwid,
+      }),
+    });
+    assert.equal(login.status, 200);
+    const loginData = (await login.json()) as {
+      accessToken: string;
+      license: { keyPrefix: string } | null;
+    };
+    assert.ok(loginData.accessToken);
+    assert.ok(loginData.license?.keyPrefix);
+
+    const device = db
+      .prepare('SELECT license_key_prefix FROM devices WHERE hwid_hash = ?')
+      .get(hwid) as { license_key_prefix: string } | undefined;
+    assert.ok(device?.license_key_prefix);
+
+    const before = await fetch(`${baseUrl}/api/v1/report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${loginData.accessToken}` },
+      body: JSON.stringify({ appVersion: '1.0' }),
+    });
+    assert.equal(before.status, 200);
+    assert.equal(((await before.json()) as { blocked: boolean }).blocked, false);
+
+    const revoke = await fetch(`${baseUrl}/api/admin/licenses/${lic.id}/revoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', Cookie: cookieHeader },
+      body: JSON.stringify({ reason: 'Teste login com key' }),
+    });
+    assert.equal(revoke.status, 200);
+
+    const after = await fetch(`${baseUrl}/api/v1/report`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${loginData.accessToken}` },
+      body: JSON.stringify({ appVersion: '1.0' }),
+    });
+    assert.equal(after.status, 200);
+    const afterData = (await after.json()) as { blocked: boolean; blockCode: string | null };
+    assert.equal(afterData.blocked, true);
+    assert.equal(afterData.blockCode, 'LICENSE_REVOKED');
+
+    // Nova tentativa de login com a chave revogada e recusada
+    const relogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        identifier: 'motorista.key',
+        password: 'DriverPass123!',
+        licenseKey: lic.rawKey,
+        hwid,
+      }),
+    });
+    assert.equal(relogin.status, 403);
+    const reloginData = (await relogin.json()) as { error: string };
+    assert.equal(reloginData.error, 'REVOKED');
+  } finally {
+    server.close();
+  }
+});
+
+test('Resgate da chave: verificar, criar usuario/senha, painel mostra HWID e reset pelo usuario', async () => {
+  const db = createDatabase(':memory:');
+  seedDatabaseIfEmpty(db, { skipMediaFiles: true });
+  const app = createApp(db);
+
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const jsonHeaders = { 'Content-Type': 'application/json' };
+
+  try {
+    const bootRes = await fetch(`${baseUrl}/api/admin/bootstrap`, {
+      method: 'POST',
+      headers: { ...jsonHeaders, 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ username: 'resgateadmin', password: 'Password123!' }),
+    });
+    assert.equal(bootRes.status, 201);
+    const cookieHeader = bootRes.headers.get('set-cookie')!.split(';')[0];
+    const adminHeaders = { ...jsonHeaders, 'X-Requested-With': 'XMLHttpRequest', Cookie: cookieHeader };
+
+    const createLic = await fetch(`${baseUrl}/api/admin/licenses`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ plan: 'monthly', clientName: 'Motorista Resgate' }),
+    });
+    assert.equal(createLic.status, 201);
+    const lic = (await createLic.json()) as { id: string; rawKey: string };
+
+    const hwid = 'b'.repeat(64);
+
+    // 1) Chave valida e ainda sem conta: pede registro
+    const check1 = await fetch(`${baseUrl}/api/v1/auth/license-check`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ licenseKey: lic.rawKey, hwid }),
+    });
+    assert.equal(check1.status, 200);
+    const check1Data = (await check1.json()) as {
+      valid: boolean;
+      needsRegistration: boolean;
+      boundToThisDevice: boolean;
+    };
+    assert.equal(check1Data.valid, true);
+    assert.equal(check1Data.needsRegistration, true);
+    assert.equal(check1Data.boundToThisDevice, false);
+
+    // 2) Cria usuario + senha com a chave
+    const register = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        licenseKey: lic.rawKey,
+        hwid,
+        username: 'resgate.teste',
+        password: 'SenhaInicial123!',
+      }),
+    });
+    assert.equal(register.status, 201);
+    const registerData = (await register.json()) as {
+      accessToken: string;
+      driver: { id: string; fullName: string; username: string };
+    };
+    assert.ok(registerData.accessToken);
+    assert.equal(registerData.driver.username, 'resgate.teste');
+    // client_name da licenca vira o nome do motorista
+    assert.equal(registerData.driver.fullName, 'Motorista Resgate');
+
+    // 3) Painel mostra o aparelho (HWID) vinculado a chave
+    const listLic = await fetch(`${baseUrl}/api/admin/licenses?page=1&pageSize=10`, {
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(listLic.status, 200);
+    const listData = (await listLic.json()) as {
+      items: Array<{
+        id: string;
+        driver_id: string | null;
+        driver_username: string | null;
+        bound_devices: string;
+      }>;
+    };
+    const licRow = listData.items.find((row) => row.id === lic.id);
+    assert.ok(licRow);
+    assert.equal(licRow!.driver_username, 'resgate.teste');
+    assert.equal(licRow!.driver_id, registerData.driver.id);
+    assert.ok(JSON.parse(licRow!.bound_devices).includes(hwid));
+
+    // 4) Reabrindo o app a chave ja aponta para login (sem novo registro)
+    const check2 = await fetch(`${baseUrl}/api/v1/auth/license-check`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ licenseKey: lic.rawKey, hwid }),
+    });
+    const check2Data = (await check2.json()) as {
+      needsRegistration: boolean;
+      boundToThisDevice: boolean;
+      driver: { username: string } | null;
+    };
+    assert.equal(check2Data.needsRegistration, false);
+    assert.equal(check2Data.boundToThisDevice, true);
+    assert.equal(check2Data.driver?.username, 'resgate.teste');
+
+    // 5) Login usuario + senha + chave
+    const login = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        identifier: 'resgate.teste',
+        password: 'SenhaInicial123!',
+        licenseKey: lic.rawKey,
+        hwid,
+      }),
+    });
+    assert.equal(login.status, 200);
+
+    // 6) Outro motorista nao pode usar a mesma chave
+    const intruder = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        identifier: 'admin.resgate',
+        password: 'SenhaInicial123!',
+        licenseKey: lic.rawKey,
+        hwid,
+      }),
+    });
+    assert.notEqual(intruder.status, 200);
+
+    // 7) Reset pelo proprio usuario libera o aparelho e revoga sessoes
+    const reset = await fetch(`${baseUrl}/api/v1/auth/reset-access`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ licenseKey: lic.rawKey, hwid }),
+    });
+    assert.equal(reset.status, 200);
+
+    const check3 = await fetch(`${baseUrl}/api/v1/auth/license-check`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ licenseKey: lic.rawKey, hwid }),
+    });
+    const check3Data = (await check3.json()) as { needsRegistration: boolean };
+    assert.equal(check3Data.needsRegistration, true);
+
+    const deviceAfterReset = db
+      .prepare('SELECT driver_id, license_key_prefix FROM devices WHERE hwid_hash = ?')
+      .get(hwid) as { driver_id: string | null; license_key_prefix: string | null } | undefined;
+    assert.equal(deviceAfterReset?.driver_id, null);
+    assert.equal(deviceAfterReset?.license_key_prefix, null);
+
+    // O painel nao pode continuar mostrando data de vinculo de um aparelho
+    // que foi desconectado.
+    const licAfterReset = db
+      .prepare('SELECT bound_at FROM licenses WHERE id = ?')
+      .get(lic.id) as { bound_at: string | null };
+    assert.equal(licAfterReset.bound_at, null);
+
+    // 8) A mesma chave redefine a senha mantendo o mesmo motorista
+    const reRegister = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        licenseKey: lic.rawKey,
+        hwid,
+        username: 'resgate.teste',
+        password: 'SenhaNova456!',
+      }),
+    });
+    assert.equal(reRegister.status, 201);
+    const reRegisterData = (await reRegister.json()) as { driver: { id: string } };
+    assert.equal(reRegisterData.driver.id, registerData.driver.id);
+
+    const oldLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        identifier: 'resgate.teste',
+        password: 'SenhaInicial123!',
+        licenseKey: lic.rawKey,
+        hwid,
+      }),
+    });
+    assert.equal(oldLogin.status, 401);
+
+    const newLogin = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        identifier: 'resgate.teste',
+        password: 'SenhaNova456!',
+        licenseKey: lic.rawKey,
+        hwid,
+      }),
+    });
+    assert.equal(newLogin.status, 200);
+  } finally {
+    server.close();
+  }
+});
+
+test('Boot idempotente: base restaurada com release existente e sem motoristas nao derruba o servidor', () => {
+  const db = createDatabase(':memory:');
+  seedDatabaseIfEmpty(db, { skipMediaFiles: true });
+
+  // Simula o reset do painel: mantem platforms, app_config e app_releases,
+  // remove os dados operacionais. No restart o seed roda de novo.
+  db.exec('PRAGMA foreign_keys = OFF;');
+  for (const table of [
+    'refresh_tokens',
+    'mural_posts',
+    'panel_logs',
+    'device_flags',
+    'fuelings',
+    'journeys',
+    'rides',
+    'offers',
+    'device_events',
+    'devices',
+    'licenses',
+    'affiliates',
+    'drivers',
+  ]) {
+    db.exec(`DELETE FROM ${table};`);
+  }
+  db.exec('PRAGMA foreign_keys = ON;');
+
+  assert.doesNotThrow(() => seedDatabaseIfEmpty(db, { skipMediaFiles: true }));
+
+  const drivers = (db.prepare('SELECT COUNT(*) as c FROM drivers').get() as { c: number }).c;
+  assert.equal(drivers, 0, 'reset nao deve ressuscitar motoristas de demonstracao');
+
+  const releases = db.prepare('SELECT version FROM app_releases ORDER BY version').all() as Array<{
+    version: number;
+  }>;
+  assert.ok(releases.length >= 1);
+  assert.equal(new Set(releases.map((r) => r.version)).size, releases.length);
+});
+
+test('Segredos de sessao/token sobrevivem a reinicio (deploy nao desloga os apps)', () => {
+  const db = createDatabase(':memory:');
+  const prevSession = process.env.SESSION_SECRET;
+  const prevKey = process.env.ED25519_PRIVATE_KEY_PEM;
+
+  try {
+    delete process.env.SESSION_SECRET;
+    delete process.env.ED25519_PRIVATE_KEY_PEM;
+    ensureServerSecrets(db);
+    const session1 = String(process.env.SESSION_SECRET ?? '');
+    const key1 = String(process.env.ED25519_PRIVATE_KEY_PEM ?? '');
+    assert.ok(session1.length >= 32);
+    assert.ok(key1.includes('BEGIN PRIVATE KEY'));
+
+    const token = signAppTokenEd25519({ sub: 'driver-1', hwid: 'hwid-1', portalType: 'LICENSE' });
+    assert.ok(verifyAppTokenEd25519(token));
+
+    // Simula restart/deploy: processo novo, mesma base restaurada.
+    delete process.env.SESSION_SECRET;
+    delete process.env.ED25519_PRIVATE_KEY_PEM;
+    ensureServerSecrets(db);
+
+    assert.equal(process.env.SESSION_SECRET, session1);
+    assert.equal(process.env.ED25519_PRIVATE_KEY_PEM, key1);
+    assert.ok(verifyAppTokenEd25519(token), 'token antigo continua valido apos reinicio');
+  } finally {
+    if (prevSession === undefined) delete process.env.SESSION_SECRET;
+    else process.env.SESSION_SECRET = prevSession;
+    if (prevKey === undefined) delete process.env.ED25519_PRIVATE_KEY_PEM;
+    else process.env.ED25519_PRIVATE_KEY_PEM = prevKey;
+  }
+});
+
+test('Prints das ofertas chegam ao painel ADM (upload do app + listagem + imagem)', async () => {
+  const db = createDatabase(':memory:');
+  seedDatabaseIfEmpty(db, { skipMediaFiles: true });
+  const server = http.createServer(createApp(db));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const bootRes = await fetch(`${baseUrl}/api/admin/bootstrap`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ username: 'printsadm', password: 'Password123!' }),
+    });
+    assert.equal(bootRes.status, 201);
+    const cookieHeader = bootRes.headers.get('set-cookie')!.split(';')[0];
+
+    const createLic = await fetch(`${baseUrl}/api/admin/licenses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', Cookie: cookieHeader },
+      body: JSON.stringify({ plan: 'monthly', clientName: 'Print Test' }),
+    });
+    const lic = (await createLic.json()) as { rawKey: string };
+
+    const activate = await fetch(`${baseUrl}/api/v1/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ licenseKey: lic.rawKey, hwid: 'device-prints' }),
+    });
+    assert.equal(activate.status, 200);
+    const token = ((await activate.json()) as { token: string }).token;
+
+    // JPEG 1x1 real em base64.
+    const tinyJpeg =
+      '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0a' +
+      'HBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAA' +
+      'AAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==';
+
+    const upload = await fetch(`${baseUrl}/api/v1/captures`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        platformName: 'Uber',
+        fareBrl: 22.5,
+        totalKm: 8.4,
+        durationMinutes: 17,
+        action: 'MANUAL_DETECTADA',
+        reason: 'Teste de print',
+        width: 720,
+        height: 1600,
+        imageJpegBase64: tinyJpeg,
+      }),
+    });
+    assert.equal(upload.status, 201);
+
+    const list = await fetch(`${baseUrl}/api/admin/captures?page=1&pageSize=10`, {
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(list.status, 200);
+    const listData = (await list.json()) as {
+      total: number;
+      items: Array<{ id: string; platform_name: string; driver_username: string | null }>;
+    };
+    assert.equal(listData.total, 1);
+    assert.equal(listData.items[0].platform_name, 'Uber');
+
+    const image = await fetch(`${baseUrl}/api/admin/captures/${listData.items[0].id}/image`, {
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(image.status, 200);
+    assert.match(String(image.headers.get('content-type')), /image\/jpeg/);
+    const bytes = Buffer.from(await image.arrayBuffer());
+    assert.ok(bytes.length > 50);
+  } finally {
+    server.close();
+  }
+});
+
+test('Release sem APK e recusada e release publicada pode ser excluida', async () => {
+  const db = createDatabase(':memory:');
+  seedDatabaseIfEmpty(db, { skipMediaFiles: true });
+  const server = http.createServer(createApp(db));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const headers = { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' };
+
+  try {
+    const bootRes = await fetch(`${baseUrl}/api/admin/bootstrap`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ username: 'reladm', password: 'Password123!' }),
+    });
+    assert.equal(bootRes.status, 201);
+    const cookieHeader = bootRes.headers.get('set-cookie')!.split(';')[0];
+    const auth = { ...headers, Cookie: cookieHeader };
+
+    // Sem APK: recusa (era o bug da release 209, que deixava /latest.apk em 404).
+    const noApk = await fetch(`${baseUrl}/api/admin/releases`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({ version: 300, fileName: 'RodaPro-300.apk', changelog: 'teste' }),
+    });
+    assert.equal(noApk.status, 400);
+
+    const apkBytes = Buffer.from('fake-apk-content');
+    const published = await fetch(`${baseUrl}/api/admin/releases`, {
+      method: 'POST',
+      headers: auth,
+      body: JSON.stringify({
+        version: 300,
+        fileName: 'RodaPro-300.apk',
+        changelog: 'teste',
+        apkBase64: apkBytes.toString('base64'),
+      }),
+    });
+    assert.equal(published.status, 201);
+
+    const removed = await fetch(`${baseUrl}/api/admin/releases/300`, {
+      method: 'DELETE',
+      headers: auth,
+    });
+    assert.equal(removed.status, 200);
+
+    const rows = db
+      .prepare('SELECT COUNT(*) as c FROM app_releases WHERE version = 300')
+      .get() as { c: number };
+    assert.equal(rows.c, 0);
+  } finally {
+    server.close();
+  }
+});
+
+test('Download do APK nunca vem do cache do navegador (evita instalar versao antiga)', async () => {
+  const db = createDatabase(':memory:');
+  seedDatabaseIfEmpty(db, { skipMediaFiles: true });
+
+  const fileName = `apk-cache-test-${process.pid}-${Date.now()}.apk`;
+  const filePath = path.join(UPLOADS_RELEASES_DIR, fileName);
+  fs.mkdirSync(UPLOADS_RELEASES_DIR, { recursive: true });
+  fs.writeFileSync(filePath, 'fake-apk-bytes');
+
+  db.prepare(
+    `INSERT INTO app_releases (version, file_name, size_bytes, sha256, changelog, mandatory, published_at)
+     VALUES (999, ?, ?, ?, 'teste de cache', 0, ?)`
+  ).run(fileName, 14, 'x'.repeat(64), new Date().toISOString());
+
+  const server = http.createServer(createApp(db));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const apk = await fetch(`${baseUrl}/api/v1/app/latest.apk`);
+    assert.equal(apk.status, 200);
+    assert.match(String(apk.headers.get('cache-control') || ''), /no-store/);
+    await apk.arrayBuffer();
+
+    const meta = await fetch(`${baseUrl}/api/v1/app/latest`);
+    const metaData = (await meta.json()) as { version: number };
+    assert.equal(metaData.version, 999);
+  } finally {
+    server.close();
+    fs.rmSync(filePath, { force: true });
+  }
+});

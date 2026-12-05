@@ -1,0 +1,6 @@
+{
+  "name": "RodaNorte",
+  "description": "Gestão inteligente para motoristas de aplicativo em Rondônia: login seguro com Android Keystore e biometria, controle financeiro de jornada, abastecimento, corridas e métricas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

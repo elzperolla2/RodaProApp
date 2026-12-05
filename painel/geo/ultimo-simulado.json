@@ -1,0 +1,74 @@
+[
+    {
+        "Caso":  "health",
+        "OK":  true,
+        "Ms":  548,
+        "Resultado":  "{\"ok\":true,\"osrmUrl\":\"https://router.project-osrm.org\",\"photonUrl\":\"https://photon.komoot.io\"}"
+    },
+    {
+        "Caso":  "rota valida centro-\u003eUNIR",
+        "OK":  true,
+        "Ms":  878,
+        "Resultado":  "{\"distanceKm\":3.03,\"durationMin\":6}"
+    },
+    {
+        "Caso":  "rota fora da regiao (SP)",
+        "OK":  true,
+        "Ms":  454,
+        "Resultado":  "{\"distanceKm\":2.75,\"durationMin\":5}"
+    },
+    {
+        "Caso":  "rota sem parametros",
+        "OK":  false,
+        "Ms":  366,
+        "Resultado":  "HTTP 400 O servidor remoto retornou um erro: (400) Solicitação Incorreta."
+    },
+    {
+        "Caso":  "endereco valido",
+        "OK":  false,
+        "Ms":  7663,
+        "Resultado":  "HTTP 502 O servidor remoto retornou um erro: (502) Gateway Incorreto."
+    },
+    {
+        "Caso":  "endereco inexistente",
+        "OK":  false,
+        "Ms":  9312,
+        "Resultado":  "HTTP 502 O servidor remoto retornou um erro: (502) Gateway Incorreto."
+    },
+    {
+        "Caso":  "endereco curto (invalido)",
+        "OK":  false,
+        "Ms":  253,
+        "Resultado":  "HTTP 400 O servidor remoto retornou um erro: (400) Solicitação Incorreta."
+    },
+    {
+        "Caso":  "engatilhado: 1,2 km apos desembarque (aceita)",
+        "OK":  true,
+        "Ms":  279,
+        "Resultado":  "{\"allowed\":true,\"reason\":\"Embarque a 1.2 km do desembarque atual.\",\"detourKm\":0,\"distanceToDropoffKm\":1.2231441930902582,\"behind\":false}"
+    },
+    {
+        "Caso":  "engatilhado: atras do trajeto (recusa)",
+        "OK":  true,
+        "Ms":  304,
+        "Resultado":  "{\"allowed\":false,\"reason\":\"Embarque 1.7 km atras do trajeto atual (sentido contrario).\",\"detourKm\":0,\"distanceToDropoffKm\":3.8918224325593735,\"behind\":true}"
+    },
+    {
+        "Caso":  "engatilhado: na rota, 50 m ao lado (aceita)",
+        "OK":  true,
+        "Ms":  294,
+        "Resultado":  "{\"allowed\":true,\"reason\":\"Embarque a 1.1 km do desembarque atual.\",\"detourKm\":0,\"distanceToDropoffKm\":1.113288831102304,\"behind\":false}"
+    },
+    {
+        "Caso":  "engatilhado: 2,7 km ao lado (recusa)",
+        "OK":  true,
+        "Ms":  327,
+        "Resultado":  "{\"allowed\":false,\"reason\":\"Desvio de 2.7 km acima do limite (2.0 km).\",\"detourKm\":2.7299039990033167,\"distanceToDropoffKm\":2.7299039990033167,\"behind\":false}"
+    },
+    {
+        "Caso":  "engatilhado: corpo invalido",
+        "OK":  false,
+        "Ms":  271,
+        "Resultado":  "HTTP 400 O servidor remoto retornou um erro: (400) Solicitação Incorreta."
+    }
+]

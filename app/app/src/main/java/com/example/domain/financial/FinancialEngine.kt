@@ -1,0 +1,448 @@
+package com.example.domain.financial
+
+import com.example.data.local.ExpenseEntity
+import com.example.data.local.FuelingEntity
+import com.example.data.local.JourneyEntity
+import com.example.data.local.RideEntity
+import com.example.data.local.RidePlatform
+import com.example.data.local.VehicleProfileEntity
+import com.example.data.local.VehiclePropulsionType
+import com.example.domain.journey.OdometerInput
+import com.example.domain.rides.RideEvaluationConfig
+import java.util.Calendar
+
+data class VehicleIndicators(
+    val averageConsumptionKmPerL: Double?,
+    val estimatedAutonomyKm: Double?,
+    val costPerKmBrl: Double?,
+    val latestFuelPricePerL: Double?,
+    val dataOriginLabel: String?,
+    val fuelCostPerKmBrl: Double? = null,
+    val maintenanceCostPerKmBrl: Double = 0.0,
+    val tireCostPerKmBrl: Double = 0.0,
+    val depreciationPerKmBrl: Double = 0.0,
+    val propulsionType: VehiclePropulsionType = VehiclePropulsionType.COMBUSTION,
+    val energyUnitLabel: String = "L",
+    val efficiencyUnitLabel: String = "km/L"
+)
+
+data class JourneyCoverageSnapshot(
+    val coverageRatio: Float,
+    val coveragePercent: Double,
+    val accumulatedCostsBrl: Double,
+    val realNetProfitBrl: Double,
+    val amountNeededToCoverCostsBrl: Double,
+    val hasCostBaseline: Boolean
+)
+
+data class HomeFinancialSummary(
+    val todayGrossRevenueBrl: Double,
+    val todayNetRideEarningsBrl: Double,
+    val todayRidesCount: Int,
+    val profitMarginPercent: Double?,
+    val todayDistanceKm: Double,
+    val vehicleIndicators: VehicleIndicators,
+    val coverage: JourneyCoverageSnapshot,
+    val todayExpensesBrl: Double = 0.0
+)
+
+data class PlatformBreakdown(
+    val platformKey: String,
+    val displayName: String,
+    val ridesCount: Int,
+    val grossRevenueBrl: Double,
+    val netEarningsBrl: Double,
+    val estimatedCostBrl: Double,
+    val realNetProfitBrl: Double,
+    val sharePercent: Double
+)
+
+data class PeriodMetricsSummary(
+    val label: String,
+    val grossRevenueBrl: Double,
+    val netRideEarningsBrl: Double,
+    val estimatedCostsBrl: Double,
+    val realNetProfitBrl: Double,
+    val ridesCount: Int,
+    val totalDistanceKm: Double,
+    val totalMinutes: Int,
+    val earningsPerKmBrl: Double?,
+    val earningsPerHourBrl: Double?,
+    val profitMarginPercent: Double?,
+    val averageConsumptionKmPerL: Double?,
+    val emptyKm: Double = 0.0,
+    /** Km de jornada registrados. Se for 0, nao ha base para calcular km vazio. */
+    val journeyDistanceKm: Double = 0.0,
+    val fixedCostsAccumulatedBrl: Double = 0.0,
+    val fixedCostsCoveragePercent: Double? = null,
+    val projectedMonthFixedCoveragePercent: Double? = null,
+    val platformBreakdowns: List<PlatformBreakdown> = emptyList(),
+    val extraExpensesBrl: Double = 0.0
+)
+
+/**
+ * Core RodaNorte financial engine.
+ * - Supports Combustion (km/L), Hybrid, and Electric Vehicles (km/kWh & battery autonomy).
+ * - Preserves separation between gross platform fare, platform fee (already retained),
+ *   net ride payout, operating costs (energy + maintenance + tires + depreciation + fixed), and real net profit.
+ * - Never duplicates platform fees.
+ * - Returns null for indicators when real data is absent rather than inventing figures.
+ */
+class FinancialEngine {
+
+    fun startOfTodayMillis(nowMillis: Long = System.currentTimeMillis()): Long {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return cal.timeInMillis
+    }
+
+    /**
+     * Rede de seguranca para dados antigos gravados com odometro absurdo
+     * (ex.: 193.166 km em um turno). Evita que o painel mostre custos negativos
+     * de centenas de milhares de reais enquanto o motorista corrige o turno.
+     */
+    private fun plausibleDistanceKm(value: Double): Double = when {
+        !value.isFinite() || value <= 0.0 -> 0.0
+        value > OdometerInput.MAX_PLAUSIBLE_SHIFT_DISTANCE_KM ->
+            OdometerInput.MAX_PLAUSIBLE_SHIFT_DISTANCE_KM
+        else -> value
+    }
+
+    fun calculateVehicleIndicators(
+        fuelings: List<FuelingEntity>,
+        vehicleProfile: VehicleProfileEntity?,
+        fallbackFuelPricePerL: Double? = null
+    ): VehicleIndicators {
+        val propulsion = vehicleProfile?.propulsionType
+            ?.let { runCatching { VehiclePropulsionType.valueOf(it) }.getOrNull() }
+            ?: VehiclePropulsionType.COMBUSTION
+
+        val isElectric = propulsion == VehiclePropulsionType.ELECTRIC
+
+        val sortedAsc = fuelings
+            .filter { if (isElectric) it.isElectricCharge else true }
+            .ifEmpty { fuelings }
+            .sortedBy { it.timestampMillis }
+
+        val latestFueling = sortedAsc.lastOrNull()
+        val latestPrice = latestFueling?.pricePerLiter ?: fallbackFuelPricePerL?.takeIf { it > 0.0 }
+
+        val withOdo = sortedAsc.filter { it.odometerKm != null && it.odometerKm > 0.0 && it.liters > 0.0 }
+        var totalDeltaKm = 0.0
+        var totalEnergyUsed = 0.0
+        for (i in 1 until withOdo.size) {
+            val prev = withOdo[i - 1]
+            val curr = withOdo[i]
+            val delta = (curr.odometerKm ?: 0.0) - (prev.odometerKm ?: 0.0)
+            if (delta > 0.0) {
+                totalDeltaKm += delta
+                totalEnergyUsed += curr.liters
+            }
+        }
+
+        val measuredEfficiency = if (totalDeltaKm > 0.0 && totalEnergyUsed > 0.0) {
+            totalDeltaKm / totalEnergyUsed
+        } else {
+            null
+        }
+
+        val referenceEfficiency = if (isElectric) {
+            vehicleProfile?.referenceEfficiencyKmPerKwh?.takeIf { it > 0.0 }
+        } else {
+            vehicleProfile?.referenceConsumptionKmPerL?.takeIf { it > 0.0 }
+        }
+        val activeEfficiency = measuredEfficiency ?: referenceEfficiency
+
+        val dataOrigin = when {
+            measuredEfficiency != null && isElectric -> "Calculado pelas recargas (km/kWh)"
+            measuredEfficiency != null -> "Calculado pelos abastecimentos"
+            referenceEfficiency != null && isElectric -> "Base do perfil elétrico (EV)"
+            referenceEfficiency != null -> "Base do perfil do veículo"
+            else -> null
+        }
+
+        val configuredPrice = vehicleProfile?.fuelPricePerLiterBrl?.takeIf { it > 0.0 }
+        val activePrice = latestPrice?.takeIf { it > 0.0 } ?: configuredPrice
+
+        val energyCostPerKm = if (activeEfficiency != null && activeEfficiency > 0.0 && activePrice != null) {
+            activePrice / activeEfficiency
+        } else {
+            null
+        }
+
+        val monthlyKmBase = vehicleProfile?.monthlyKm?.takeIf { it > 0.0 } ?: 3000.0
+        val maintenancePerKm = when {
+            (vehicleProfile?.maintenanceMonthlyBrl ?: 0.0) > 0.0 ->
+                (vehicleProfile?.maintenanceMonthlyBrl ?: 0.0) / monthlyKmBase
+            else -> vehicleProfile?.maintenanceCostPerKmBrl?.coerceAtLeast(0.0) ?: 0.0
+        }
+        val tirePerKm = when {
+            (vehicleProfile?.tiresYearlyBrl ?: 0.0) > 0.0 ->
+                ((vehicleProfile?.tiresYearlyBrl ?: 0.0) / 12.0) / monthlyKmBase
+            else -> vehicleProfile?.tireCostPerKmBrl?.coerceAtLeast(0.0) ?: 0.0
+        }
+        val depreciationPerKm = vehicleProfile?.depreciationPerKmBrl?.coerceAtLeast(0.0) ?: 0.0
+        val extraWearPerKm = maintenancePerKm + tirePerKm + depreciationPerKm
+
+        val totalCostPerKm = when {
+            energyCostPerKm != null -> energyCostPerKm + extraWearPerKm
+            extraWearPerKm > 0.0 -> extraWearPerKm
+            else -> null
+        }
+
+        val capacity = if (isElectric) {
+            vehicleProfile?.batteryCapacityKwh?.takeIf { it > 0.0 }
+        } else {
+            vehicleProfile?.tankCapacityLiters?.takeIf { it > 0.0 }
+        }
+        val autonomyKm = if (activeEfficiency != null && capacity != null) {
+            activeEfficiency * capacity
+        } else {
+            null
+        }
+
+        val dataOriginFinal = when {
+            dataOrigin != null -> dataOrigin
+            configuredPrice != null -> "Preço do combustível configurado"
+            else -> null
+        }
+
+        return VehicleIndicators(
+            averageConsumptionKmPerL = activeEfficiency,
+            estimatedAutonomyKm = autonomyKm,
+            costPerKmBrl = totalCostPerKm,
+            latestFuelPricePerL = activePrice,
+            dataOriginLabel = dataOriginFinal,
+            fuelCostPerKmBrl = energyCostPerKm,
+            maintenanceCostPerKmBrl = maintenancePerKm,
+            tireCostPerKmBrl = tirePerKm,
+            depreciationPerKmBrl = depreciationPerKm,
+            propulsionType = propulsion,
+            energyUnitLabel = propulsion.energyUnit,
+            efficiencyUnitLabel = propulsion.efficiencyUnit
+        )
+    }
+
+    fun resolveCostPerKm(
+        indicators: VehicleIndicators,
+        costConfig: RideEvaluationConfig?
+    ): Double {
+        if (costConfig == null) {
+            return indicators.costPerKmBrl ?: 0.0
+        }
+        var total = 0.0
+        if (costConfig.includeFuelCost) {
+            total += indicators.fuelCostPerKmBrl ?: 0.0
+        }
+        if (costConfig.includeMaintenanceCost) {
+            total += indicators.maintenanceCostPerKmBrl +
+                indicators.tireCostPerKmBrl +
+                indicators.depreciationPerKmBrl
+        }
+        return total
+    }
+
+    fun calculateHomeSummary(
+        todayRides: List<RideEntity>,
+        allJourneys: List<JourneyEntity>,
+        fuelings: List<FuelingEntity>,
+        vehicleProfile: VehicleProfileEntity?,
+        nowMillis: Long = System.currentTimeMillis(),
+        costConfig: RideEvaluationConfig? = null,
+        todayExpenses: List<ExpenseEntity> = emptyList(),
+        dayStartMillis: Long? = null
+    ): HomeFinancialSummary {
+        val dayStart = dayStartMillis?.takeIf { it > 0L } ?: startOfTodayMillis(nowMillis)
+        val todayJourneys = allJourneys.filter { it.startedAtMillis >= dayStart }
+
+        val grossRevenue = todayRides.sumOf { it.grossAmount }
+        val netRideEarnings = todayRides.sumOf { it.netPlatformAmount }
+        val ridesDistanceKm = todayRides.sumOf {
+            plausibleDistanceKm(it.distanceKm) + plausibleDistanceKm(it.pickupDistanceKm)
+        }
+        val journeysDistanceKm = todayJourneys.sumOf {
+            plausibleDistanceKm(maxOf(it.distanceKm, it.gpsDistanceKm))
+        }
+        val effectiveDistanceKm = maxOf(journeysDistanceKm, ridesDistanceKm)
+
+        val indicators = calculateVehicleIndicators(
+            fuelings = fuelings,
+            vehicleProfile = vehicleProfile,
+            fallbackFuelPricePerL = costConfig?.referenceFuelPriceBrl
+        )
+        val effectiveCostPerKm = resolveCostPerKm(indicators, costConfig)
+        val variableCost = effectiveCostPerKm * effectiveDistanceKm
+
+        val activeOrTodayFixedCost = when {
+            costConfig != null && !costConfig.includeFixedCost -> 0.0
+            todayJourneys.isNotEmpty() -> todayJourneys.maxOf { it.fixedDailyCostBrl }
+            todayRides.isNotEmpty() -> vehicleProfile?.dailyFixedCostBrl?.coerceAtLeast(0.0) ?: 0.0
+            else -> 0.0
+        }
+
+        val expensesTotalBrl = todayExpenses.sumOf { it.amountBrl.coerceAtLeast(0.0) }
+        val accumulatedCosts = variableCost + activeOrTodayFixedCost + expensesTotalBrl
+        val realNetProfit = netRideEarnings - accumulatedCosts
+
+        val profitMargin = if (netRideEarnings > 0.0) {
+            (realNetProfit / netRideEarnings) * 100.0
+        } else {
+            null
+        }
+
+        val hasCostBaseline = accumulatedCosts > 0.0
+        val rawCoveragePct = if (hasCostBaseline) {
+            (netRideEarnings / accumulatedCosts) * 100.0
+        } else {
+            0.0
+        }
+        val neededToCover = (accumulatedCosts - netRideEarnings).coerceAtLeast(0.0)
+
+        return HomeFinancialSummary(
+            todayGrossRevenueBrl = grossRevenue,
+            todayNetRideEarningsBrl = netRideEarnings,
+            todayRidesCount = todayRides.size,
+            profitMarginPercent = profitMargin,
+            todayDistanceKm = effectiveDistanceKm,
+            vehicleIndicators = indicators,
+            coverage = JourneyCoverageSnapshot(
+                coverageRatio = (rawCoveragePct / 100.0).toFloat().coerceIn(0f, 1f),
+                coveragePercent = rawCoveragePct,
+                accumulatedCostsBrl = accumulatedCosts,
+                realNetProfitBrl = realNetProfit,
+                amountNeededToCoverCostsBrl = neededToCover,
+                hasCostBaseline = hasCostBaseline
+            ),
+            todayExpensesBrl = expensesTotalBrl
+        )
+    }
+
+    fun calculateRideCostAndProfit(
+        netPlatformAmount: Double,
+        distanceKm: Double,
+        indicators: VehicleIndicators,
+        costConfig: RideEvaluationConfig? = null
+    ): Pair<Double, Double> {
+        val costPerKm = resolveCostPerKm(indicators, costConfig)
+        val cost = costPerKm * distanceKm.coerceAtLeast(0.0)
+        val profit = netPlatformAmount - cost
+        return cost to profit
+    }
+
+    fun calculatePeriodMetrics(
+        label: String,
+        rides: List<RideEntity>,
+        journeys: List<JourneyEntity>,
+        fuelings: List<FuelingEntity>,
+        vehicleProfile: VehicleProfileEntity?,
+        costConfig: RideEvaluationConfig? = null,
+        nowMillis: Long = System.currentTimeMillis(),
+        expenses: List<ExpenseEntity> = emptyList()
+    ): PeriodMetricsSummary {
+        val gross = rides.sumOf { it.grossAmount }
+        val netEarnings = rides.sumOf { it.netPlatformAmount }
+        val rideDistance = rides.sumOf {
+            plausibleDistanceKm(it.distanceKm) + plausibleDistanceKm(it.pickupDistanceKm)
+        }
+        val journeyDistance = journeys.sumOf {
+            plausibleDistanceKm(maxOf(it.distanceKm, it.gpsDistanceKm))
+        }
+        val totalDist = maxOf(rideDistance, journeyDistance)
+        val emptyKm = (journeyDistance - rides.sumOf { plausibleDistanceKm(it.distanceKm) })
+            .coerceAtLeast(0.0)
+        val totalMinutes = rides.sumOf { it.durationMinutes }
+
+        val indicators = calculateVehicleIndicators(
+            fuelings = fuelings,
+            vehicleProfile = vehicleProfile,
+            fallbackFuelPricePerL = costConfig?.referenceFuelPriceBrl
+        )
+        val effectiveCostPerKm = resolveCostPerKm(indicators, costConfig)
+        val variableCosts = effectiveCostPerKm * totalDist
+        val fixedCostsFromJourneys = journeys.sumOf { it.fixedDailyCostBrl }
+        val fallbackFixedCost = if (journeys.isEmpty() && rides.isNotEmpty()) {
+            vehicleProfile?.dailyFixedCostBrl?.coerceAtLeast(0.0) ?: 0.0
+        } else {
+            0.0
+        }
+        val fixedCostsAccumulated = fixedCostsFromJourneys + fallbackFixedCost
+        val appliedFixedCosts = if (costConfig == null || costConfig.includeFixedCost) {
+            fixedCostsAccumulated
+        } else {
+            0.0
+        }
+
+        val extraExpensesTotal = expenses.sumOf { it.amountBrl.coerceAtLeast(0.0) }
+        val totalCosts = variableCosts + appliedFixedCosts + extraExpensesTotal
+        val realProfit = netEarnings - totalCosts
+
+        val earningsPerKm = if (totalDist > 0.0) netEarnings / totalDist else null
+        val earningsPerHour = if (totalMinutes > 0) netEarnings / (totalMinutes / 60.0) else null
+        val margin = if (netEarnings > 0.0) (realProfit / netEarnings) * 100.0 else null
+
+        val fixedCoveragePct = if (fixedCostsAccumulated > 0.0) {
+            (netEarnings / fixedCostsAccumulated) * 100.0
+        } else {
+            null
+        }
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+        val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(dayOfMonth)
+        val projectedMonthCoverage = fixedCoveragePct?.let { pct ->
+            (pct / dayOfMonth) * daysInMonth
+        }
+
+        val breakdowns = rides
+            .groupBy { it.platform }
+            .map { (platformKey, groupRides) ->
+                val pGross = groupRides.sumOf { it.grossAmount }
+                val pNet = groupRides.sumOf { it.netPlatformAmount }
+                val pDist = groupRides.sumOf {
+                    plausibleDistanceKm(it.distanceKm) + plausibleDistanceKm(it.pickupDistanceKm)
+                }
+                val pCost = effectiveCostPerKm * pDist
+                val pProfit = pNet - pCost
+                val share = if (netEarnings > 0.0) (pNet / netEarnings) * 100.0 else 0.0
+                val displayName = runCatching { RidePlatform.valueOf(platformKey).displayName }
+                    .getOrDefault(platformKey)
+                PlatformBreakdown(
+                    platformKey = platformKey,
+                    displayName = displayName,
+                    ridesCount = groupRides.size,
+                    grossRevenueBrl = pGross,
+                    netEarningsBrl = pNet,
+                    estimatedCostBrl = pCost,
+                    realNetProfitBrl = pProfit,
+                    sharePercent = share
+                )
+            }
+            .sortedByDescending { it.netEarningsBrl }
+
+        return PeriodMetricsSummary(
+            label = label,
+            grossRevenueBrl = gross,
+            netRideEarningsBrl = netEarnings,
+            estimatedCostsBrl = totalCosts,
+            realNetProfitBrl = realProfit,
+            ridesCount = rides.size,
+            totalDistanceKm = totalDist,
+            totalMinutes = totalMinutes,
+            earningsPerKmBrl = earningsPerKm,
+            earningsPerHourBrl = earningsPerHour,
+            profitMarginPercent = margin,
+            averageConsumptionKmPerL = indicators.averageConsumptionKmPerL,
+            emptyKm = emptyKm,
+            journeyDistanceKm = journeyDistance,
+            fixedCostsAccumulatedBrl = fixedCostsAccumulated,
+            fixedCostsCoveragePercent = fixedCoveragePct,
+            projectedMonthFixedCoveragePercent = projectedMonthCoverage,
+            platformBreakdowns = breakdowns,
+            extraExpensesBrl = extraExpensesTotal
+        )
+    }
+}

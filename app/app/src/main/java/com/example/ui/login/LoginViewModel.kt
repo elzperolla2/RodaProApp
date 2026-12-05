@@ -1,0 +1,643 @@
+package com.example.ui.login
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.core.security.AttemptLimitState
+import com.example.core.security.BiometricAuthHelper
+import com.example.core.security.BiometricHardwareStatus
+import com.example.data.repository.AuthRepository
+import com.example.data.repository.AuthResult
+import com.example.data.repository.LicenseCheckResult
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class LoginUiState(
+    val identifier: String = "",
+    val password: String = "",
+    val licenseKey: String = "",
+    val isPasswordVisible: Boolean = false,
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
+    val infoMessage: String? = null,
+    val isOnline: Boolean = true,
+    val isBiometricEnabled: Boolean = false,
+    val biometricIdentifier: String? = null,
+    val biometricHardwareStatus: BiometricHardwareStatus = BiometricHardwareStatus.UNAVAILABLE,
+    val attemptState: AttemptLimitState = AttemptLimitState(),
+    val lockoutRemainingSeconds: Long = 0L,
+    val configuredBaseUrl: String = "",
+    val isServerConfigOpen: Boolean = false,
+    val serverUrlDraft: String = "",
+    val serverUrlError: String? = null,
+    val isTestingServer: Boolean = false,
+    val serverTestFeedback: String? = null,
+    val serverTestSuccess: Boolean = false,
+    // Fluxo novo: chave -> valida -> cria usuário/senha -> entra.
+    val isLicenseVerified: Boolean = false,
+    val licenseNeedsRegistration: Boolean = false,
+    val verifiedKeyPrefix: String = "",
+    val verifiedDriverUsername: String = "",
+    val verifiedDriverName: String = "",
+    val registrationUsername: String = "",
+    val registrationPassword: String = "",
+    val registrationPasswordConfirm: String = "",
+    val isRegistering: Boolean = false,
+    val registrationError: String? = null,
+    // Reset / desconexão pelo próprio usuário (esqueceu a senha).
+    val isResetDialogOpen: Boolean = false,
+    val resetLicenseKey: String = "",
+    val isResettingAccess: Boolean = false,
+    val resetFeedback: String? = null,
+    val resetIsError: Boolean = false
+)
+
+class LoginViewModel(
+    private val authRepository: AuthRepository,
+    private val biometricAuthHelper: BiometricAuthHelper
+) : ViewModel() {
+
+    private val _localState = MutableStateFlow(
+        LoginUiState(biometricHardwareStatus = biometricAuthHelper.checkHardwareStatus())
+    )
+    private var countdownJob: Job? = null
+
+    val uiState: StateFlow<LoginUiState> = combine(
+        _localState,
+        authRepository.isOnlineFlow,
+        authRepository.isBiometricEnabledFlow,
+        authRepository.biometricIdentifierFlow,
+        authRepository.attemptStateFlow,
+        authRepository.configuredHttpsBaseUrlFlow
+    ) { values ->
+        val local = values[0] as LoginUiState
+        val isOnline = values[1] as Boolean
+        val bioEnabled = values[2] as Boolean
+        val bioIdentifier = values[3] as String?
+        val attempts = values[4] as AttemptLimitState
+        val baseUrl = values[5] as String
+
+        local.copy(
+            isOnline = isOnline,
+            isBiometricEnabled = bioEnabled,
+            biometricIdentifier = bioIdentifier,
+            attemptState = attempts,
+            configuredBaseUrl = baseUrl,
+            biometricHardwareStatus = biometricAuthHelper.checkHardwareStatus()
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = _localState.value
+    )
+
+    init {
+        viewModelScope.launch {
+            authRepository.attemptStateFlow.collect { attempts ->
+                startCountdownIfLocked(attempts)
+            }
+        }
+    }
+
+    private fun startCountdownIfLocked(attempts: AttemptLimitState) {
+        countdownJob?.cancel()
+        val now = System.currentTimeMillis()
+        if (!attempts.isLocked(now)) {
+            _localState.update { it.copy(lockoutRemainingSeconds = 0L) }
+            return
+        }
+        countdownJob = viewModelScope.launch {
+            while (true) {
+                val remaining = attempts.remainingLockoutSeconds(System.currentTimeMillis())
+                _localState.update { it.copy(lockoutRemainingSeconds = remaining) }
+                if (remaining <= 0L) break
+                delay(1000L)
+            }
+        }
+    }
+
+    fun onIdentifierChanged(value: String) {
+        _localState.update { it.copy(identifier = value, errorMessage = null, infoMessage = null) }
+    }
+
+    fun onPasswordChanged(value: String) {
+        _localState.update { it.copy(password = value, errorMessage = null, infoMessage = null) }
+    }
+
+    fun onLicenseKeyChanged(value: String) {
+        _localState.update {
+            it.copy(
+                licenseKey = value,
+                isLicenseVerified = false,
+                licenseNeedsRegistration = false,
+                verifiedKeyPrefix = "",
+                verifiedDriverUsername = "",
+                verifiedDriverName = "",
+                registrationError = null,
+                errorMessage = null,
+                infoMessage = null
+            )
+        }
+    }
+
+    fun togglePasswordVisibility() {
+        _localState.update { it.copy(isPasswordVisible = !it.isPasswordVisible) }
+    }
+
+    fun submitLogin() {
+        val snapshot = _localState.value
+        if (snapshot.isLoading) return
+        if (!snapshot.isLicenseVerified) {
+            verifyLicenseKey()
+            return
+        }
+        if (snapshot.licenseNeedsRegistration) {
+            submitRegistration()
+            return
+        }
+
+        viewModelScope.launch {
+            _localState.update { it.copy(isLoading = true, errorMessage = null, infoMessage = null) }
+            when (
+                val result = authRepository.loginWithCredentials(
+                    identifier = snapshot.identifier,
+                    password = snapshot.password,
+                    licenseKey = snapshot.licenseKey
+                )
+            ) {
+                is AuthResult.Success -> {
+                    _localState.update {
+                        it.copy(
+                            isLoading = false,
+                            password = "",
+                            errorMessage = null
+                        )
+                    }
+                }
+                is AuthResult.InvalidCredentials -> {
+                    val detail = buildString {
+                        append(result.serverMessage ?: "Usuário ou senha inválidos.")
+                        append(" Restam ${result.remainingAttempts} tentativa(s).")
+                    }
+                    _localState.update { it.copy(isLoading = false, errorMessage = detail) }
+                }
+                is AuthResult.LockedOut -> {
+                    _localState.update {
+                        it.copy(
+                            isLoading = false,
+                            lockoutRemainingSeconds = result.remainingSeconds,
+                            errorMessage = "Muitas tentativas inválidas. Aguarde ${result.remainingSeconds}s para tentar novamente."
+                        )
+                    }
+                }
+                AuthResult.Offline -> {
+                    _localState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "Sem conexão com a internet. Conecte-se para validar suas credenciais."
+                        )
+                    }
+                }
+                AuthResult.BackendNotConfigured -> {
+                    _localState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "Servidor HTTPS não configurado. Toque em \"Servidor HTTPS\" para informar o endereço do backend RodaNorte."
+                        )
+                    }
+                }
+                is AuthResult.Error -> {
+                    _localState.update { it.copy(isLoading = false, errorMessage = result.message) }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Resgate da chave: valida -> cria usuário + senha (confirmação) -> entra
+    // ---------------------------------------------------------------------
+
+    fun verifyLicenseKey() {
+        val snapshot = _localState.value
+        if (snapshot.isLoading) return
+        if (snapshot.licenseKey.isBlank()) {
+            _localState.update {
+                it.copy(
+                    errorMessage = "Informe a chave de licença gerada no painel.",
+                    infoMessage = null
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _localState.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    infoMessage = null,
+                    isLicenseVerified = false,
+                    licenseNeedsRegistration = false,
+                    registrationError = null
+                )
+            }
+            when (val result = authRepository.checkLicenseKey(snapshot.licenseKey)) {
+                is LicenseCheckResult.Valid -> {
+                    _localState.update {
+                        it.copy(
+                            isLoading = false,
+                            isLicenseVerified = true,
+                            licenseNeedsRegistration = result.needsRegistration,
+                            verifiedKeyPrefix = result.keyPrefix,
+                            verifiedDriverUsername = result.driverUsername.orEmpty(),
+                            verifiedDriverName = result.driverFullName.orEmpty(),
+                            identifier = result.driverUsername ?: it.identifier,
+                            registrationUsername = result.driverUsername.orEmpty(),
+                            password = "",
+                            registrationPassword = "",
+                            registrationPasswordConfirm = "",
+                            infoMessage = if (result.needsRegistration) {
+                                "Chave ${result.keyPrefix} validada. Crie seu usuário e senha para ativar este aparelho."
+                            } else {
+                                "Chave ${result.keyPrefix} validada. Entre com seu usuário e senha."
+                            }
+                        )
+                    }
+                }
+                LicenseCheckResult.Offline -> {
+                    _localState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "Sem conexão com a internet. Conecte-se para validar a chave."
+                        )
+                    }
+                }
+                LicenseCheckResult.BackendNotConfigured -> {
+                    _localState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "Servidor não configurado. Toque em \"Configurar servidor HTTPS\" abaixo para informar o endereço do backend RodaNorte."
+                        )
+                    }
+                }
+                is LicenseCheckResult.Error -> {
+                    _localState.update {
+                        it.copy(isLoading = false, errorMessage = result.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun onRegistrationUsernameChanged(value: String) {
+        _localState.update {
+            it.copy(
+                registrationUsername = value.lowercase(),
+                registrationError = null
+            )
+        }
+    }
+
+    fun onRegistrationPasswordChanged(value: String) {
+        _localState.update {
+            it.copy(registrationPassword = value, registrationError = null)
+        }
+    }
+
+    fun onRegistrationPasswordConfirmChanged(value: String) {
+        _localState.update {
+            it.copy(registrationPasswordConfirm = value, registrationError = null)
+        }
+    }
+
+    fun submitRegistration() {
+        val snapshot = _localState.value
+        if (snapshot.isRegistering) return
+        if (!snapshot.isLicenseVerified) {
+            verifyLicenseKey()
+            return
+        }
+
+        val username = snapshot.registrationUsername.trim().lowercase()
+        if (!Regex("^[a-z0-9._-]{3,32}$").matches(username)) {
+            _localState.update {
+                it.copy(
+                    registrationError =
+                        "Usuário deve ter 3 a 32 caracteres (letras, números, ponto, hífen ou _)."
+                )
+            }
+            return
+        }
+        if (snapshot.registrationPassword.length < 6) {
+            _localState.update {
+                it.copy(registrationError = "A senha deve ter ao menos 6 caracteres.")
+            }
+            return
+        }
+        if (snapshot.registrationPassword != snapshot.registrationPasswordConfirm) {
+            _localState.update {
+                it.copy(registrationError = "As senhas não conferem. Digite novamente.")
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _localState.update {
+                it.copy(
+                    isRegistering = true,
+                    isLoading = true,
+                    registrationError = null,
+                    errorMessage = null
+                )
+            }
+            when (
+                val result = authRepository.registerWithLicenseKey(
+                    licenseKey = snapshot.licenseKey,
+                    username = username,
+                    password = snapshot.registrationPassword,
+                    fullName = snapshot.verifiedDriverName.ifBlank { null }
+                )
+            ) {
+                is AuthResult.Success -> {
+                    _localState.update {
+                        it.copy(
+                            isRegistering = false,
+                            isLoading = false,
+                            password = "",
+                            registrationPassword = "",
+                            registrationPasswordConfirm = "",
+                            registrationError = null
+                        )
+                    }
+                }
+                is AuthResult.InvalidCredentials -> {
+                    _localState.update {
+                        it.copy(
+                            isRegistering = false,
+                            isLoading = false,
+                            registrationError = result.serverMessage
+                                ?: "Não foi possível criar a conta."
+                        )
+                    }
+                }
+                is AuthResult.LockedOut -> {
+                    _localState.update {
+                        it.copy(
+                            isRegistering = false,
+                            isLoading = false,
+                            lockoutRemainingSeconds = result.remainingSeconds,
+                            registrationError =
+                                "Muitas tentativas. Aguarde ${result.remainingSeconds}s."
+                        )
+                    }
+                }
+                AuthResult.Offline -> {
+                    _localState.update {
+                        it.copy(
+                            isRegistering = false,
+                            isLoading = false,
+                            registrationError = "Sem conexão com a internet."
+                        )
+                    }
+                }
+                AuthResult.BackendNotConfigured -> {
+                    _localState.update {
+                        it.copy(
+                            isRegistering = false,
+                            isLoading = false,
+                            registrationError = "Servidor não configurado."
+                        )
+                    }
+                }
+                is AuthResult.Error -> {
+                    _localState.update {
+                        it.copy(
+                            isRegistering = false,
+                            isLoading = false,
+                            registrationError = result.message
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Reset / desconexão pelo próprio usuário (esqueceu a senha)
+    // ---------------------------------------------------------------------
+
+    fun openResetDialog() {
+        _localState.update {
+            it.copy(
+                isResetDialogOpen = true,
+                resetLicenseKey = it.licenseKey,
+                resetFeedback = null,
+                resetIsError = false
+            )
+        }
+    }
+
+    fun closeResetDialog() {
+        _localState.update { it.copy(isResetDialogOpen = false) }
+    }
+
+    fun onResetLicenseKeyChanged(value: String) {
+        _localState.update { it.copy(resetLicenseKey = value, resetFeedback = null) }
+    }
+
+    fun submitResetAccess() {
+        val snapshot = _localState.value
+        if (snapshot.isResettingAccess) return
+        if (snapshot.resetLicenseKey.isBlank()) {
+            _localState.update {
+                it.copy(
+                    resetFeedback = "Informe a chave de licença para liberar este aparelho.",
+                    resetIsError = true
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _localState.update {
+                it.copy(isResettingAccess = true, resetFeedback = null, resetIsError = false)
+            }
+            authRepository.resetAccessWithLicenseKey(snapshot.resetLicenseKey)
+                .onSuccess {
+                    runCatching { authRepository.signOut(keepBiometricVault = false) }
+                    _localState.update {
+                        it.copy(
+                            isResettingAccess = false,
+                            isResetDialogOpen = false,
+                            isLicenseVerified = false,
+                            licenseNeedsRegistration = false,
+                            verifiedKeyPrefix = "",
+                            verifiedDriverUsername = "",
+                            verifiedDriverName = "",
+                            identifier = "",
+                            password = "",
+                            licenseKey = "",
+                            registrationUsername = "",
+                            registrationPassword = "",
+                            registrationPasswordConfirm = "",
+                            registrationError = null,
+                            resetFeedback = null,
+                            errorMessage = null,
+                            infoMessage =
+                                "Aparelho desconectado. Digite a chave novamente para criar um novo acesso."
+                        )
+                    }
+                }
+                .onFailure { error ->
+                    _localState.update {
+                        it.copy(
+                            isResettingAccess = false,
+                            resetFeedback = error.localizedMessage
+                                ?: "Não foi possível resetar o acesso.",
+                            resetIsError = true
+                        )
+                    }
+                }
+        }
+    }
+
+    fun onBiometricAuthSucceeded() {
+        viewModelScope.launch {
+            _localState.update { it.copy(isLoading = true, errorMessage = null) }
+            when (val res = authRepository.unlockSessionWithBiometrics()) {
+                is AuthResult.Success -> {
+                    _localState.update { it.copy(isLoading = false, password = "") }
+                }
+                is AuthResult.Error -> {
+                    _localState.update { it.copy(isLoading = false, errorMessage = res.message) }
+                }
+                else -> {
+                    _localState.update { it.copy(isLoading = false) }
+                }
+            }
+        }
+    }
+
+    fun onBiometricUnavailableOrNotEnabled() {
+        val current = uiState.value
+        val msg = when {
+            current.biometricHardwareStatus == BiometricHardwareStatus.UNAVAILABLE ->
+                "Este dispositivo não possui sensor biométrico compatível."
+            current.biometricHardwareStatus == BiometricHardwareStatus.NONE_ENROLLED ->
+                "Nenhuma digital ou face cadastrada nas configurações do aparelho."
+            !current.isBiometricEnabled ->
+                "A biometria só pode ser habilitada após um primeiro login bem-sucedido com usuário e senha."
+            else -> null
+        }
+        _localState.update { it.copy(infoMessage = msg) }
+    }
+
+    fun onBiometricError(message: String) {
+        _localState.update { it.copy(errorMessage = message) }
+    }
+
+    fun openServerConfigDialog() {
+        _localState.update {
+            it.copy(
+                isServerConfigOpen = true,
+                serverUrlDraft = uiState.value.configuredBaseUrl,
+                serverUrlError = null,
+                isTestingServer = false,
+                serverTestFeedback = null,
+                serverTestSuccess = false
+            )
+        }
+    }
+
+    fun closeServerConfigDialog() {
+        _localState.update {
+            it.copy(
+                isServerConfigOpen = false,
+                serverUrlError = null,
+                isTestingServer = false,
+                serverTestFeedback = null
+            )
+        }
+    }
+
+    fun onServerUrlDraftChanged(url: String) {
+        _localState.update {
+            it.copy(
+                serverUrlDraft = url,
+                serverUrlError = null,
+                serverTestFeedback = null
+            )
+        }
+    }
+
+    fun testServerUrl() {
+        val draft = _localState.value.serverUrlDraft.trim()
+        if (_localState.value.isTestingServer) return
+        viewModelScope.launch {
+            _localState.update {
+                it.copy(
+                    isTestingServer = true,
+                    serverUrlError = null,
+                    serverTestFeedback = null
+                )
+            }
+            val result = authRepository.testServerConnection(draft)
+            _localState.update {
+                it.copy(
+                    isTestingServer = false,
+                    serverTestFeedback = result.message,
+                    serverTestSuccess = result.reachable
+                )
+            }
+        }
+    }
+
+    fun saveServerUrl() {
+        val draft = _localState.value.serverUrlDraft.trim()
+        if (draft.isNotEmpty() && !draft.startsWith("https://", ignoreCase = true)) {
+            _localState.update {
+                it.copy(serverUrlError = "Apenas URLs HTTPS são aceitas por segurança (ex: ngrok ou Cloudflare Tunnel).")
+            }
+            return
+        }
+        viewModelScope.launch {
+            runCatching { authRepository.setConfiguredHttpsBaseUrl(draft) }
+                .onSuccess {
+                    _localState.update {
+                        it.copy(
+                            isServerConfigOpen = false,
+                            serverUrlError = null,
+                            serverTestFeedback = null,
+                            infoMessage = if (draft.isEmpty()) {
+                                "Configuração do servidor limpa."
+                            } else {
+                                "Servidor HTTPS / túnel configurado com sucesso."
+                            }
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _localState.update {
+                        it.copy(serverUrlError = err.localizedMessage ?: "URL inválida.")
+                    }
+                }
+        }
+    }
+
+    class Factory(
+        private val authRepository: AuthRepository,
+        private val biometricAuthHelper: BiometricAuthHelper
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return LoginViewModel(authRepository, biometricAuthHelper) as T
+        }
+    }
+}

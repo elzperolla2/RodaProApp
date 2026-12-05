@@ -1,0 +1,28 @@
+# Render Blueprint — Painel RodaPro 2.0 (RodaNorte)
+# Documentacao: https://render.com/docs/blueprint-spec
+#
+# Servico SEPARADO do painel antigo (rodapro-api). Nao altera producao atual.
+# Plano FREE: sem disco persistente (dados SQLite zeram em deploy/restart).
+services:
+  - type: web
+    name: painel-rodapro
+    runtime: node
+    plan: free
+    region: oregon
+    branch: main
+    autoDeploy: true
+    buildCommand: npm ci --legacy-peer-deps && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/v1/health
+    envVars:
+      # Diretorio de dados (SQLite + uploads). ATENCAO: no plano free o
+      # filesystem e efemero (zera a cada deploy/restart/spin-down). Para
+      # persistir, mude para plan: starter e reative o disco abaixo.
+      - key: RODAPRO_DATA_DIR
+        value: /opt/render/project/src/data
+      # Senha mestra do painel. Deixe para o Render gerar e guarde em local seguro.
+      - key: ADMIN_PASSCODE
+        generateValue: true
+      # Chave de cifragem das licencas (AES-256-GCM). Gerada uma unica vez.
+      - key: LICENSE_SEAL_KEY
+        generateValue: true
