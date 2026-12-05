@@ -1275,6 +1275,19 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
+    fun `google maps multi stop route encodes pickup and destination`() {
+        val url = com.example.core.location.GoogleMapsIntentHelper.buildMultiStopRouteUrl(
+            pickup = "Rua A, 10",
+            destination = "Av B, 20"
+        )
+        assertNotNull(url)
+        assertTrue(url!!.startsWith("https://www.google.com/maps/dir/?api=1&destination="))
+        assertTrue(url.contains("waypoints="))
+        assertTrue(url.contains("travelmode=driving"))
+        assertNull(com.example.core.location.GoogleMapsIntentHelper.buildMultiStopRouteUrl("", "Av B"))
+    }
+
+    @Test
     fun `google maps intent helper builds valid encoded search and coordinate urls`() {
         val searchUrl = com.example.core.location.GoogleMapsIntentHelper.buildSearchUrl(
             query = "Rodoviária",
