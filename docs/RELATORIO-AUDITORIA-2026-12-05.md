@@ -100,7 +100,8 @@ sideload com ressalvas.
 
 - `PanelNotificationHelper` transforma os itens de `/api/v1/notifications` em notificações do
   sistema no canal `rodanorte_panel`, com deduplicação por `createdAtMillis`.
-- O sync do painel chama o helper após gravar as notificações no Room.
+- O sync do painel chama o helper após gravar as notificações no Room e roda junto ao
+  heartbeat, a cada ~1 min, enquanto o app está aberto.
 - É polling, não FCM push. Push real exigiria Firebase Cloud Messaging e chave de servidor.
 
 ### Pendente

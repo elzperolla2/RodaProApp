@@ -314,11 +314,14 @@ fun RodaNorteRoot(
     // token a cada resposta e isso reiniciaria o efeito em loop.
     // Sessoes de teste (dev-*) nao possuem token real e ficam de fora.
     LaunchedEffect(activeSession?.driver?.id) {
-        val token = activeSession?.accessToken ?: return@LaunchedEffect
-        if (token.startsWith("dev-")) return@LaunchedEffect
+        val session = activeSession ?: return@LaunchedEffect
+        if (session.accessToken.startsWith("dev-")) return@LaunchedEffect
+        val driverId = session.driver.id
         container.driverRepository.refreshPlatformLogos()
         while (true) {
             container.authRepository.reportHeartbeat()
+            // Avisos do painel e mural entram junto ao heartbeat (~1 min).
+            runCatching { container.driverRepository.syncMuralAndNotifications(driverId) }
             delay(60_000L)
         }
     }
