@@ -34,8 +34,12 @@ sideload com ressalvas.
   fonte.
 - WhatsApp corrigido para `69993177676` / `(69) 99317-7676`; link verificado no navegador:
   `https://wa.me/5569993177676`.
-- O fluxo de cadastro foi testado em 720x1280 e 1080x2400; a rolagem mantém os campos e o
-  botão acessíveis.
+- A tela de login ganhou modo compacto fixo (`BoxWithConstraints`, até 1000dp): o hero, o
+  título, o banner, o texto de validação e os blocos secundários (biometria, WhatsApp, rodapé,
+  ajuda) são ocultados quando o formulário abre. Os seis campos e o botão couberam inteiros em
+  720x1280, sem rolagem; em telas altas o layout espaçoso continua.
+- O fluxo de cadastro foi testado em 720x1280 e 1080x2400; no BlueStacks o formulário completo
+  ficou visível de uma vez.
 
 ### Pendente
 
@@ -201,7 +205,7 @@ restrita no console.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
 - APK público: release 241, download pelo túnel validado, 26,19 MB, SHA-256
-  `9f60bc39b76c5bf1607393ab03cda64379d755015ed52655e4525d450decfa8c`.
+  `8fe20f275ccccd73260db16a0be33a1cb6744581f8c8be1cfc465d465fb5e36e`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Já
   desvinculou? Validar novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu
   `+55 69 99317-7676`.
@@ -262,6 +266,7 @@ fluxo de licença e da trava do robô.
 - `91db3b7` — alturas responsivas na tela de login.
 - `df17faf` — GPS serializado, sem mock/antigo e salto limitado pelo tempo.
 - `1c05622` — atualização automática com notificação/instalador e avisos do painel.
+- `93cd127` — login compacto e fixo em telas de até 1000dp.
 - `905bc11` — notificação de oferta com rota e canais de segundo plano silenciosos.
 - `16b9646` — tabela de corridas com CSV/JSON para IA.
 - `7ea6e83` — actions de mapa exclusivas por oferta.
