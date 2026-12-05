@@ -68,6 +68,7 @@ sideload com ressalvas.
   trava e permite a próxima oferta.
 - `hasAutoAcceptInFlight` impede segundo toque enquanto o primeiro aguarda confirmação; a
   segunda oferta é registrada como `IGNORADA_ACEITE_EM_ANDAMENTO`.
+- Lista de probes trocada por `CopyOnWriteArrayList`, evitando concorrência entre IO e main.
 - Teste JVM cobre fotografia/restauração da trava; build e suíte passam.
 
 ### Pendente

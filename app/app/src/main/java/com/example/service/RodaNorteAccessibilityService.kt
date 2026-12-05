@@ -51,8 +51,11 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     private val pendingSettleRunnables = mutableMapOf<String, Runnable>()
     /** Ultimo texto lido por pacote (caso a tela mude antes do settle). */
     private val pendingNodeTexts = mutableMapOf<String, List<String>>()
-    /** Probes independentes: uma oferta por plataforma pode estar pendente. */
-    private val pendingOffers = mutableListOf<PendingOfferProbe>()
+    /**
+     * Probes independentes: uma oferta por plataforma pode estar pendente.
+     * Copy-on-write porque o serviço lê/escreve a lista em IO e no main thread.
+     */
+    private val pendingOffers = java.util.concurrent.CopyOnWriteArrayList<PendingOfferProbe>()
 
     private data class PendingOfferProbe(
         val spec: PlatformSpec,
