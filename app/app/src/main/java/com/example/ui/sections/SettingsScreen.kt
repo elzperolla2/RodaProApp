@@ -2,6 +2,7 @@ package com.example.ui.sections
 
 import android.Manifest
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -116,13 +117,6 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
-enum class SettingsCategorySubMenu(val label: String) {
-    OVERLAY("Overlay"),
-    ROBOT("Robô"),
-    VEHICLE("Custos"),
-    SYSTEM("Sistema")
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -164,14 +158,31 @@ fun SettingsScreen(
     onUnlockRobot: () -> Unit = {},
     onToggleFloatingBubble: (Boolean) -> Unit = {},
     onTogglePlatformMode: (String, PlatformBotMode) -> Unit = { _, _ -> },
+    onNavigateBack: () -> Unit = {},
+    onDetailVisibilityChanged: (Boolean) -> Unit = {},
+    onUpdateFullGoalConfig: (
+        monthlyGoalBrl: Double,
+        plannedWorkDays: Int,
+        enableCarryover: Boolean,
+        targetPerKmBrl: Double,
+        targetPerHourBrl: Double
+    ) -> Unit = { _, _, _, _, _ -> },
     appUpdateManager: AppUpdateManager
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val config = uiState.overlayRobotConfig
 
-    var selectedCategory by rememberSaveable { mutableStateOf(SettingsCategorySubMenu.OVERLAY) }
+    var selectedPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     var permissionsSnapshot by remember { mutableStateOf(SystemPermissionsHelper.checkAll(context)) }
+
+    BackHandler(enabled = selectedPage != null) {
+        selectedPage = null
+    }
+
+    LaunchedEffect(selectedPage) {
+        onDetailVisibilityChanged(selectedPage != null)
+    }
 
     val locationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -295,94 +306,43 @@ fun SettingsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MidnightBg)
+            .background(SettingsScreenBg)
             .testTag("settings_screen"),
-        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            top = 8.dp,
+            end = 16.dp,
+            bottom = if (selectedPage == null) 96.dp else 24.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Cabeçalho enxuto + Badge de status rápido de permissões
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Settings, contentDescription = null, tint = RodaYellow)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Configurações", style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
-                }
-
-                if (!permissionsSnapshot.allCriticalGranted) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = AlertAmber.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, AlertAmber.copy(alpha = 0.65f)),
-                        modifier = Modifier.clickable { selectedCategory = SettingsCategorySubMenu.SYSTEM }
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(Icons.Filled.Warning, contentDescription = null, tint = AlertAmber, modifier = Modifier.size(14.dp))
-                            Text("Permissões", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = AlertAmber)
-                        }
-                    }
+        if (selectedPage == null) {
+            item {
+                SettingsHomeHeader(onBack = onNavigateBack)
+            }
+            item {
+                SettingsHomeSections(
+                    overlaySubtitle = "Modelo ${config.overlayStyle.shortLabel} • ${config.overlayOpacityPercent}%",
+                    neighborhoodCount = uiState.neighborhoodRules.size,
+                    consumptionKmPerLiter = profile?.referenceConsumptionKmPerL,
+                    dailyGoalBrl = config.dailyGoalBrl,
+                    targetPerKmBrl = config.targetPerKmBrl,
+                    permissionsOk = permissionsSnapshot.allCriticalGranted,
+                    onSelect = { selectedPage = it }
+                )
+            }
+        } else {
+            selectedPage?.let { page ->
+                item {
+                    SettingsDetailHeader(page = page, onBack = { selectedPage = null })
                 }
             }
         }
 
-        // Barra principal de sub-menus com respiro e rolagem horizontal fluida (Overlay | Robô & Áreas | Custo do Veículo | Sistema)
-        item {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = CardNavy,
-                border = BorderStroke(1.dp, BorderNavy)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 5.dp, vertical = 5.dp)
-                        .testTag("settings_submenu_bar"),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SettingsCategorySubMenu.entries.forEach { category ->
-                        val selected = selectedCategory == category
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { selectedCategory = category }
-                                .testTag("settings_submenu_${category.name.lowercase()}"),
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (selected) RodaYellow else Color.Transparent
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
-                            ) {
-                                Text(
-                                    text = category.label,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 11.sp,
-                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
-                                    ),
-                                    color = if (selected) MidnightBg else TextSecondary,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        when (selectedPage) {
+            null -> Unit
 
-        when (selectedCategory) {
-            SettingsCategorySubMenu.OVERLAY -> {
+            SettingsPage.OVERLAY -> {
                 item {
                     SettingsOverlaySubSection(
                         config = config,
@@ -392,7 +352,7 @@ fun SettingsScreen(
                 }
             }
 
-            SettingsCategorySubMenu.ROBOT -> {
+            SettingsPage.ROBOT -> {
                 if (uiState.robotRuntime.isHardLocked) {
                     item {
                         RobotHardLockBanner(
@@ -583,9 +543,9 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Bolha Flutuante do Robô (48dp)", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                                Text("Bolha Flutuante do Robô", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                                 Text(
-                                    "Verde = ativo • Vermelho = travado (toque p/ destravar) • Segure 3s p/ ocultar",
+                                    "Verde = ativo • Vermelho = travado • Segure 3s para ocultar",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextMuted
                                 )
@@ -809,6 +769,9 @@ fun SettingsScreen(
                     }
                 }
 
+            }
+
+            SettingsPage.NEIGHBORHOODS -> {
                 item {
                     RodaNorteCard(modifier = Modifier.testTag("settings_neighborhoods_card")) {
                         Row(
@@ -931,7 +894,7 @@ fun SettingsScreen(
                 }
             }
 
-            SettingsCategorySubMenu.VEHICLE -> {
+            SettingsPage.VEHICLE -> {
                 val toNum = { s: String -> s.replace(',', '.').toDoubleOrNull() ?: 0.0 }
                 val consumption = toNum(refConsumption)
                 val fuelPrice = toNum(fuelPricePerLiter)
@@ -1270,73 +1233,16 @@ fun SettingsScreen(
                 }
             }
 
-            SettingsCategorySubMenu.SYSTEM -> {
-                if (uiState.driver?.subscriptionStatus != null) {
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = ProfitGreenContainer.copy(alpha = 0.45f),
-                            border = BorderStroke(1.dp, ProfitGreen.copy(alpha = 0.65f))
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = ProfitGreen)
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
-                                        Text("Assinatura Ativa", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = ProfitGreen)
-                                        Text(
-                                            "Acesso completo ao RodaNorte Pro (${uiState.driver.subscriptionPlan ?: "Ativo"})",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextSecondary
-                                        )
-                                    }
-                                }
-                                Surface(shape = RoundedCornerShape(50), color = ProfitGreen) {
-                                    Text(
-                                        "ATIVO",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                        color = MidnightBg,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Acessos rápidos de Conta & Mural (desafoga a barra inferior)
+            SettingsPage.GOALS -> {
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onNavigateToProfile,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_open_profile_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, RodaPurpleBorder)
-                        ) {
-                            Icon(Icons.Filled.Person, contentDescription = null, tint = RodaYellow, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Meu Perfil", color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        OutlinedButton(
-                            onClick = onNavigateToMural,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_open_mural_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, RodaPurpleBorder)
-                        ) {
-                            Icon(Icons.Filled.Campaign, contentDescription = null, tint = RodaPurple, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Mural & Avisos", color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+                    SettingsGoalsContent(
+                        config = config,
+                        onSave = onUpdateFullGoalConfig
+                    )
                 }
+            }
 
+            SettingsPage.PERMISSIONS -> {
                 item {
                     RodaNorteCard(modifier = Modifier.testTag("settings_permissions_card")) {
                         val grantedCount = listOf(
@@ -1410,6 +1316,75 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
+
+            SettingsPage.LICENSE -> {
+                if (uiState.driver?.subscriptionStatus != null) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = ProfitGreenContainer.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, ProfitGreen.copy(alpha = 0.65f))
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = ProfitGreen)
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text("Assinatura Ativa", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = ProfitGreen)
+                                        Text(
+                                            "Acesso completo ao RodaNorte Pro (${uiState.driver.subscriptionPlan ?: "Ativo"})",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                }
+                                Surface(shape = RoundedCornerShape(50), color = ProfitGreen) {
+                                    Text(
+                                        "ATIVO",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = MidnightBg,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Acessos rápidos de Conta & Mural (desafoga a barra inferior)
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onNavigateToProfile,
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_open_profile_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, RodaPurpleBorder)
+                        ) {
+                            Icon(Icons.Filled.Person, contentDescription = null, tint = RodaYellow, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Meu Perfil", color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = onNavigateToMural,
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_open_mural_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, RodaPurpleBorder)
+                        ) {
+                            Icon(Icons.Filled.Campaign, contentDescription = null, tint = RodaPurple, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Mural & Avisos", color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+
 
                 item {
                     RodaNorteCard {

@@ -52,6 +52,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -112,12 +113,6 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlin.math.roundToInt
 
-enum class OverlayConfigSubTab(val label: String) {
-    ESTILO("Visual"),
-    POSICAO("Posição"),
-    REGRAS("Regras")
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsOverlaySubSection(
@@ -126,7 +121,6 @@ fun SettingsOverlaySubSection(
     onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit
 ) {
     val context = LocalContext.current
-    var selectedSubTab by rememberSaveable { mutableStateOf(OverlayConfigSubTab.ESTILO) }
     var previewGrade by remember { mutableStateOf(SemaphoreGrade.OTIMA) }
     var showPreviewDrawer by rememberSaveable { mutableStateOf(false) }
 
@@ -144,7 +138,7 @@ fun SettingsOverlaySubSection(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     QuickActionIconBadge(icon = Icons.Filled.Layers, tint = RodaPurple, size = 32.dp)
                     Column {
-                        Text("Overlay & Semáforo", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                        Text("Ajustes do overlay", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                         Text(
                             "${config.overlayStyle.shortLabel} • ${config.overlayOpacityPercent}% • X:${config.overlayPositionXPercent}% Y:${config.overlayPositionYPercent}%",
                             style = MaterialTheme.typography.labelSmall,
@@ -156,56 +150,7 @@ fun SettingsOverlaySubSection(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MidnightBg,
-                border = BorderStroke(1.dp, BorderNavy)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    OverlayConfigSubTab.entries.forEach { tab ->
-                        val selected = selectedSubTab == tab
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(9.dp))
-                                .clickable { selectedSubTab = tab }
-                                .testTag("settings_overlay_subtab_${tab.name.lowercase()}"),
-                            shape = RoundedCornerShape(9.dp),
-                            color = if (selected) RodaPurple else Color.Transparent
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 9.dp, horizontal = 4.dp)
-                            ) {
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    ),
-                                    color = if (selected) TextPrimary else TextMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            AnimatedContent(
-                targetState = selectedSubTab,
-                transitionSpec = {
-                    fadeIn(tween(220)) togetherWith fadeOut(tween(150))
-                },
-                label = "settings_overlay_subtab_anim"
-            ) { activeSubTab ->
-                when (activeSubTab) {
-                    OverlayConfigSubTab.ESTILO -> {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -293,9 +238,7 @@ fun SettingsOverlaySubSection(
                                 )
                             }
                         }
-                    }
-
-                    OverlayConfigSubTab.POSICAO -> {
+                HorizontalDivider(color = BorderNavy)
                         OverlayPositionPickerSection(
                             posXPercent = config.overlayPositionXPercent,
                             posYPercent = config.overlayPositionYPercent,
@@ -309,9 +252,7 @@ fun SettingsOverlaySubSection(
                                 }
                             }
                         )
-                    }
-
-                    OverlayConfigSubTab.REGRAS -> {
+                HorizontalDivider(color = BorderNavy)
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -465,8 +406,6 @@ fun SettingsOverlaySubSection(
                                 )
                             }
                         }
-                    }
-                }
             }
         }
 

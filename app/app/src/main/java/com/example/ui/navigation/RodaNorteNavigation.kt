@@ -477,6 +477,7 @@ fun RodaNorteMainShell(container: AppContainer) {
     var fabExpanded by remember { mutableStateOf(false) }
     var showFabExpenseDialog by remember { mutableStateOf(false) }
     var showFabFuelingDialog by remember { mutableStateOf(false) }
+    var settingsDetailOpen by remember { mutableStateOf(false) }
 
     fun navigateToTopLevel(route: RodaNorteDestination) {
         fabExpanded = false
@@ -521,14 +522,19 @@ fun RodaNorteMainShell(container: AppContainer) {
             floatingActionButton = {},
             bottomBar = {
                 if (!useRail) {
-                    val maintenanceAlerts = sectionsState.maintenanceSummary.overdueCount +
-                        sectionsState.maintenanceSummary.warningCount
-                    MenuInteligenteBottomBar(
-                        destinations = rodaNorteBottomBarDestinations,
-                        currentDestination = currentDestination,
-                        maintenanceAlertCount = maintenanceAlerts,
-                        onNavigate = ::navigateToTopLevel
-                    )
+                    val hideForSettingsDetail =
+                        currentDestination?.hasRoute(RodaNorteDestination.Settings::class) == true &&
+                            settingsDetailOpen
+                    if (!hideForSettingsDetail) {
+                        val maintenanceAlerts = sectionsState.maintenanceSummary.overdueCount +
+                            sectionsState.maintenanceSummary.warningCount
+                        MenuInteligenteBottomBar(
+                            destinations = rodaNorteBottomBarDestinations,
+                            currentDestination = currentDestination,
+                            maintenanceAlertCount = maintenanceAlerts,
+                            onNavigate = ::navigateToTopLevel
+                        )
+                    }
                 }
             }
         ) { innerPadding ->
@@ -765,6 +771,13 @@ fun RodaNorteMainShell(container: AppContainer) {
                                     sectionsViewModel.setFloatingBotBubbleEnabled(context, enabled)
                                 },
                                 onTogglePlatformMode = sectionsViewModel::togglePlatformBotMode,
+                                onNavigateBack = {
+                                    if (!navController.popBackStack()) {
+                                        navigateToTopLevel(RodaNorteDestination.Home)
+                                    }
+                                },
+                                onDetailVisibilityChanged = { settingsDetailOpen = it },
+                                onUpdateFullGoalConfig = sectionsViewModel::updateFullGoalConfig,
                                 appUpdateManager = container.appUpdateManager
                             )
                         }
