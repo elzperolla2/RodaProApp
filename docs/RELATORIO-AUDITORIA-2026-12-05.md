@@ -108,7 +108,7 @@ sideload com ressalvas.
   `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
   SHA-256 e chama o instalador do Android via FileProvider.
 - Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
-- `versionCode` 244 / `versionName` 2.7.3.
+- `versionCode` 245 / `versionName` 2.7.4.
 - Teste real no BlueStacks: release temporária 999 publicada, notificação
   “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
   removida em seguida e dados do app limpos para não envenenar a próxima versão.
@@ -136,8 +136,8 @@ sideload com ressalvas.
 
 ### Pendente
 
-- O app 240 atual não tem o recurso; é preciso instalar a 244 uma vez manualmente. A partir da
-  245, a notificação automática funciona.
+- O app 240 atual não tem o recurso; é preciso instalar a 245 uma vez manualmente. A partir da
+  246, a notificação automática funciona.
 - A notificação de aviso do painel foi implementada, mas não validada manualmente com um
   motorista logado no BlueStacks.
 
@@ -217,8 +217,8 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 244, download pelo túnel validado, 26,0 MB, SHA-256
-  `eeb30da3c9d0a81fba85a38ff95fb6d0b9be3639202366773132673730da6729`.
+- APK público: release 245, download pelo túnel validado, 26,02 MB, SHA-256
+  `db8ab3cdef3d0f80e72edbcc67f0b37085383d730c5acc9c17998902b17e4de1`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Validar
   novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu `+55 69 99317-7676`.
 - BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, bolinha verde de
@@ -286,6 +286,7 @@ fluxo de licença e da trava do robô.
 - `be7e386` — foto das torres quase inteira, marca no canto inferior e cadastro sem cortes em telas pequenas.
 - `e4391f8` — marca centralizada, bolinha de status do servidor e WhatsApp sem número.
 - `ed8c956` — fallback de sessão no BlueStacks, mojibake corrigido, aviso de IA e textos do perfil.
+- `0a856a8` — Configurações em lista vertical com sub-telas e metas financeiras.
 - `905bc11` — notificação de oferta com rota e canais de segundo plano silenciosos.
 - `16b9646` — tabela de corridas com CSV/JSON para IA.
 - `7ea6e83` — actions de mapa exclusivas por oferta.
@@ -294,10 +295,10 @@ fluxo de licença e da trava do robô.
 
 ## 10. Próximos passos recomendados
 
-1. Instalar a versão 244 uma vez (o 240 não tem o auto-update); depois a 245 já notifica.
+1. Instalar a versão 245 uma vez (o 240 não tem o auto-update); depois a 246 já notifica.
 2. Testar o APK em celular físico, mesma versão do BlueStacks.
 3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
-4. Implementar as 6 abas de Configurações do desenho aprovado.
+4. Revisar os sub-painéis de Configurações com dados reais (bairros, plataformas e parâmetros do robô).
 5. Concluir o `RobotEngine`/política e testar com ofertas reais em ambiente controlado.
 6. Testar GPS em rua com celular físico (mock e saltos já cobertos em teste).
 7. Opcional: trocar polling de notificações por FCM push.
@@ -324,14 +325,33 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   (“Curadoria IA indisponível neste aparelho...”).
 - **Perfil:** o texto de segurança dizia que a sessão era sempre vinculada ao Keystore; agora
   descreve o armazenamento privado do app, que é verdadeiro também no fallback.
+- **Configurações > Robô:** o título e a legenda da bolha flutuante foram encurtados; agora
+  cabem ao lado do switch sem encostar.
+- **Preview do overlay:** a sub-tela de Configurações esconde a barra inferior, então o preview
+  deixou de ficar atrás dela.
 
 ### Achados visuais ainda abertos
 
 - Corridas vazia tem muito espaço em branco; pode receber dicas ou atalhos.
 - No Perfil, o botão “Sair da conta” fica parcialmente sob a barra inferior na primeira dobra
   (há scroll, mas o corte visual incomoda).
-- Configurações > Robô: o texto da bolha flutuante fica muito próximo do switch em 360dp.
 - O cartão de oferta inline usa fonte pequena e os chips de modelo são cortados na borda direita.
-- O preview do overlay fica parcialmente escondido atrás da barra inferior em 720x1280.
 - Gastos e Metas têm formulários longos; vale revisar o espaço acima da barra inferior.
+
+## 12. Configurações em lista (2026-12-05)
+
+- Substituídas as abas duplas (Overlay/Robô/Custos/Sistema + Visual/Posição/Regras) por uma
+  lista vertical agrupada em **OPERAÇÃO & SEMÁFORO**, **VEÍCULO & CUSTOS** e **SISTEMA**.
+- Sete sub-telas dedicadas: Overlay & Semáforo, Robô & Filtros de Corrida, Bairros & Zonas,
+  Consumo & Combustível, Metas Financeiras, Permissões do Aparelho e Licença & Conexão.
+- Cada linha tem ícone em quadrado arredondado, título, subtítulo dinâmico, ChevronRight e badge
+  **OK/Pendente** em Permissões. A barra inferior aparece só na lista principal e desaparece nas
+  sub-telas.
+- O detalhe do overlay agora empilha Visual, Posição e Regras, sem abas internas. “Ver Preview” e
+  “Testar Overlay” continuam dentro da sub-tela.
+- Metas Financeiras usa o `updateFullGoalConfig` existente: meta mensal, dias/mês, diluição
+  automática e mínimos de R$/km e R$/h.
+- Visual validado no BlueStacks: lista principal com a barra inferior, abertura de Overlay, Robô,
+  Bairros, Consumo, Metas, Permissões e Licença, com a barra oculta e o botão voltar funcionando.
+
 
