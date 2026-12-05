@@ -108,7 +108,7 @@ sideload com ressalvas.
   `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
   SHA-256 e chama o instalador do Android via FileProvider.
 - Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
-- `versionCode` 253 / `versionName` 2.8.2.
+- `versionCode` 254 / `versionName` 2.8.3.
 - Teste real no BlueStacks: release temporária 999 publicada, notificação
   “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
   removida em seguida e dados do app limpos para não envenenar a próxima versão.
@@ -217,8 +217,8 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 253, 27,28 MB, SHA-256
-  `cfbc035f56de9a9972779c57156bd7926f074b1ba19af50a5abb96ccfd34a8fc`.
+- APK público: release 254, 18,98 MB (build de produção otimizado), SHA-256
+  `13bd386e6c6bfb1a68f2a51ea75185f01930a0c1cb3ce032cd31945c70d9069e`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Validar
   novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu `+55 69 99317-7676`.
 - BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, bolinha verde de
@@ -297,7 +297,7 @@ fluxo de licença e da trava do robô.
 
 ## 10. Próximos passos recomendados
 
-1. Instalar a versão 253 uma vez (o 240 não tem o auto-update); depois a 254 já notifica.
+1. Instalar a versão 254 uma vez (o 240 não tem o auto-update); depois a 255 já notifica.
 2. Testar o APK em celular físico, mesma versão do BlueStacks.
 3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
 4. Revisar os sub-painéis de Configurações com dados reais (bairros, plataformas e parâmetros do robô).
@@ -483,7 +483,12 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   nenhuma decisão de aceite na resposta. A chave fica só em `painel/.env` (ignorado); o APK não
   carrega segredo. A chamada ainda não foi ligada ao overlay para não somar 1,6s em toda oferta;
   o uso previsto é fallback quando o parser local falhar/ficar ambíguo.
-- Publicado como **253 / 2.8.2**; a 252 recebeu a notificação da 253.
+- **Build de produção:** o APK publicado passou a ser `assembleRelease` sem modo debug (18,98 MB
+  contra 27,28 MB do debug), assinado com a mesma chave das versões anteriores para atualizar por
+  cima. É a maior melhoria de fluidez: menos overhead de debug, recursos otimizados e sem
+  `debuggable`. A chave usada é uma cópia local do `debug.keystore` com alias `upload` (mesmo
+  certificado); continua **não** sendo uma chave de produção.
+- Publicado como **254 / 2.8.3**; a 253/252 recebe a notificação da 254.
 
 
 
