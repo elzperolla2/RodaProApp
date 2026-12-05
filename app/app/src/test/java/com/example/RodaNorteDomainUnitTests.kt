@@ -45,6 +45,7 @@ import com.example.domain.journey.OdometerInput
 import com.example.domain.maintenance.MaintenanceAlertStatus
 import com.example.domain.maintenance.MaintenanceEngine
 import com.example.domain.rides.NeighborhoodRisk
+import com.example.domain.rides.OfferWindowPolicy
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RideEvaluationEngine
 import com.example.domain.rides.RideTextAndRouteParser
@@ -1692,6 +1693,36 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
+    fun `urbano norte card legs feed the evaluation with pickup and trip, not the total`() {
+        val parser = RideTextAndRouteParser()
+        val engine = RideEvaluationEngine()
+        // Card real do print do motorista: embarque 1,09 km / 3 min e viagem
+        // 6,32 km / 12 min por R$ 13,12.
+        val nodes = listOf(
+            "URBANO NORTE",
+            "Recusar",
+            "R$ 13,12",
+            "4,8",
+            "3 min (1,09 km) Av. Brasil, N° 300 - Nova Brasília",
+            "12 min (6,32 km) R. Dr. Antônio Lázaro de Moura, 578 - Jardim dos Migrantes, Ji-Paraná",
+            "Urbano + Barato",
+            "Dinheiro",
+            "Aceitar (3)"
+        )
+        val offer = parser.parseNodes(nodes, "br.com.urbanonorte.taxi.drivermachine")!!
+        assertEquals(13.12, offer.fareBrl, 0.01)
+        assertEquals(1.09, offer.pickupDistanceKm, 0.01)
+        assertEquals(6.32, offer.tripDistanceKm, 0.01)
+        assertEquals(15, offer.durationMinutes)
+
+        val evaluation = engine.evaluateOffer(offer, RideEvaluationConfig(), 0.0, 0.0, 0.0, emptyList())
+        assertEquals(7.41, evaluation.totalDistanceKm, 0.01)
+        assertEquals(1.77, evaluation.earningsPerKm, 0.01)
+        assertEquals(52.5, evaluation.earningsPerHour, 0.5)
+        assertEquals("Jardim dos Migrantes", evaluation.destinationNeighborhood.name)
+    }
+
+    @Test
     fun `urbano norte card with time first and meters parses pickup and trip`() {
         val parser = RideTextAndRouteParser()
         // Card real da Urbano Norte: "2 min (667m)" e "4 min (1,76 km)".
@@ -1712,6 +1743,76 @@ class RodaNorteDomainUnitTests {
         assertEquals(0.667, offer.pickupDistanceKm, 0.02)
         assertEquals(1.76, offer.tripDistanceKm, 0.01)
         assertEquals(6, offer.durationMinutes)
+    }
+
+    @Test
+    fun `offer window guard ignores notification shade and foreign windows`() {
+        val urbanoSpec = PlatformCatalog.forId("urbano-norte")
+        val uberSpec = PlatformCatalog.forPackage("com.ubercab.driver")
+        val own = "com.aistudio.rodanorte.jiparana"
+
+        // Caso real do bug: a plataforma publicou/atualizou notificação com a
+        // barra de notificações aberta. O evento carrega o pacote da
+        // plataforma, mas a janela ativa é a SystemUI — não é card de oferta.
+        assertFalse(
+            OfferWindowPolicy.shouldReadOffer(
+                isNotificationEvent = true,
+                activeWindowPackage = "com.android.systemui",
+                eventPackage = "br.com.urbanonorte.taxi.drivermachine",
+                ownPackage = own,
+                spec = urbanoSpec
+            )
+        )
+        // Mesmo sem o flag de notificação, janela de outro app não é oferta.
+        assertFalse(
+            OfferWindowPolicy.shouldReadOffer(
+                isNotificationEvent = false,
+                activeWindowPackage = "com.android.systemui",
+                eventPackage = "br.com.urbanonorte.taxi.drivermachine",
+                ownPackage = own,
+                spec = null
+            )
+        )
+        // Evento de uma plataforma enquanto a janela ativa é de outra.
+        assertFalse(
+            OfferWindowPolicy.shouldReadOffer(
+                isNotificationEvent = false,
+                activeWindowPackage = "br.com.urbanonorte.taxi.drivermachine",
+                eventPackage = "com.ubercab.driver",
+                ownPackage = own,
+                spec = urbanoSpec
+            )
+        )
+        // Janela do próprio RodaNorte nunca conta como oferta.
+        assertFalse(
+            OfferWindowPolicy.shouldReadOffer(
+                isNotificationEvent = false,
+                activeWindowPackage = own,
+                eventPackage = own,
+                ownPackage = own,
+                spec = null
+            )
+        )
+        // Caminho feliz: card da plataforma em primeiro plano.
+        assertTrue(
+            OfferWindowPolicy.shouldReadOffer(
+                isNotificationEvent = false,
+                activeWindowPackage = "br.com.urbanonorte.taxi.drivermachine",
+                eventPackage = "br.com.urbanonorte.taxi.drivermachine",
+                ownPackage = own,
+                spec = urbanoSpec
+            )
+        )
+        // Sem pacote de evento (fallback antigo) a janela validada basta.
+        assertTrue(
+            OfferWindowPolicy.shouldReadOffer(
+                isNotificationEvent = false,
+                activeWindowPackage = "com.ubercab.driver",
+                eventPackage = "",
+                ownPackage = own,
+                spec = uberSpec
+            )
+        )
     }
 
     @Test

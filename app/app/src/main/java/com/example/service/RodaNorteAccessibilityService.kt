@@ -16,6 +16,7 @@ import com.example.AppContainer
 import com.example.RodaNorteApp
 import com.example.data.repository.DetectedOfferOutcome
 import com.example.domain.rides.OfferGateResult
+import com.example.domain.rides.OfferWindowPolicy
 import com.example.domain.rides.ParsedRideOffer
 import com.example.domain.rides.PlatformBotMode
 import com.example.domain.rides.PlatformCatalog
@@ -89,12 +90,28 @@ class RodaNorteAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val rawRoot = rootInActiveWindow ?: return
-        val pkg = event?.packageName?.toString() ?: rawRoot.packageName?.toString().orEmpty()
-        if (pkg.isBlank() || pkg == packageName) return
+        // A fonte da verdade e a janela ATIVA, nao o pacote do evento: um
+        // evento de notificacao da plataforma chega com o pacote dela, mas o
+        // root e a barra de notificacoes (SystemUI) e o texto ali e o aviso,
+        // nao o card. Ler esse texto virava uma "oferta" falsa (0,0 km de
+        // embarque, destino "sab.") e um segundo semaforo errado.
+        val rootPkg = rawRoot.packageName?.toString().orEmpty()
+        val rootSpec = resolvePlatformSpec(rootPkg)
+        val isNotificationEvent =
+            event?.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
+        val eventPkg = event?.packageName?.toString().orEmpty()
+        if (!OfferWindowPolicy.shouldReadOffer(
+                isNotificationEvent = isNotificationEvent,
+                activeWindowPackage = rootPkg,
+                eventPackage = eventPkg,
+                ownPackage = packageName,
+                spec = rootSpec
+            )
+        ) {
+            return
+        }
 
-        // Filtra pacotes fora do catalogo de plataformas (com fallback pelo
-        // nome do app, caso o package tenha mudado).
-        if (resolvePlatformSpec(pkg) == null) return
+        val pkg = rootPkg
 
         // Settle curto para o card da plataforma terminar de renderizar.
         // Cada pacote tem seu proprio timer: duas plataformas com ofertas
