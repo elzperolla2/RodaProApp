@@ -79,6 +79,9 @@ Skills nativas do projeto:
 | `playwright` | global | conectado (headless) |
 | `youtube-transcript` | global | conectado |
 | `github` | projeto | conectado, token em `~/.secrets/github-token` |
+| `git` | projeto | conectado, `uvx mcp-server-git` restrito a `C:\Projeto RodaNorte` |
+| `browse` | global | conectado ao Chrome real via extensão |
+| `azure` | global | conectado; requer autenticação Azure antes de consultar ou criar recursos |
 | `supabase` | projeto | conectado |
 | `cloudflare` | projeto | precisa de login OAuth |
 | `sentry` | global | conectado |
