@@ -183,7 +183,7 @@ O robô/semáforo do app 2.0 depende de **5 permissões** liberadas pelo usuári
 | Stack | Java/Xposed-ish + engine ofuscada | Kotlin + Compose + Room |
 | Robô | 3 gates + hard-lock (native) | Gates + Hard-Lock na UI, catálogo por app |
 | Catálogo de plataformas | Hardcoded | Hardcoded (7 apps) — **deverá vir do painel** |
-| Backend | Painel Render + Supabase | API própria `/api/v1/*` (não existe infra ainda) + `/api/admin/*` |
+| Backend | Painel + Supabase | API própria `/api/v1/*` (não existe infra ainda) + `/api/admin/*` |
 | Painel ADM | Embutido (simples) | `AdminPanelScreen` embutido (a evoluir) |
 | Overlay | Modelos fixos | 6 modelos (Compacto/Completo/Premium/Vertical/Inteligente/Minimalista) |
 | Financeiro | Básico | Calendário de performance + termômetro real |

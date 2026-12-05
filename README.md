@@ -33,7 +33,7 @@ RodaProApp/
 | Painel (front) | React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide, Motion |
 | Painel (back) | Node.js >= 24, Express 4, `pg` (Postgres), `node:sqlite` (fallback local), scrypt, Ed25519, AES-256-GCM |
 | Rotas/geo | OSRM + OpenStreetMap em Docker |
-| Deploy | Render (`painel/render.yaml`), plano free |
+| Hospedagem | a definir |
 
 Detalhes em [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
@@ -73,8 +73,7 @@ Sem `DATABASE_URL`/Postgres configurado, o painel usa o SQLite local em `painel/
 
 - **Sem remoto Git.** Os repositórios no GitHub foram apagados em 04/12/2026 e ainda não há um
   novo `origin`. Este repositório é a fonte da verdade.
-- **Painel em produção:** `https://painel-rodapro.onrender.com` (Render, plano free). O disco é
-  efêmero: SQLite e uploads são perdidos em deploy/restart.
+- **Hospedagem do painel:** a definir; até lá, o painel roda localmente.
 - **Integração incompleta:** o app chama `/api/v1/admin/*` (`overview`, `drivers`, `mural`,
   `capture-policy`) e o painel só expõe `/api/admin/*`. Ver [docs/API.md](docs/API.md).
 - **Dados locais do painel:** ficam em `painel/data/` (SQLite + uploads), ignorados pelo Git.

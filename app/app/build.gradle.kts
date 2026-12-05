@@ -20,9 +20,9 @@ android {
     versionCode = 240
     versionName = "2.6.10"
 
-    // Padrao de fabrica: painel oficial. Sem isso o app instala e abre com
-    // "Servidor nao configurado" na tela de login (erro da 2.0.6).
-    val defaultApiBaseUrl = System.getenv("RODANORTE_API_BASE_URL") ?: "https://painel-rodapro.onrender.com"
+    // URL do backend definida no build. Sem RODANORTE_API_BASE_URL o app
+    // instala sem servidor padrao e exige configuracao em Configuracoes.
+    val defaultApiBaseUrl = System.getenv("RODANORTE_API_BASE_URL") ?: ""
     buildConfigField("String", "RODANORTE_API_BASE_URL", "\"$defaultApiBaseUrl\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

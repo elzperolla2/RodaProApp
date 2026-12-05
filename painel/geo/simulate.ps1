@@ -1,5 +1,5 @@
 param(
-  [string]$Base = "https://painel-rodapro.onrender.com"
+  [string]$Base = "http://localhost:3000"
 )
 $ErrorActionPreference = "Continue"
 

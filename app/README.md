@@ -39,10 +39,9 @@ APK gerado em `app\build\outputs\apk\debug\app-debug.apk`.
 
 ## Backend
 
-O build aponta por padrão para `https://painel-rodapro.onrender.com`
-(`BuildConfig.RODANORTE_API_BASE_URL`). Para usar outro servidor, defina
-`RODANORTE_API_BASE_URL` no `app/.env` antes de compilar, ou troque em
-Configurações → Conexão Backend dentro do app.
+O build usa a URL definida em `RODANORTE_API_BASE_URL` no momento da compilação (não há URL
+padrão). Sem ela, o app instala sem servidor configurado e a URL deve ser definida em
+Configurações → Conexão Backend.
 
 Contrato da API e códigos de bloqueio: `../docs/API.md`.
 

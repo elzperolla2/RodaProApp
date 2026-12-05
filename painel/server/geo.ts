@@ -21,7 +21,7 @@ import type { RodaDb } from './db.ts';
 const NOMINATIM_URL = (process.env.GEO_NOMINATIM_URL || 'https://nominatim.openstreetmap.org').replace(/\/+$/, '');
 const PHOTON_URL = (process.env.GEO_PHOTON_URL || 'https://photon.komoot.io').replace(/\/+$/, '');
 const OSRM_URL = (process.env.GEO_OSRM_URL || 'https://router.project-osrm.org').replace(/\/+$/, '');
-const USER_AGENT = 'RodaPro-RodaNorte/2.x (painel-rodapro.onrender.com)';
+const USER_AGENT = 'RodaPro-RodaNorte/2.x';
 const CACHE_TTL_MS = 30 * 24 * 3600 * 1000; // 30 dias
 
 export interface GeoPlace {
@@ -398,7 +398,7 @@ export async function searchWithArcGis(query: string, limit: number): Promise<Ge
   url.searchParams.set('SingleLine', query);
   url.searchParams.set('maxLocations', String(limit));
   url.searchParams.set('outFields', 'Addr_type,Match_addr,City,Region,Subregion');
-  // Viés para Rondonia.
+  // Viï¿½s para Rondonia.
   url.searchParams.set('searchExtent', '-66.5,-15.5,-59.5,-7.5');
   url.searchParams.set('location', '-61.95,-10.88');
 

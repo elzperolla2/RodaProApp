@@ -2947,8 +2947,8 @@ export function createApp(db: RodaDb) {
         }
         fs.mkdirSync(UPLOADS_RELEASES_DIR, { recursive: true });
         fs.writeFileSync(dest, buf);
-        // Persiste tambem no Postgres, para o APK sobreviver aos restarts do
-        // Render free (o disco local e efemero).
+        // Persiste tambem no Postgres, para o APK sobreviver aos restarts
+        // quando o disco local e efemero.
         await saveReleaseApk({ fileName, version, sizeBytes, sha256, data: buf });
       } else if (!sha256) {
         sha256 = crypto.createHash('sha256').update(`${fileName}:${version}`).digest('hex');
@@ -4737,7 +4737,7 @@ export function createApp(db: RodaDb) {
     });
   });
 
-  // Aponta o painel para o OSRM local (tunel do PC) sem mexer no Render.
+  // Aponta o painel para o OSRM local (tunel do PC) sem alterar o servidor.
   app.post(
     '/api/admin/geo/config',
     requireAdmin,

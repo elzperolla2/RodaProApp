@@ -165,7 +165,7 @@ class HttpsClientFactory(
     }
 
     private fun buildOkHttpClient(
-        // O backend pode estar no Render free: o primeiro acesso do dia espera
+        // O backend pode estar hibernando: o primeiro acesso do dia espera
         // o servico acordar (~60s). Timeout curto fazia o cadastro falhar.
         connectTimeoutSeconds: Long = 30,
         readTimeoutSeconds: Long = 90

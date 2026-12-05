@@ -11,7 +11,7 @@ import { seedDatabaseIfEmpty } from './server/seed.ts';
 async function startServer() {
   const dbPath = getDatabasePath();
 
-  // Restaura o snapshot mais recente (Render free perde o disco ao reiniciar).
+  // Restaura o snapshot mais recente (hospedagens efemeras perdem o disco ao reiniciar).
   await restoreDatabaseIfNeeded(dbPath);
 
   const db = createDatabase(dbPath);

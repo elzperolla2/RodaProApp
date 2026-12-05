@@ -2,6 +2,12 @@
 
 Instruções para agentes de IA que trabalharem neste repositório. Leia antes de editar.
 
+## Regra máxima
+
+**Nunca leia, copie, execute ou grave nada fora desta pasta.** Nenhuma tarefa justifica acessar
+`Desktop\RodaNorte`, o perfil do Windows ou qualquer caminho externo. Se algo parecer faltar,
+pare e pergunte — não vá procurar em outro lugar.
+
 ## Contexto
 
 RodaPro/RodaNorte: app Android (motorista) + painel web/API (operação), para Ji-Paraná/RO.
@@ -64,7 +70,7 @@ npm run build
 - App chama `/api/v1/admin/*` (overview, drivers, mural, capture-policy) e o painel não implementa.
   Ver `docs/API.md`.
 - `namespace = com.example` divergente do `applicationId`.
-- Painel em Render free com disco efêmero.
+- Hospedagem do painel ainda não definida.
 
 ## Definição de pronto
 

@@ -56,7 +56,7 @@ Copie de `painel/.env.example`. Nunca versione o `.env`.
 | `ADMIN_PASSCODE` | não | Senha mestra do painel; vazia → fluxo de primeiro acesso do Super Admin |
 | `LICENSE_SEAL_KEY` | recomendada | Chave (hex de 32 bytes ou passphrase) para selar licenças com AES-256-GCM |
 | `ED25519_PRIVATE_KEY_PEM` | recomendada | Chave privada Ed25519 (PEM) para assinar tokens do app; sem ela, o servidor gera e persiste um par |
-| `RODAPRO_DATA_DIR` | não | Diretório de dados (SQLite + uploads). Usado no Render |
+| `RODAPRO_DATA_DIR` | não | Diretório de dados (SQLite + uploads) |
 | `DATABASE_URL` | não | Conexão Postgres; sem ela, usa SQLite local |
 | `GEMINI_API_KEY` / `APP_URL` | conforme uso | Recursos de IA e links absolutos |
 
@@ -87,18 +87,19 @@ docker compose up -d
 ```
 
 Consome ~2 GB de RAM. Alternativas e custos em `painel/geo/README.md` (PC + Cloudflare Tunnel,
-Cloud Run, VPS). Não roda no plano free do Render.
+Cloud Run, VPS).
 
-## Deploy (Render)
+## Hospedagem
 
-Blueprint em `painel/render.yaml`, serviço `painel-rodapro`, região `oregon`, health check
-`/api/v1/health`. Instruções completas em `painel/docs/DEPLOY-RENDER.md`.
+Ainda não definida. Enquanto o novo host não for escolhido, o painel roda localmente
+(`npm run dev`).
 
-Pontos de atenção:
+Requisitos de qualquer host escolhido:
 
-- Plano free → disco efêmero: SQLite e uploads somem a cada deploy/restart/spin-down.
-- Para persistir, mude para plano pago e anexe disco em `RODAPRO_DATA_DIR`.
-- `ADMIN_PASSCODE` e `LICENSE_SEAL_KEY` são gerados pelo Render (`generateValue: true`); guarde-os.
+- Node.js 24+ e execução de processo persistente (Express).
+- Disco persistente apontado por `RODAPRO_DATA_DIR` (SQLite + uploads).
+- Health check em `/api/v1/health`.
+- Variáveis `ADMIN_PASSCODE` e `LICENSE_SEAL_KEY` definidas e guardadas em local seguro.
 
 ## Dados locais do painel (backup)
 

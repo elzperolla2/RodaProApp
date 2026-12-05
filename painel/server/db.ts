@@ -5,8 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 
 export type RodaDb = DatabaseSync;
 
-// Em produção (ex.: Render) use RODAPRO_DATA_DIR apontando para o disco
-// persistente, pois o filesystem padrão do Render é efêmero.
+// Em produção, use RODAPRO_DATA_DIR apontando para um disco persistente:
+// o filesystem padrão de hospedagens efêmeras é limpo a cada deploy/restart.
 const DATA_DIR = path.resolve(
   process.env.RODAPRO_DATA_DIR || path.join(process.cwd(), 'data')
 );
@@ -256,8 +256,8 @@ export function createDatabase(dbPath?: string): RodaDb {
       updated_by TEXT REFERENCES admins(id)
     );
 
-    -- Segredos que precisam sobreviver a restart/deploy (o Render free recria o
-    -- processo e, sem isso, todo token de app era invalidado a cada boot).
+    -- Segredos que precisam sobreviver a restart/deploy (o processo pode ser
+    -- recriado e, sem isso, todo token de app era invalidado a cada boot).
     CREATE TABLE IF NOT EXISTS server_secrets (
       name       TEXT PRIMARY KEY,
       value      TEXT NOT NULL,

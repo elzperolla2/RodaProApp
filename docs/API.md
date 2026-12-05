@@ -1,7 +1,7 @@
 # API — contrato entre app e painel
 
-Base: URL pública do painel (padrão `https://painel-rodapro.onrender.com`). Todas as rotas são
-HTTPS e trafegam JSON. O app descobre a URL em `BuildConfig.RODANORTE_API_BASE_URL` e permite
+Base: URL pública do painel, definida no build em `RODANORTE_API_BASE_URL` (sem padrão). Todas as
+rotas são HTTPS e trafegam JSON. O app lê a URL de `BuildConfig.RODANORTE_API_BASE_URL` e permite
 troca manual em Configurações → Conexão Backend (validada via `GET /api/v1/health`).
 
 Autenticação do app: token Ed25519 no header `Authorization: Bearer <token>`, validado com a

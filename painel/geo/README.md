@@ -10,7 +10,6 @@ Servico de rotas baseado em OpenStreetMap + OSRM, sem Google. Serve para o
 | **Seu PC (Docker) + Cloudflare Tunnel** | 2 GB | **R$ 0** (sem cartao) | melhor para teste; PC precisa ficar ligado |
 | **Cloud Run** (southamerica-east1) | 2 GiB | US$ 10–15/mes com 1 instancia aquecida | cota gratis existe, mas exige **Blaze** (cartao) |
 | VPS 2 GB (Hetzner/Contabo) | 2 GB | US$ 10–15/mes | mais simples de operar |
-| Render free | 512 MB | — | **nao roda** (import precisa ~2 GB) |
 
 Firebase **Spark (gratis)** nao roda OSRM: Hosting so serve arquivos estaticos,
 e Cloud Functions/Cloud Run exigem o plano **Blaze** (mesmo pagando R$ 0 dentro
@@ -26,7 +25,7 @@ docker compose logs -f tunel     # copie a URL https://xxxx.trycloudflare.com
 
 Teste local: `http://localhost:5000/route/v1/driving/-61.95,-10.88;-61.93,-10.87`
 
-No Render, aponte:
+No painel, aponte:
 
 ```
 GEO_OSRM_URL=https://xxxx.trycloudflare.com
@@ -64,7 +63,7 @@ curl "https://rota-ro-xxxxx-rj.a.run.app/route/v1/driving/-61.95,-10.88;-61.93,-
 
 ## Ligar no painel
 
-No Render, configure:
+No painel, configure:
 
 ```
 GEO_OSRM_URL=https://rota-ro-xxxxx-rj.a.run.app

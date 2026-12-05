@@ -47,8 +47,7 @@ Documento curto do que foi ligado no app para conversar com o painel novo
 
 - O app continua recebendo a URL em runtime (Configurações → "Conexão Backend
   HTTPS") e valida `api/v1/health`.
-- Para apontar ao painel novo no Render, basta colar a URL pública do serviço
-  (`https://painel-rodapro.onrender.com`, por exemplo) nesse campo.
+- Para apontar ao painel, basta colar a URL pública do serviço nesse campo.
 - Nenhuma URL foi compilada no APK (continua `usesCleartextTraffic=false`).
 
 ## 5. Build

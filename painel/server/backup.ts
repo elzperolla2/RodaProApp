@@ -6,8 +6,8 @@ import type { RodaDb } from './db.ts';
 /**
  * Backup automatico do banco SQLite no Postgres do Supabase.
  *
- * Motivacao: o plano free do Render nao tem disco persistente (o banco e
- * apagado em deploy/restart/spin-down). Aqui tiramos um snapshot consistente
+ * Motivacao: hospedagens com disco efemero apagam o banco em
+ * deploy/restart/spin-down. Aqui tiramos um snapshot consistente
  * do SQLite (VACUUM INTO) e guardamos como bytea numa tabela privada do
  * Supabase. No boot (RESTORE_ON_BOOT=true) o snapshot mais recente e restaurado.
  *
@@ -175,8 +175,8 @@ export function startAutoBackup(
 }
 
 // ---------------------------------------------------------------------------
-// APK persistente: o arquivo .apk fica no Postgres (nao no disco efemero do
-// Render free), garantindo que o download continue funcionando apos restarts.
+// APK persistente: o arquivo .apk fica no Postgres (nao no disco efemero),
+// garantindo que o download continue funcionando apos restarts.
 // ---------------------------------------------------------------------------
 
 const APK_TABLE = 'rodapro_private.apk_releases';

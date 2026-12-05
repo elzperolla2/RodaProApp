@@ -45,7 +45,7 @@ Dois artefatos independentes, no mesmo repositório:
 - **HWID**: SHA-256 do `ANDROID_ID` (`DeviceIdentity`), enviado no login para vincular a licença
   ao aparelho.
 - **Rede**: toda comunicação é HTTPS; `usesCleartextTraffic=false`. A URL base vem do
-  `BuildConfig.RODANORTE_API_BASE_URL` (padrão `https://painel-rodapro.onrender.com`) e pode ser
+  `BuildConfig.RODANORTE_API_BASE_URL` (definida no build, sem padrão) e pode ser
   trocada em Configurações → Conexão Backend.
 - **Atualização**: `AppUpdateManager` consulta `/api/v1/app/latest`, baixa o APK por HTTPS,
   valida SHA-256 e abre o instalador via `FileProvider`.
@@ -91,8 +91,8 @@ layout em `src/components/ShellLayout.tsx` e cliente HTTP em `src/lib/api.ts`.
 ## Serviço de rotas (`painel/geo`)
 
 OSRM + OpenStreetMap em Docker, sem dependência do Google. Serve para calcular se a próxima
-corrida está no caminho ("robô engatilhado"). Requer ~2 GB de RAM; `render.yaml` não sobe esse
-serviço. Ver `painel/geo/README.md`.
+corrida está no caminho ("robô engatilhado"). Requer ~2 GB de RAM e é hospedado separadamente
+do painel. Ver `painel/geo/README.md`.
 
 ## Fluxos principais
 
@@ -118,5 +118,5 @@ O app envia dados locais (Room) para o painel por `POST /api/v1/journeys/sync`,
 1. `namespace = com.example` no Gradle enquanto o `applicationId` é
    `com.aistudio.rodanorte.jiparana` — pacotes Kotlin ainda em `com.example`.
 2. Endpoints `/api/v1/admin/*` chamados pelo app não existem no painel.
-3. Painel em plano free no Render: armazenamento efêmero.
+3. Hospedagem do painel ainda não definida.
 4. Sem suíte de testes de UI ponta a ponta; testes cobrem domínio (Kotlin) e API (Node).
