@@ -107,6 +107,7 @@ fun LoginScreen(
     onLicenseKeyChanged: (String) -> Unit = {},
     onTogglePasswordVisibility: () -> Unit,
     onSubmitLogin: () -> Unit,
+    onRevalidateLicense: () -> Unit = {},
     onRegistrationFullNameChanged: (String) -> Unit = {},
     onRegistrationEmailChanged: (String) -> Unit = {},
     onRegistrationPhoneChanged: (String) -> Unit = {},
@@ -373,7 +374,38 @@ fun LoginScreen(
                             )
                         )
 
-                        if (uiState.isLicenseVerified && uiState.licenseNeedsRegistration) {
+                        if (uiState.deviceConflict) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = AlertRedContainer.copy(alpha = 0.35f),
+                                border = BorderStroke(1.dp, AlertRed.copy(alpha = 0.7f))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Aparelho já vinculado",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = AlertRed
+                                    )
+                                    Text(
+                                        text = "Este aparelho está vinculado à conta ${uiState.deviceConflictOwner}.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextPrimary
+                                    )
+                                    Text(
+                                        text = "Para ativar outra conta, peça ao ADM para desvincular este aparelho em Dispositivos > Desvincular no painel. Depois valide a chave novamente.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                        }
+
+                        if (uiState.isLicenseVerified && uiState.licenseNeedsRegistration && !uiState.deviceConflict) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = "Chave ${uiState.verifiedKeyPrefix} validada. Crie seu usuário e senha.",
@@ -609,7 +641,7 @@ fun LoginScreen(
                                     color = AlertRed
                                 )
                             }
-                        } else if (uiState.isLicenseVerified) {
+                        } else if (uiState.isLicenseVerified && !uiState.deviceConflict) {
                             // 2) Conta já criada: entra com usuário + senha
                             Spacer(modifier = Modifier.height(12.dp))
 
@@ -717,11 +749,13 @@ fun LoginScreen(
 
                         // Botão principal: muda conforme a etapa do resgate da chave
                         val primaryLabel = when {
+                            uiState.deviceConflict -> "JÁ DESVINCULOU? VALIDAR NOVAMENTE"
                             !uiState.isLicenseVerified -> "VERIFICAR CHAVE"
                             uiState.licenseNeedsRegistration -> "CRIAR CONTA E ENTRAR"
                             else -> "ENTRAR"
                         }
                         val primaryLoadingLabel = when {
+                            uiState.deviceConflict -> "VALIDANDO..."
                             !uiState.isLicenseVerified -> "VERIFICANDO CHAVE..."
                             uiState.licenseNeedsRegistration -> "CRIANDO CONTA..."
                             else -> "AUTENTICANDO..."
@@ -729,7 +763,11 @@ fun LoginScreen(
                         Button(
                             onClick = {
                                 focusManager.clearFocus()
-                                onSubmitLogin()
+                                if (uiState.deviceConflict) {
+                                    onRevalidateLicense()
+                                } else {
+                                    onSubmitLogin()
+                                }
                             },
                             enabled = !uiState.isLoading && !isLockedOut,
                             modifier = Modifier
@@ -819,21 +857,6 @@ fun LoginScreen(
                         }
 
                         Spacer(modifier = Modifier.height(4.dp))
-
-                        // Reset / desconexão do aparelho pelo próprio usuário
-                        TextButton(
-                            onClick = onOpenResetDialog,
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("login_reset_access")
-                        ) {
-                            Text(
-                                text = "Esqueceu a senha ou trocou de celular? Resetar acesso",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = TextSecondary,
-                                textAlign = TextAlign.Center
-                            )
-                        }
 
                         // Endereço do backend: precisa estar acessível antes do
                         // primeiro acesso, então fica na própria tela de login.

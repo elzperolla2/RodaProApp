@@ -110,6 +110,12 @@ data class LicenseDriverInfoDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class LicenseDeviceOwnerDto(
+    @Json(name = "username") val username: String? = null,
+    @Json(name = "fullName") val fullName: String? = null
+)
+
+@JsonClass(generateAdapter = true)
 data class LicenseCheckResponseDto(
     @Json(name = "valid") val valid: Boolean = false,
     @Json(name = "keyPrefix") val keyPrefix: String = "",
@@ -119,6 +125,8 @@ data class LicenseCheckResponseDto(
     @Json(name = "boundDevices") val boundDevices: Int = 0,
     @Json(name = "boundToThisDevice") val boundToThisDevice: Boolean = false,
     @Json(name = "needsRegistration") val needsRegistration: Boolean = true,
+    @Json(name = "deviceConflict") val deviceConflict: Boolean = false,
+    @Json(name = "deviceOwner") val deviceOwner: LicenseDeviceOwnerDto? = null,
     @Json(name = "driver") val driver: LicenseDriverInfoDto? = null
 )
 

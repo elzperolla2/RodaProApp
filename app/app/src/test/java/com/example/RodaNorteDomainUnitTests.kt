@@ -6,6 +6,8 @@ import com.example.core.network.FreeRouteCalculatorService
 import com.example.core.network.GeoPoint
 import com.example.core.network.HourlyWeatherSlot
 import com.example.core.network.HttpsClientFactory
+import com.example.core.network.LicenseCheckResponseDto
+import com.example.core.network.LicenseDeviceOwnerDto
 import com.example.core.network.LocalEventNewsItem
 import com.example.core.network.RegisterRequestDto
 import com.example.core.network.WeatherAndEventsService
@@ -75,6 +77,23 @@ class RodaNorteDomainUnitTests {
         assertEquals("Motorista RodaNorte", request.fullName)
         assertEquals("motorista@example.com", request.email)
         assertEquals("69999990000", request.phone)
+    }
+
+    @Test
+    fun `license check expoe conflito de aparelho com a conta dona`() {
+        val response = LicenseCheckResponseDto(
+            valid = true,
+            needsRegistration = false,
+            deviceConflict = true,
+            deviceOwner = LicenseDeviceOwnerDto(
+                username = "motorista.a",
+                fullName = "Motorista A"
+            )
+        )
+
+        assertTrue(response.deviceConflict)
+        assertFalse(response.needsRegistration)
+        assertEquals("motorista.a", response.deviceOwner?.username)
     }
 
     @Test

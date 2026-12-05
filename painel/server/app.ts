@@ -4299,6 +4299,46 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     const seats = lic.seats || 1;
     const driver = findLicenseDriver(lic);
 
+    // Aparelho já vinculado a OUTRA conta: avisa antes do cadastro. O vínculo
+    // só é liberado pelo ADM em Dispositivos > Desvincular.
+    const deviceOwner = hwidHash
+      ? (db
+          .prepare(
+            `SELECT dev.driver_id, d.username, d.full_name
+             FROM devices dev
+             LEFT JOIN drivers d ON d.id = dev.driver_id
+             WHERE dev.hwid_hash = ?`
+          )
+          .get(hwidHash) as
+          | { driver_id: string | null; username: string | null; full_name: string | null }
+          | undefined)
+      : undefined;
+    const deviceConflict = Boolean(
+      deviceOwner?.driver_id && deviceOwner.driver_id !== (driver?.id ?? null)
+    );
+
+    if (deviceConflict) {
+      return res.json({
+        ok: true,
+        valid: true,
+        keyPrefix: lic.key_prefix,
+        plan: lic.plan,
+        expiryTs: lic.expiry_ts,
+        seats,
+        boundDevices: bound.length,
+        boundToThisDevice,
+        needsRegistration: false,
+        deviceConflict: true,
+        deviceOwner: {
+          username: deviceOwner?.username ?? null,
+          fullName: deviceOwner?.full_name ?? null,
+        },
+        driver: driver
+          ? { id: driver.id, username: driver.username, fullName: driver.full_name }
+          : null,
+      });
+    }
+
     if (driver && hwidHash && !boundToThisDevice && bound.length >= seats) {
       return res.status(403).json({
         error: 'DEVICE_MISMATCH',
@@ -4317,6 +4357,8 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       boundDevices: bound.length,
       boundToThisDevice,
       needsRegistration: !boundToThisDevice || !driver,
+      deviceConflict: false,
+      deviceOwner: null,
       driver: driver
         ? { id: driver.id, username: driver.username, fullName: driver.full_name }
         : null,
@@ -4585,58 +4627,13 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     });
   });
 
-  // Reset solicitado pelo próprio usuário (esqueceu a senha / trocou de
-  // celular). Libera o slot do aparelho e revoga as sessões; a conta e o
-  // histórico continuam no painel e podem ser reativados com a mesma chave.
-  app.post('/api/v1/auth/reset-access', v1Limiter, (req, res) => {
-    const hwidRaw = String(req.body?.hwid || req.body?.hwidHash || '').trim();
-    if (!hwidRaw) {
-      return res.status(400).json({ error: 'HWID obrigatório.' });
-    }
-
-    const loaded = loadLicenseFromKey(String(req.body?.licenseKey || req.body?.key || ''));
-    if (!loaded.lic) {
-      const err = loaded.error ?? {
-        status: 400,
-        error: 'BAD_FORMAT',
-        message: 'Chave inválida.',
-      };
-      return res.status(err.status).json({ error: err.error, message: err.message });
-    }
-
-    const lic = loaded.lic;
-    const hwidHash = hwidRaw.length === 64 ? hwidRaw : sha256Hex(hwidRaw);
-    const bound = parseBoundDevices(lic.bound_devices);
-    const remaining = bound.filter((value) => value !== hwidHash);
-    const driver = findLicenseDriver(lic);
-    const nowIso = new Date().toISOString();
-
-    if (driver) {
-      db.prepare('UPDATE refresh_tokens SET revoked = 1 WHERE driver_id = ?').run(driver.id);
-    }
-    db.prepare(
-      `UPDATE devices
-       SET driver_id = NULL, license_key_prefix = NULL, online = 0, last_seen_at = ?
-       WHERE hwid_hash = ?`
-    ).run(nowIso, hwidHash);
-    db.prepare(
-      `UPDATE licenses
-       SET bound_devices = ?, status = ?,
-           bound_at = CASE WHEN ? = 0 THEN NULL ELSE bound_at END,
-           updated_at = ?
-       WHERE id = ?`
-    ).run(
-      JSON.stringify(remaining),
-      remaining.length > 0 ? 'active' : 'unused',
-      remaining.length,
-      nowIso,
-      lic.id
-    );
-
-    res.json({
-      ok: true,
-      keyPrefix: lic.key_prefix,
-      driverUsername: driver?.username ?? null,
+  // Desvínculo é exclusivo do ADM (Dispositivos > Desvincular). O app não pode
+  // liberar um aparelho sozinho: isso trocaria a conta sem autorização.
+  app.post('/api/v1/auth/reset-access', v1Limiter, (_req, res) => {
+    return res.status(403).json({
+      error: 'RESET_ADMIN_ONLY',
+      message:
+        'Para desvincular este aparelho, peça ao ADM para usar Dispositivos > Desvincular no painel.',
     });
   });
 

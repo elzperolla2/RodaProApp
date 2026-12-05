@@ -367,6 +367,7 @@ fun RodaNorteRoot(
                     onLicenseKeyChanged = loginViewModel::onLicenseKeyChanged,
                     onTogglePasswordVisibility = loginViewModel::togglePasswordVisibility,
                     onSubmitLogin = loginViewModel::submitLogin,
+                    onRevalidateLicense = loginViewModel::revalidateLicenseKey,
                     onRegistrationFullNameChanged = loginViewModel::onRegistrationFullNameChanged,
                     onRegistrationEmailChanged = loginViewModel::onRegistrationEmailChanged,
                     onRegistrationPhoneChanged = loginViewModel::onRegistrationPhoneChanged,

@@ -837,13 +837,12 @@ test('Resgate da chave: verificar, criar usuario/senha, painel mostra HWID e res
     });
     assert.notEqual(intruder.status, 200);
 
-    // 7) Reset pelo proprio usuario libera o aparelho e revoga sessoes
-    const reset = await fetch(`${baseUrl}/api/v1/auth/reset-access`, {
+    // 7) Desvínculo é exclusivo do ADM: limpa o aparelho e a licença
+    const unbind = await fetch(`${baseUrl}/api/admin/devices/${hwid}/unbind`, {
       method: 'POST',
-      headers: jsonHeaders,
-      body: JSON.stringify({ licenseKey: lic.rawKey, hwid }),
+      headers: adminHeaders,
     });
-    assert.equal(reset.status, 200);
+    assert.equal(unbind.status, 200);
 
     const check3 = await fetch(`${baseUrl}/api/v1/auth/license-check`, {
       method: 'POST',
@@ -856,8 +855,7 @@ test('Resgate da chave: verificar, criar usuario/senha, painel mostra HWID e res
     const deviceAfterReset = db
       .prepare('SELECT driver_id, license_key_prefix FROM devices WHERE hwid_hash = ?')
       .get(hwid) as { driver_id: string | null; license_key_prefix: string | null } | undefined;
-    assert.equal(deviceAfterReset?.driver_id, null);
-    assert.equal(deviceAfterReset?.license_key_prefix, null);
+    assert.equal(deviceAfterReset, undefined);
 
     // O painel nao pode continuar mostrando data de vinculo de um aparelho
     // que foi desconectado.
@@ -907,6 +905,153 @@ test('Resgate da chave: verificar, criar usuario/senha, painel mostra HWID e res
       }),
     });
     assert.equal(newLogin.status, 200);
+  } finally {
+    server.close();
+  }
+});
+
+test('Aparelho vinculado a outra conta: check avisa e ADM desvincula antes do cadastro', async () => {
+  const db = createDatabase(':memory:');
+  seedDatabaseIfEmpty(db, { skipMediaFiles: true });
+  const server = http.createServer(createApp(db));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const jsonHeaders = { 'Content-Type': 'application/json' };
+
+  try {
+    const boot = await fetch(`${baseUrl}/api/admin/bootstrap`, {
+      method: 'POST',
+      headers: { ...jsonHeaders, 'X-Requested-With': 'XMLHttpRequest' },
+      body: JSON.stringify({ username: 'conflitoadmin', password: 'Password123!' }),
+    });
+    assert.equal(boot.status, 201);
+    const cookieHeader = boot.headers.get('set-cookie')!.split(';')[0];
+    const adminHeaders = {
+      ...jsonHeaders,
+      'X-Requested-With': 'XMLHttpRequest',
+      Cookie: cookieHeader,
+    };
+
+    const createLicense = async (clientName: string) => {
+      const res = await fetch(`${baseUrl}/api/admin/licenses`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ plan: 'monthly', clientName }),
+      });
+      assert.equal(res.status, 201);
+      return (await res.json()) as { id: string; rawKey: string };
+    };
+
+    const licA = await createLicense('Motorista A');
+    const licB = await createLicense('Motorista B');
+    const hwid = 'c'.repeat(64);
+
+    const regA = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        licenseKey: licA.rawKey,
+        hwid,
+        fullName: 'Motorista A',
+        email: 'motorista.a@example.com',
+        phone: '69999990001',
+        username: 'motorista.a',
+        password: 'SenhaA123!',
+      }),
+    });
+    assert.equal(regA.status, 201);
+
+    // 1) Chave B no mesmo aparelho: check avisa o conflito antes do cadastro
+    const checkB = await fetch(`${baseUrl}/api/v1/auth/license-check`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ licenseKey: licB.rawKey, hwid }),
+    });
+    assert.equal(checkB.status, 200);
+    const checkBData = (await checkB.json()) as {
+      valid: boolean;
+      needsRegistration: boolean;
+      deviceConflict: boolean;
+      deviceOwner: { username: string } | null;
+    };
+    assert.equal(checkBData.valid, true);
+    assert.equal(checkBData.needsRegistration, false);
+    assert.equal(checkBData.deviceConflict, true);
+    assert.equal(checkBData.deviceOwner?.username, 'motorista.a');
+
+    // 2) A chave da própria conta não entra em conflito
+    const checkA = await fetch(`${baseUrl}/api/v1/auth/license-check`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ licenseKey: licA.rawKey, hwid }),
+    });
+    const checkAData = (await checkA.json()) as {
+      deviceConflict: boolean;
+      needsRegistration: boolean;
+    };
+    assert.equal(checkAData.deviceConflict, false);
+    assert.equal(checkAData.needsRegistration, false);
+
+    // 3) ADM desvincula no painel: limpa o aparelho e a licença antiga
+    const unbind = await fetch(`${baseUrl}/api/admin/devices/${hwid}/unbind`, {
+      method: 'POST',
+      headers: adminHeaders,
+    });
+    assert.equal(unbind.status, 200);
+
+    const checkBAfter = await fetch(`${baseUrl}/api/v1/auth/license-check`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ licenseKey: licB.rawKey, hwid }),
+    });
+    const checkBAfterData = (await checkBAfter.json()) as {
+      needsRegistration: boolean;
+      deviceConflict: boolean;
+    };
+    assert.equal(checkBAfterData.deviceConflict, false);
+    assert.equal(checkBAfterData.needsRegistration, true);
+
+    // 4) Cadastro da conta B vincula novamente
+    const regB = await fetch(`${baseUrl}/api/v1/auth/register`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({
+        licenseKey: licB.rawKey,
+        hwid,
+        fullName: 'Motorista B',
+        email: 'motorista.b@example.com',
+        phone: '69999990002',
+        username: 'motorista.b',
+        password: 'SenhaB123!',
+      }),
+    });
+    assert.equal(regB.status, 201);
+    const regBData = (await regB.json()) as { driver: { id: string; username: string } };
+    assert.equal(regBData.driver.username, 'motorista.b');
+
+    const device = db
+      .prepare('SELECT driver_id FROM devices WHERE hwid_hash = ?')
+      .get(hwid) as { driver_id: string } | undefined;
+    assert.equal(device?.driver_id, regBData.driver.id);
+
+    const rowB = db
+      .prepare('SELECT bound_devices FROM licenses WHERE id = ?')
+      .get(licB.id) as { bound_devices: string };
+    assert.ok(JSON.parse(rowB.bound_devices).includes(hwid));
+
+    const rowA = db
+      .prepare('SELECT bound_devices FROM licenses WHERE id = ?')
+      .get(licA.id) as { bound_devices: string };
+    assert.ok(!JSON.parse(rowA.bound_devices).includes(hwid));
+
+    // 5) O app não pode desvincular sozinho
+    const reset = await fetch(`${baseUrl}/api/v1/auth/reset-access`, {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ licenseKey: licB.rawKey, hwid }),
+    });
+    assert.equal(reset.status, 403);
   } finally {
     server.close();
   }

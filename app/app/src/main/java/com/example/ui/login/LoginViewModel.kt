@@ -46,6 +46,8 @@ data class LoginUiState(
     val verifiedKeyPrefix: String = "",
     val verifiedDriverUsername: String = "",
     val verifiedDriverName: String = "",
+    val deviceConflict: Boolean = false,
+    val deviceConflictOwner: String = "",
     val registrationFullName: String = "",
     val registrationEmail: String = "",
     val registrationPhone: String = "",
@@ -140,6 +142,8 @@ class LoginViewModel(
                 licenseKey = value,
                 isLicenseVerified = false,
                 licenseNeedsRegistration = false,
+                deviceConflict = false,
+                deviceConflictOwner = "",
                 verifiedKeyPrefix = "",
                 verifiedDriverUsername = "",
                 verifiedDriverName = "",
@@ -152,6 +156,11 @@ class LoginViewModel(
 
     fun togglePasswordVisibility() {
         _localState.update { it.copy(isPasswordVisible = !it.isPasswordVisible) }
+    }
+
+    fun revalidateLicenseKey() {
+        if (_localState.value.isLoading) return
+        verifyLicenseKey()
     }
 
     fun submitLogin() {
@@ -253,11 +262,16 @@ class LoginViewModel(
             }
             when (val result = authRepository.checkLicenseKey(snapshot.licenseKey)) {
                 is LicenseCheckResult.Valid -> {
+                    val owner = result.deviceOwnerFullName?.takeIf { it.isNotBlank() }
+                        ?: result.deviceOwnerUsername?.takeIf { it.isNotBlank() }
+                        ?: "outra conta"
                     _localState.update {
                         it.copy(
                             isLoading = false,
                             isLicenseVerified = true,
-                            licenseNeedsRegistration = result.needsRegistration,
+                            licenseNeedsRegistration = result.needsRegistration && !result.deviceConflict,
+                            deviceConflict = result.deviceConflict,
+                            deviceConflictOwner = if (result.deviceConflict) owner else "",
                             verifiedKeyPrefix = result.keyPrefix,
                             verifiedDriverUsername = result.driverUsername.orEmpty(),
                             verifiedDriverName = result.driverFullName.orEmpty(),
@@ -267,10 +281,13 @@ class LoginViewModel(
                             password = "",
                             registrationPassword = "",
                             registrationPasswordConfirm = "",
-                            infoMessage = if (result.needsRegistration) {
-                                "Chave ${result.keyPrefix} validada. Crie seu usuário e senha para ativar este aparelho."
-                            } else {
-                                "Chave ${result.keyPrefix} validada. Entre com seu usuário e senha."
+                            infoMessage = when {
+                                result.deviceConflict ->
+                                    "Este aparelho já está vinculado a outra conta."
+                                result.needsRegistration ->
+                                    "Chave ${result.keyPrefix} validada. Crie seu usuário e senha para ativar este aparelho."
+                                else ->
+                                    "Chave ${result.keyPrefix} validada. Entre com seu usuário e senha."
                             }
                         )
                     }
@@ -465,11 +482,20 @@ class LoginViewModel(
                     }
                 }
                 is AuthResult.Error -> {
+                    val conflict = result.message.contains("vinculado a outra conta", ignoreCase = true) ||
+                        result.message.contains("já está vinculado", ignoreCase = true)
                     _localState.update {
                         it.copy(
                             isRegistering = false,
                             isLoading = false,
-                            registrationError = result.message
+                            deviceConflict = conflict || it.deviceConflict,
+                            deviceConflictOwner = if (conflict && it.deviceConflictOwner.isBlank()) {
+                                "outra conta"
+                            } else {
+                                it.deviceConflictOwner
+                            },
+                            licenseNeedsRegistration = if (conflict) false else it.licenseNeedsRegistration,
+                            registrationError = if (conflict) null else result.message
                         )
                     }
                 }

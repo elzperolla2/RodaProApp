@@ -67,7 +67,10 @@ sealed class LicenseCheckResult {
         val boundToThisDevice: Boolean,
         val needsRegistration: Boolean,
         val driverUsername: String?,
-        val driverFullName: String?
+        val driverFullName: String?,
+        val deviceConflict: Boolean = false,
+        val deviceOwnerUsername: String? = null,
+        val deviceOwnerFullName: String? = null
     ) : LicenseCheckResult()
     data object Offline : LicenseCheckResult()
     data object BackendNotConfigured : LicenseCheckResult()
@@ -404,7 +407,10 @@ class AuthRepository(
                     boundToThisDevice = body.boundToThisDevice,
                     needsRegistration = body.needsRegistration,
                     driverUsername = body.driver?.username?.ifBlank { null },
-                    driverFullName = body.driver?.fullName?.ifBlank { null }
+                    driverFullName = body.driver?.fullName?.ifBlank { null },
+                    deviceConflict = body.deviceConflict,
+                    deviceOwnerUsername = body.deviceOwner?.username?.ifBlank { null },
+                    deviceOwnerFullName = body.deviceOwner?.fullName?.ifBlank { null }
                 )
             } else {
                 LicenseCheckResult.Error(
