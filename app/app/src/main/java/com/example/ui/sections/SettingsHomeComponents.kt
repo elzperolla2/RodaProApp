@@ -67,7 +67,7 @@ private val SettingsCardBorder = Color(0xFF1E293B)
 
 enum class SettingsSection(val label: String) {
     OPERATION("OPERAÇÃO & SEMÁFORO"),
-    VEHICLE("VEÍCULO & CUSTOS"),
+    VEHICLE("FINANCEIRO & VEÍCULO"),
     SYSTEM("SISTEMA")
 }
 
@@ -180,7 +180,7 @@ fun SettingsHomeSections(
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingsSectionGroup("VEÍCULO & CUSTOS", vehicleItems, onSelect)
+            SettingsSectionGroup("FINANCEIRO & VEÍCULO", vehicleItems, onSelect)
             SettingsPaceAndDilutionCard(
                 config = config,
                 onSave = onUpdateFullGoalConfig
@@ -211,7 +211,7 @@ private fun SettingsPerformanceFloorsCard(
             .testTag("settings_performance_floors_card")
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
@@ -333,7 +333,7 @@ private fun SettingsPaceAndDilutionCard(
             .testTag("settings_pace_dilution_card")
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
