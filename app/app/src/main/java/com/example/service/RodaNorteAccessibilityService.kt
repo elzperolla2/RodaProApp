@@ -58,6 +58,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         val spec: PlatformSpec,
         val outcome: DetectedOfferOutcome,
         val startedAt: Long,
+        val autoAccepted: Boolean = false,
+        val timeoutMs: Long = PENDING_TIMEOUT_MS,
         var runnable: Runnable? = null
     )
 
@@ -221,9 +223,11 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         promoteImmediatelyIfRobotAccepts = false
                     )
 
+                    val hasAutoAcceptInFlight = pendingOffers.any { it.autoAccepted }
                     val shouldAutoTap = allowAutoForPlatform &&
                         passesPlatformFare &&
                         !duringRide &&
+                        !hasAutoAcceptInFlight &&
                         outcome.evaluation.autoAcceptApproved
 
                     // Print vai para o painel ADM em paralelo, sem atrasar o card.
@@ -247,27 +251,21 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             RodaNorteOverlayService.dismissIfShowing(this@RodaNorteAccessibilityService)
                             val tapped = tapRoot != null && performAutoAcceptClickOrGesture(tapRoot)
                             if (tapped) {
-                                runtime.beginRide(spec.id, spec.name, offer.fareBrl, offer.originText, offer.destinationText)
+                                // Toque executado, mas a corrida ainda NÃO foi
+                                // vencida. Hard-lock e registro só acontecem
+                                // quando a plataforma mostrar a tela de
+                                // confirmação (sonda abaixo). Se outro motorista
+                                // ganhar, nada é travado nem registrado.
                                 runtime.recordCapture(
                                     platformName = spec.name,
                                     fareBrl = offer.fareBrl,
                                     totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
                                     durationMinutes = offer.durationMinutes,
                                     etaEstimated = offer.etaEstimated,
-                                    action = "AUTO_ACEITA",
-                                    reason = "Aceite automático executado (Hard-Lock ativado)" + offerDiagnostics(offer)
+                                    action = "ACEITE_ENVIADO",
+                                    reason = "Toque de aceite executado; aguardando confirmação da plataforma" + offerDiagnostics(offer)
                                 )
-                                // A corrida só vira REGISTRADA quando a
-                                // plataforma confirmar o aceite (tela de
-                                // corrida em andamento). O vigia abaixo faz isso.
-                                AcceptNotifier.notifyAccepted(
-                                    context = this@RodaNorteAccessibilityService,
-                                    outcome = outcome,
-                                    isManualDetected = false
-                                )
-                                showCardOrRecord(outcome, offer, spec, runtime)
-                                container.driverRepository.rememberBairrosAsync(offer.originText, offer.destinationText)
-                                startRideEndWatch(spec, outcome.rideId)
+                                startPendingAcceptProbe(spec, outcome, autoAccepted = true)
                             } else {
                                 // O toque não aconteceu: NÃO trava o robô e NÃO
                                 // registra como aceita. O card aparece para o
@@ -285,6 +283,20 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                 container.driverRepository.rememberBairrosAsync(offer.originText, offer.destinationText)
                                 startPendingAcceptProbe(spec, outcome)
                             }
+                        } else if (hasAutoAcceptInFlight) {
+                            // Já existe um aceite automático aguardando
+                            // confirmação. Não toca de novo e não cria outra
+                            // sonda: duas ofertas quase juntas = no máximo um
+                            // aceite em voo.
+                            runtime.recordCapture(
+                                platformName = spec.name,
+                                fareBrl = offer.fareBrl,
+                                totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                                durationMinutes = offer.durationMinutes,
+                                etaEstimated = offer.etaEstimated,
+                                action = "IGNORADA_ACEITE_EM_ANDAMENTO",
+                                reason = "Outra oferta já foi tocada e aguarda confirmação; não aceita duas." + offerDiagnostics(offer)
+                            )
                         } else {
                             runtime.recordCapture(
                                 platformName = spec.name,
@@ -318,7 +330,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
      */
     private fun startPendingAcceptProbe(
         spec: PlatformSpec,
-        outcome: DetectedOfferOutcome
+        outcome: DetectedOfferOutcome,
+        autoAccepted: Boolean = false
     ) {
         val app = application as? RodaNorteApp ?: return
         val container = app.container
@@ -335,11 +348,29 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             }
         }
 
-        val pending = PendingOfferProbe(spec, outcome, System.currentTimeMillis())
+        val pending = PendingOfferProbe(
+            spec = spec,
+            outcome = outcome,
+            startedAt = System.currentTimeMillis(),
+            autoAccepted = autoAccepted,
+            timeoutMs = if (autoAccepted) AUTO_CONFIRM_TIMEOUT_MS else PENDING_TIMEOUT_MS
+        )
         val probe = object : Runnable {
             override fun run() {
                 if (!pendingOffers.contains(pending)) return
-                if (System.currentTimeMillis() - pending.startedAt > PENDING_TIMEOUT_MS) {
+                if (System.currentTimeMillis() - pending.startedAt > pending.timeoutMs) {
+                    if (pending.autoAccepted) {
+                        runtime.recordCapture(
+                            platformName = spec.name,
+                            fareBrl = pending.outcome.offer.fareBrl,
+                            totalKm = pending.outcome.offer.tripDistanceKm +
+                                pending.outcome.offer.pickupDistanceKm,
+                            durationMinutes = pending.outcome.offer.durationMinutes,
+                            etaEstimated = pending.outcome.offer.etaEstimated,
+                            action = "ACEITE_NAO_CONFIRMADO",
+                            reason = "Sem confirmação de corrida em ${pending.timeoutMs / 1000}s; hard-lock não ativado."
+                        )
+                    }
                     pendingOffers.remove(pending)
                     refreshPendingOfferLabel()
                     return
@@ -381,7 +412,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         scope.launch {
                             container.driverRepository.acceptTouchedRide(
                                 rideId = chosenOutcome.rideId,
-                                autoAcceptedByRobot = false
+                                autoAcceptedByRobot = chosen.autoAccepted
                             )
                             runtime.beginRide(
                                 chosenSpec.id,
@@ -397,17 +428,34 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                     chosenOutcome.offer.pickupDistanceKm,
                                 durationMinutes = chosenOutcome.offer.durationMinutes,
                                 etaEstimated = chosenOutcome.offer.etaEstimated,
-                                action = "ACEITE_MANUAL_DETECTADO",
-                                reason = "Aceite manual detectado via transicao pos-aceite (Hard-Lock)" +
-                                    offerDiagnostics(chosenOutcome.offer)
+                                action = if (chosen.autoAccepted) {
+                                    "AUTO_ACEITA"
+                                } else {
+                                    "ACEITE_MANUAL_DETECTADO"
+                                },
+                                reason = (if (chosen.autoAccepted) {
+                                    "Aceite automático confirmado pela tela de corrida (Hard-Lock)"
+                                } else {
+                                    "Aceite manual detectado via transicao pos-aceite (Hard-Lock)"
+                                }) + offerDiagnostics(chosenOutcome.offer)
                             )
                             mainHandler.post {
                                 AcceptNotifier.notifyAccepted(
                                     context = this@RodaNorteAccessibilityService,
                                     outcome = chosenOutcome,
-                                    isManualDetected = true
+                                    isManualDetected = !chosen.autoAccepted
+                                )
+                                showCardOrRecord(
+                                    chosenOutcome,
+                                    chosenOutcome.offer,
+                                    chosenSpec,
+                                    runtime
                                 )
                             }
+                            container.driverRepository.rememberBairrosAsync(
+                                chosenOutcome.offer.originText,
+                                chosenOutcome.offer.destinationText
+                            )
                             startRideEndWatch(chosenSpec, chosenOutcome.rideId)
                         }
                         return
@@ -970,6 +1018,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         const val DEDUPE_WINDOW_MS = 60_000L
         const val PENDING_PROBE_MS = 1000L
         const val PENDING_TIMEOUT_MS = 150_000L
+        const val AUTO_CONFIRM_TIMEOUT_MS = 6_000L
         const val RIDE_WATCH_MS = 5_000L
         const val RIDE_IDLE_TICKS = 3
         const val MAX_HARD_LOCK_MS = 90 * 60 * 1000L
