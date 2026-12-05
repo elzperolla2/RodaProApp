@@ -108,7 +108,7 @@ sideload com ressalvas.
   `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
   SHA-256 e chama o instalador do Android via FileProvider.
 - Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
-- `versionCode` 243 / `versionName` 2.7.2.
+- `versionCode` 244 / `versionName` 2.7.3.
 - Teste real no BlueStacks: release temporária 999 publicada, notificação
   “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
   removida em seguida e dados do app limpos para não envenenar a próxima versão.
@@ -136,8 +136,8 @@ sideload com ressalvas.
 
 ### Pendente
 
-- O app 240 atual não tem o recurso; é preciso instalar a 243 uma vez manualmente. A partir da
-  244, a notificação automática funciona.
+- O app 240 atual não tem o recurso; é preciso instalar a 244 uma vez manualmente. A partir da
+  245, a notificação automática funciona.
 - A notificação de aviso do painel foi implementada, mas não validada manualmente com um
   motorista logado no BlueStacks.
 
@@ -217,8 +217,8 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 243, download pelo túnel validado, 26,0 MB, SHA-256
-  `ee6ba92e9cfe2a9f096efb15d51af0cadf053b30728eef1b5c883d1e0636bc56`.
+- APK público: release 244, download pelo túnel validado, 26,0 MB, SHA-256
+  `eeb30da3c9d0a81fba85a38ff95fb6d0b9be3639202366773132673730da6729`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Validar
   novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu `+55 69 99317-7676`.
 - BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, bolinha verde de
@@ -285,6 +285,7 @@ fluxo de licença e da trava do robô.
 - `93cd127` — login compacto e fixo em telas de até 1000dp.
 - `be7e386` — foto das torres quase inteira, marca no canto inferior e cadastro sem cortes em telas pequenas.
 - `e4391f8` — marca centralizada, bolinha de status do servidor e WhatsApp sem número.
+- `ed8c956` — fallback de sessão no BlueStacks, mojibake corrigido, aviso de IA e textos do perfil.
 - `905bc11` — notificação de oferta com rota e canais de segundo plano silenciosos.
 - `16b9646` — tabela de corridas com CSV/JSON para IA.
 - `7ea6e83` — actions de mapa exclusivas por oferta.
@@ -293,7 +294,7 @@ fluxo de licença e da trava do robô.
 
 ## 10. Próximos passos recomendados
 
-1. Instalar a versão 243 uma vez (o 240 não tem o auto-update); depois a 244 já notifica.
+1. Instalar a versão 244 uma vez (o 240 não tem o auto-update); depois a 245 já notifica.
 2. Testar o APK em celular físico, mesma versão do BlueStacks.
 3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
 4. Implementar as 6 abas de Configurações do desenho aprovado.
@@ -302,3 +303,35 @@ fluxo de licença e da trava do robô.
 7. Opcional: trocar polling de notificações por FCM push.
 8. Gerar release assinado com o keystore de produção, habilitar R8 e testar.
 9. Revisar a política de distribuição do auto-aceite antes de qualquer publicação.
+
+## 11. Varredura visual (2026-12-05)
+
+Telas capturadas no BlueStacks 720x1280 com a conta de teste: Início, Métricas (Termômetro,
+R$/Hora, Custos, Eficiência, Agenda, Mapa e Análises), Corridas (turno, histórico, tocadas,
+registrar e ler oferta), Financeiro (Agenda, Gastos e Metas), Radar (Clima, Só Chuva e Eventos
+IA), Central do Motorista, Notificações, Mural, Configurações (Overlay, Robô, Custos e Sistema),
+Perfil, Manutenção, Jornadas e o preview do overlay.
+
+### Corrigido nesta varredura
+
+- **Login não entrava no BlueStacks:** o Keystore criptografava a sessão mas recusava
+  descriptografar (`Incompatible purpose`). O novo `ResilientCryptoManager` usa o Keystore
+  quando ele faz o round-trip e cai para AES-256-GCM local no armazenamento privado quando não
+  faz. Teste Robolectric cobre o round-trip; fechar e abrir o app agora mantém a sessão.
+- **Mojibake:** “histÃ³rico”, “Ãºltimo”, “lanÃ§ar”, “semÃ¡foro” e “RobÃ´” corrigidos em
+  `HomeScreen` e `RidesScreen`.
+- **Eventos IA:** o erro cru “Firebase App Check token is invalid” virou um aviso amigável
+  (“Curadoria IA indisponível neste aparelho...”).
+- **Perfil:** o texto de segurança dizia que a sessão era sempre vinculada ao Keystore; agora
+  descreve o armazenamento privado do app, que é verdadeiro também no fallback.
+
+### Achados visuais ainda abertos
+
+- Corridas vazia tem muito espaço em branco; pode receber dicas ou atalhos.
+- No Perfil, o botão “Sair da conta” fica parcialmente sob a barra inferior na primeira dobra
+  (há scroll, mas o corte visual incomoda).
+- Configurações > Robô: o texto da bolha flutuante fica muito próximo do switch em 360dp.
+- O cartão de oferta inline usa fonte pequena e os chips de modelo são cortados na borda direita.
+- O preview do overlay fica parcialmente escondido atrás da barra inferior em 720x1280.
+- Gastos e Metas têm formulários longos; vale revisar o espaço acima da barra inferior.
+
