@@ -104,6 +104,19 @@ sideload com ressalvas.
   heartbeat, a cada ~1 min, enquanto o app está aberto.
 - É polling, não FCM push. Push real exigiria Firebase Cloud Messaging e chave de servidor.
 
+### Notificação de oferta
+
+- `RideOfferNotifier` cria uma notificação discreta (canal `rodanorte_ofertas`, importância
+  baixa) quando uma oferta é detectada. O card flutuante continua sendo o alerta principal.
+- Título: “Corrida detectada • plataforma • R$ valor”; texto: km, tempo, R$/km, R$/h.
+- Ao expandir: endereço de embarque, destino e valores.
+- Ações: **Rota completa** (atual → embarque → destino no Google Maps), **Embarque** e
+  **Destino** (busca no Maps).
+- Os canais dos serviços em segundo plano (semáforo e GPS) foram para `IMPORTANCE_MIN`,
+  silenciosos. O Android ainda exige a notificação do foreground service; ela fica recolhida.
+- As notificações de “robô aceitou” (`AcceptNotifier`) foram removidas para acabar com o spam;
+  o aceite continua visível na bolha/overlay.
+
 ### Pendente
 
 - O app 240 atual não tem o recurso; é preciso instalar 241 uma vez manualmente. A partir de
@@ -129,6 +142,20 @@ sideload com ressalvas.
 
 - Teste em rua com celular físico; o BlueStacks não simula deslocamento real de GPS.
 - O app ainda usa `LocationManager` como fallback; o caminho principal é Fused.
+
+## 2.3 Painel: base de corridas para IA
+
+- A página **Dados de Corridas** virou uma tabela completa: data/hora, motorista, plataforma,
+  bruto, taxa, líquido, embarque km, viagem km, total km, minutos, R$/km, R$/h, custo, lucro,
+  bairros de origem/destino, risco, nota, auto-aceite, status e endereços completos.
+- Filtros por texto e plataforma; resumo de bruto, líquido, km, R$/km, R$/h e lucro.
+- Exportações:
+  - **CSV / Excel**: separador `;`, BOM UTF-8, abre no Excel em pt-BR.
+  - **JSON**: base estruturada com resumo e itens, para alimentar a IA.
+  - **Copiar IA**: base em texto no formato antigo, com cabeçalho e resumo.
+- O banco continua sendo o SQLite do painel (`rides`), exposto por `/api/admin/rides-data`;
+  o JSON/CSV é o contrato de exportação para a IA. Não foi criado um segundo banco.
+- Testes: `npm run lint`, `npm run build` e `npm test` (13/13) passaram.
 
 ## 3. Segurança
 
@@ -174,12 +201,14 @@ restrita no console.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
 - APK público: release 241, download pelo túnel validado, 26,19 MB, SHA-256
-  `ed52fb89a69c4c2794587d5732cc70976f860f8e26e969cc607a628fb21c044a`.
+  `9f60bc39b76c5bf1607393ab03cda64379d755015ed52655e4525d450decfa8c`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Já
   desvinculou? Validar novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu
   `+55 69 99317-7676`.
 - BlueStacks: notificação de atualização confirmada via `dumpsys notification`
   (“Atualização RodaNorte 999 disponível”) com a release temporária 999, depois removida.
+- Notificação de oferta: implementada; não validada com oferta real (BlueStacks sem apps de
+  corrida). A rota multi-stop tem teste JVM.
 - Não executado: corrida real com auto-aceite, build release assinado, comparação com celular
   físico, notificação de aviso do painel com motorista logado.
 
@@ -233,6 +262,10 @@ fluxo de licença e da trava do robô.
 - `91db3b7` — alturas responsivas na tela de login.
 - `df17faf` — GPS serializado, sem mock/antigo e salto limitado pelo tempo.
 - `1c05622` — atualização automática com notificação/instalador e avisos do painel.
+- `905bc11` — notificação de oferta com rota e canais de segundo plano silenciosos.
+- `16b9646` — tabela de corridas com CSV/JSON para IA.
+- `7ea6e83` — actions de mapa exclusivas por oferta.
+- `c85828e` — teste da rota multi-stop.
 - `682fdaa` — desenho do robô novo, abas e abastecimento (spec).
 
 ## 10. Próximos passos recomendados
