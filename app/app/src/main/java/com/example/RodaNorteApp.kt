@@ -14,6 +14,8 @@ import com.example.core.security.DeviceIdentity
 import com.example.core.security.KeystoreCryptoManager
 import com.example.core.security.SecureSessionStore
 import com.example.core.update.AppUpdateManager
+import com.example.core.update.AppUpdateStatus
+import com.example.core.update.UpdateNotificationHelper
 import com.example.data.local.DaySessionStore
 import com.example.data.local.OverlayRobotConfigStore
 import com.example.data.local.RobotLockStore
@@ -21,10 +23,12 @@ import com.example.data.local.RodaNorteDatabase
 import com.example.data.repository.AuthRepository
 import com.example.data.repository.DriverOperationsRepository
 import com.example.domain.rides.RobotRuntimeController
+import com.example.service.PanelNotificationHelper
 import com.example.service.RodaNorteOverlayService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
@@ -76,7 +80,8 @@ class AppContainer(application: Application) {
         sessionStore = sessionStore,
         networkMonitor = networkMonitor,
         httpsClientFactory = httpsClientFactory,
-        daySessionStore = daySessionStore
+        daySessionStore = daySessionStore,
+        onPanelNotifications = { items -> PanelNotificationHelper.notify(application, items) }
     )
 }
 
@@ -95,6 +100,23 @@ class RodaNorteApp : Application() {
         appScope.launch {
             RobotRuntimeController.state.collect {
                 container.robotLockStore.save(RobotRuntimeController.snapshotLock())
+            }
+        }
+        // Checagem periódica de atualização: a notificação abre a tela interna
+        // que baixa o APK do painel e chama o instalador do Android.
+        appScope.launch {
+            while (true) {
+                runCatching { container.appUpdateManager.checkForUpdate() }
+                    .getOrNull()
+                    ?.let { status ->
+                        if (status is AppUpdateStatus.Available) {
+                            UpdateNotificationHelper.notifyAvailable(
+                                context = this@RodaNorteApp,
+                                info = status.info
+                            )
+                        }
+                    }
+                delay(15 * 60_000L)
             }
         }
         // Aquece o servico do overlay em background: o primeiro card da

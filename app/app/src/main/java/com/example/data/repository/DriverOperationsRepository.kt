@@ -97,7 +97,8 @@ class DriverOperationsRepository(
     val monthlyGoalEngine: MonthlyGoalAndProjectionEngine = MonthlyGoalAndProjectionEngine(),
     val maintenanceEngine: MaintenanceEngine = MaintenanceEngine(),
     val rideEvaluationEngine: RideEvaluationEngine = RideEvaluationEngine(),
-    val rideTextParser: RideTextAndRouteParser = RideTextAndRouteParser()
+    val rideTextParser: RideTextAndRouteParser = RideTextAndRouteParser(),
+    private val onPanelNotifications: (List<NotificationEntity>) -> Unit = {}
 ) {
     fun observeCurrentOpenJourney(driverId: String): Flow<JourneyEntity?> =
         journeyDao.observeCurrentOpenJourney(driverId)
@@ -918,7 +919,10 @@ class DriverOperationsRepository(
                         createdAtMillis = it.createdAtMillis
                     )
                 }
-                if (items.isNotEmpty()) notificationDao.insertAll(items)
+                if (items.isNotEmpty()) {
+                    notificationDao.insertAll(items)
+                    onPanelNotifications(items)
+                }
             }
             if (pushedCount > 0) {
                 OperationFeedback.Success("Servidor sincronizado ($pushedCount registros pendentes enviados).")

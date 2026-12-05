@@ -8,6 +8,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.fragment.app.FragmentActivity
 import com.example.core.ai.configureAppCheck
+import com.example.core.update.AppUpdateStatus
+import com.example.core.update.UpdateNotificationHelper
 import com.example.service.RodaNorteOverlayService
 import com.example.ui.navigation.RodaNorteRoot
 import com.example.ui.theme.RodaNorteTheme
@@ -49,6 +51,14 @@ class MainActivity : FragmentActivity() {
             val config = runCatching { container.overlayRobotConfigStore.getCurrent() }.getOrNull()
             if (config?.autoAcceptEnabled == true) {
                 RodaNorteOverlayService.warmUp(applicationContext)
+            }
+        }
+        // Checagem ao abrir o app: se o painel publicou versão nova, notifica
+        // imediatamente (a notificação abre a UpdateActivity).
+        CoroutineScope(Dispatchers.IO).launch {
+            val status = container.appUpdateManager.checkForUpdate()
+            if (status is AppUpdateStatus.Available) {
+                UpdateNotificationHelper.notifyAvailable(applicationContext, status.info)
             }
         }
     }
