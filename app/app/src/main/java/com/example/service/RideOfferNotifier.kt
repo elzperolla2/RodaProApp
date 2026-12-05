@@ -59,6 +59,11 @@ object RideOfferNotifier {
             append("$fare • $summary")
         }
 
+        val notificationId = if (outcome.rideId > 0L) {
+            BASE_ID + (outcome.rideId % 1000).toInt()
+        } else {
+            BASE_ID + Math.abs((offer.originText + offer.destinationText).hashCode()) % 1000
+        }
         val openApp = PendingIntent.getActivity(
             context,
             0,
@@ -90,7 +95,7 @@ object RideOfferNotifier {
                 "Rota completa",
                 PendingIntent.getActivity(
                     context,
-                    1,
+                    notificationId * 10 + 1,
                     Intent(Intent.ACTION_VIEW, Uri.parse(routeUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 )
@@ -102,7 +107,7 @@ object RideOfferNotifier {
                 "Embarque",
                 PendingIntent.getActivity(
                     context,
-                    2,
+                    notificationId * 10 + 2,
                     Intent(
                         Intent.ACTION_VIEW,
                         Uri.parse(GoogleMapsIntentHelper.buildSearchUrl(offer.originText))
@@ -117,7 +122,7 @@ object RideOfferNotifier {
                 "Destino",
                 PendingIntent.getActivity(
                     context,
-                    3,
+                    notificationId * 10 + 3,
                     Intent(
                         Intent.ACTION_VIEW,
                         Uri.parse(GoogleMapsIntentHelper.buildSearchUrl(offer.destinationText))
@@ -127,12 +132,9 @@ object RideOfferNotifier {
             )
         }
 
-        val id = if (outcome.rideId > 0L) {
-            BASE_ID + (outcome.rideId % 1000).toInt()
-        } else {
-            BASE_ID + (offer.originText + offer.destinationText).hashCode().let { Math.abs(it) % 1000 }
+        runCatching {
+            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
         }
-        runCatching { NotificationManagerCompat.from(context).notify(id, builder.build()) }
     }
 
     private fun ensureChannel(context: Context) {
