@@ -57,7 +57,7 @@ export function FinanceiroPage({
             Financeiro, Vendas e Comissões
           </h2>
           <p className="text-xs text-[#8b93b0] mt-0.5">
-            Receita consolidada de licenças RodaPro 2.0 e repasse por afiliado/revendedor
+            Receita consolidada de licenças Roda Norte e repasse por afiliado/revendedor
           </p>
         </div>
         <a

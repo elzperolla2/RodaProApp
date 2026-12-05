@@ -8,6 +8,7 @@ import com.example.core.ai.AiMapsHotspotsReport
 import com.example.core.ai.AiOperationResult
 import com.example.core.ai.RodaNorteGeminiAiService
 import com.example.core.location.DriverLocationHelper
+import com.example.core.network.AiOfferExtractionDto
 import com.example.core.network.FreeRouteCalculatorService
 import com.example.core.network.LocalEventNewsItem
 import com.example.core.network.RouteCalculationResult
@@ -1251,6 +1252,9 @@ class AppSectionsViewModel(
             _feedback.value = "Custos por km, metas de ganho e eficiência salvos." to false
         }
     }
+
+    suspend fun extractOfferWithAi(rawText: String): AiOfferExtractionDto? =
+        operationsRepository.extractOfferWithAi(rawText)
 
     fun simulateOfferWithAutoGates(rawText: String, sourcePackage: String? = null) {
         val state = uiState.value

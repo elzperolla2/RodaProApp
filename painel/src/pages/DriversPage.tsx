@@ -458,8 +458,9 @@ export function DriversPage({
               />
             </div>
             <div>
-              <label className="block text-xs text-[#8b93b0] mb-1">Telefone</label>
+              <label className="block text-xs text-[#8b93b0] mb-1">WhatsApp com DDD</label>
               <input
+                required
                 value={form.phone}
                 onChange={(e) => setForm({ ...form, phone: e.target.value })}
                 placeholder="(69) 99999-0000"

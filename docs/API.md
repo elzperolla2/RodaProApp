@@ -17,7 +17,7 @@ chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `h
 | POST | `/auth/login` | Login com `user`/`password`, `licenseKey` (opcional) e `hwid` |
 | POST | `/auth/refresh` | Renova tokens Ed25519 |
 | POST | `/auth/logout` | Encerra a sessão |
-| POST | `/auth/register` | Cadastro de motorista a partir de `licenseKey`, `hwid`, `fullName`, `email`, `phone`, `username` e `password`; ao concluir, vincula licença + aparelho + motorista e devolve a sessão |
+| POST | `/auth/register` | Cadastro de motorista a partir de `licenseKey`, `hwid`, `fullName`, `email`, `phone` (WhatsApp com DDD, obrigatório), `username` (único) e `password`; ao concluir, vincula licença + aparelho + motorista e devolve a sessão |
 | POST | `/auth/password-recovery` | Recuperação de senha |
 | POST | `/auth/reset-access` | Desativado (403): o desvínculo do aparelho é exclusivo do ADM no painel |
 | POST | `/auth/license-check` | Valida licença sem autenticar; devolve `deviceConflict` e `deviceOwner` se o HWID já pertence a outra conta |
@@ -31,12 +31,13 @@ chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `h
 | POST | `/report` | Heartbeat (~1 min); devolve `blocked`, `blockCode`, `blockMessage` |
 | POST | `/journeys/sync` | Sincroniza jornadas locais |
 | POST | `/fuelings/sync` | Sincroniza abastecimentos |
-| POST | `/rides/sync` | Sincroniza corridas |
+| POST | `/rides/sync` | Sincroniza corridas; envia `rideState` e grava `status=tocada` para oferta detectada e `aceita` após confirmação (upsert idempotente por `driverId + localId`) |
 | POST | `/offer` | Envia captura de oferta (offline por padrão; exige `diagnostic_on`) |
 | POST | `/captures` | Registro de capturas/prints |
 | GET | `/mural` | Mural de recados |
 | GET | `/notifications` | Notificações |
-| GET | `/platforms` | Catálogo de plataformas (Uber, 99, etc.) |
+| GET | `/platforms` | Catálogo dinâmico de plataformas cadastradas no painel (Uber, 99, inDrive, etc.) |
+| POST | `/ai/offer-extract` | Extração assistida por IA (NVIDIA NIM) do texto da oferta; retorna somente `extraction` + `injecao`, nunca decisão de aceite; limite de 40/hora/motorista |
 | GET | `/health` | Health check (sem autenticação) |
 | GET | `/public-key` | Chave pública Ed25519 |
 
@@ -69,7 +70,16 @@ chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `h
 | POST | `/logout` | Encerra a sessão |
 
 O CRUD operacional (motoristas, licenças, aparelhos, ofertas, configuração do app, logs) é exposto
-pelas demais rotas de `/api/admin/*` implementadas em `painel/server/app.ts`.
+pelas demais rotas de `/api/admin/*` implementadas em `painel/server/app.ts`. Destaques:
+
+- `POST /api/admin/drivers` exige `fullName`, `username` único, `email`, `phone` (WhatsApp com DDD)
+  e `password`.
+- `GET /api/admin/drivers/options` retorna `id`, `full_name` e `username` para o seletor de prints.
+- `GET /api/admin/captures?driverId=...` só devolve os prints do cliente escolhido no painel.
+- `GET /api/admin/rides-data` inclui `status` e `ride_state`; a UI separa **Aceitas**,
+  **Tocadas / não aceitas** e **Visão total**.
+- `POST /api/admin/offers/calc` e `/policy` continuam existindo para configuração, mas a edição de
+  custo/R$/km/R$/h saiu da tela de Ofertas.
 
 ## Heartbeat e bloqueio
 

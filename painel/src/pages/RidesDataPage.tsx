@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Copy, Download, FileJson, FileText, RefreshCw, Search } from 'lucide-react';
+import { Download, FileJson, FileText, RefreshCw, Search } from 'lucide-react';
 import { ApiError, apiFetch } from '../lib/api';
 
 interface RideRow {
@@ -22,6 +22,7 @@ interface RideRow {
   quality_rating: string | null;
   auto_accepted: number | null;
   status: string | null;
+  ride_state: string | null;
   driver_username: string | null;
   driver_full_name: string | null;
 }
@@ -66,6 +67,18 @@ function statusClass(status: string | null): string {
   }
 }
 
+type RideView = 'aceitas' | 'tocadas' | 'total';
+
+function isAccepted(r: RideRow): boolean {
+  return (r.status || 'aceita').toLowerCase() === 'aceita';
+}
+
+function viewLabel(view: RideView): string {
+  if (view === 'aceitas') return 'Aceitas';
+  if (view === 'tocadas') return 'Tocadas / não aceitas';
+  return 'Visão total';
+}
+
 export function RidesDataPage({
   onToast,
 }: {
@@ -76,7 +89,7 @@ export function RidesDataPage({
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [platformFilter, setPlatformFilter] = useState('all');
-  const [showAiBase, setShowAiBase] = useState(false);
+  const [view, setView] = useState<RideView>('aceitas');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -122,7 +135,7 @@ export function RidesDataPage({
     [rows]
   );
 
-  const filtered = useMemo(() => {
+  const searched = useMemo(() => {
     const q = search.trim().toLowerCase();
     return derived.filter((r) => {
       if (platformFilter !== 'all' && (r.platform || '—') !== platformFilter) return false;
@@ -140,6 +153,21 @@ export function RidesDataPage({
         .some((value) => String(value).toLowerCase().includes(q));
     });
   }, [derived, platformFilter, search]);
+
+  const counts = useMemo(() => {
+    const aceitas = searched.filter(isAccepted).length;
+    return {
+      aceitas,
+      tocadas: searched.length - aceitas,
+      total: searched.length,
+    };
+  }, [searched]);
+
+  const filtered = useMemo(() => {
+    if (view === 'aceitas') return searched.filter(isAccepted);
+    if (view === 'tocadas') return searched.filter((r) => !isAccepted(r));
+    return searched;
+  }, [searched, view]);
 
   const summary = useMemo(() => {
     const count = filtered.length;
@@ -220,56 +248,6 @@ export function RidesDataPage({
     return `\uFEFF${header}\r\n${lines.join('\r\n')}\r\n`;
   }, [filtered]);
 
-  const aiText = useMemo(() => {
-    const header = [
-      '# RodaPro - base completa de corridas (para cruzamento com IA)',
-      '# colunas: data_hora | motorista | plataforma | bruto | taxa_app | liquido | embarque_km | viagem_km | total_km | minutos | rs_por_km | rs_por_hora | custo | lucro | nota | auto_aceite | status | bairro_origem | bairro_destino | risco_destino | endereco_origem | endereco_destino | local_id',
-      '#',
-    ].join('\n');
-    const lines = filtered.map((r) =>
-      [
-        fmtDateTime(r.captured_at),
-        r.driver_username || r.driver_full_name || '-',
-        r.platform || '-',
-        money(r.gross_amount),
-        money(r.platform_fee),
-        money(r.net_amount),
-        num(r.pickup_dist_km),
-        num(r.distance_km),
-        num(r.totalKm),
-        String(r.duration_min ?? 0),
-        money(r.perKm),
-        money(r.perHour),
-        money(r.cost),
-        money(r.profit),
-        r.quality_rating || '-',
-        r.auto_accepted ? 'sim' : 'nao',
-        r.status || '-',
-        r.origin_neighborhood || 'nao mapeado',
-        r.destination_neighborhood || 'nao mapeado',
-        r.destination_risk || '-',
-        (r.origin_text || '-').replace(/\n/g, ' '),
-        (r.destination_text || '-').replace(/\n/g, ' '),
-        String(r.local_id ?? '-'),
-      ].join(' | ')
-    );
-    const footer = [
-      '',
-      '# ===== RESUMO =====',
-      `# corridas: ${summary.count}`,
-      `# bruto total: R$ ${money(summary.gross)}`,
-      `# liquido total: R$ ${money(summary.net)}`,
-      `# ticket medio: R$ ${money(summary.count > 0 ? summary.gross / summary.count : 0)}`,
-      `# km total: ${num(summary.km, 2)}`,
-      `# minutos total: ${summary.minutes}`,
-      `# R$/h medio: R$ ${money(summary.perHour)}`,
-      `# R$/km medio: R$ ${money(summary.perKm)}`,
-      `# custo total: R$ ${money(summary.cost)}`,
-      `# lucro total: R$ ${money(summary.profit)}`,
-    ].join('\n');
-    return `${header}\n${lines.join('\n')}\n${footer}\n`;
-  }, [filtered, summary]);
-
   function downloadFile(content: string, filename: string, type: string) {
     const blob = new Blob([content], { type });
     const url = URL.createObjectURL(blob);
@@ -280,15 +258,6 @@ export function RidesDataPage({
     URL.revokeObjectURL(url);
   }
 
-  async function copyAll() {
-    try {
-      await navigator.clipboard.writeText(aiText);
-      onToast('success', 'Base filtrada copiada. Cole na IA.');
-    } catch {
-      onToast('error', 'Não foi possível copiar.');
-    }
-  }
-
   const dateStamp = new Date().toISOString().slice(0, 10);
 
   return (
@@ -297,11 +266,11 @@ export function RidesDataPage({
         <div>
           <h2 className="text-lg font-semibold text-[#e6ebff] flex items-center gap-2">
             <FileText className="w-5 h-5 text-[#ffd23f]" />
-            Corridas & Base para IA
+            Corridas & Base de Dados
           </h2>
           <p className="text-xs text-[#8b93b0]">
-            Tabela completa com hora, valor, km, R$/km, R$/h, custo, lucro, bairros e endereços.
-            Exporte CSV para Excel ou JSON para alimentar a IA.
+            Aceitas, tocadas e não aceitas no mesmo lugar. Alterne as abas para ver cada grupo ou
+            a visão total; exporte CSV para Excel ou JSON para análise.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -315,16 +284,8 @@ export function RidesDataPage({
           </button>
           <button
             type="button"
-            onClick={copyAll}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#232b42] hover:border-[#25D366]/60 text-xs font-medium text-[#e6ebff] hover:text-[#25D366] cursor-pointer"
-          >
-            <Copy className="w-3.5 h-3.5" />
-            Copiar IA
-          </button>
-          <button
-            type="button"
             onClick={() =>
-              downloadFile(csvText, `rodapro-corridas-${dateStamp}.csv`, 'text/csv;charset=utf-8')
+              downloadFile(csvText, `rodanorte-corridas-${dateStamp}.csv`, 'text/csv;charset=utf-8')
             }
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#232b42] hover:border-[#4a9eff]/60 text-xs font-medium text-[#e6ebff] hover:text-[#4a9eff] cursor-pointer"
           >
@@ -340,7 +301,7 @@ export function RidesDataPage({
                   null,
                   2
                 ),
-                `rodapro-corridas-${dateStamp}.json`,
+                `rodanorte-corridas-${dateStamp}.json`,
                 'application/json;charset=utf-8'
               )
             }
@@ -354,7 +315,7 @@ export function RidesDataPage({
 
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
         {[
-          { label: 'Corridas', value: String(summary.count) },
+          { label: 'Registros', value: String(summary.count) },
           { label: 'Bruto', value: `R$ ${money(summary.gross)}` },
           { label: 'Líquido', value: `R$ ${money(summary.net)}` },
           { label: 'R$/km', value: `R$ ${money(summary.perKm)}` },
@@ -365,6 +326,32 @@ export function RidesDataPage({
             <div className="text-[10px] uppercase tracking-wide text-[#8b93b0]">{card.label}</div>
             <div className={`text-sm font-semibold ${card.tone || 'text-[#e6ebff]'}`}>{card.value}</div>
           </div>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            { id: 'aceitas' as RideView, count: counts.aceitas, tone: 'text-[#25D366]' },
+            { id: 'tocadas' as RideView, count: counts.tocadas, tone: 'text-[#ff6b81]' },
+            { id: 'total' as RideView, count: counts.total, tone: 'text-[#ffd23f]' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setView(tab.id)}
+            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+              view === tab.id
+                ? 'border-[#ffd23f]/60 bg-[#ffd23f]/10 text-[#e6ebff]'
+                : 'border-[#232b42] text-[#8b93b0] hover:text-[#e6ebff]'
+            }`}
+          >
+            {viewLabel(tab.id)}
+            <span className={`rounded-full bg-[#0a0d14] px-2 py-0.5 font-mono ${tab.tone}`}>
+              {tab.count}
+            </span>
+          </button>
         ))}
       </div>
 
@@ -391,7 +378,7 @@ export function RidesDataPage({
           ))}
         </select>
         <div className="text-xs text-[#8b93b0]">
-          {filtered.length} de {rows.length} corridas • custo {money(custoKm)}/km
+          {filtered.length} de {rows.length} registros • custo {money(custoKm)}/km
         </div>
       </div>
 
@@ -475,31 +462,12 @@ export function RidesDataPage({
             {filtered.length === 0 && (
               <tr>
                 <td colSpan={22} className="px-3 py-8 text-center text-[#8b93b0]">
-                  {loading ? 'Carregando corridas...' : 'Nenhuma corrida encontrada com esses filtros.'}
+                  {loading ? 'Carregando registros...' : 'Nenhum registro encontrado com esses filtros.'}
                 </td>
               </tr>
             )}
           </tbody>
         </table>
-      </div>
-
-      <div className="rounded-xl border border-[#232b42] bg-[#0a0d14]">
-        <button
-          type="button"
-          onClick={() => setShowAiBase((v) => !v)}
-          className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium text-[#e6ebff] cursor-pointer"
-        >
-          <span>Base em texto para IA ({filtered.length} corridas)</span>
-          <span className="text-[#8b93b0]">{showAiBase ? 'ocultar' : 'mostrar'}</span>
-        </button>
-        {showAiBase && (
-          <textarea
-            readOnly
-            value={aiText}
-            spellCheck={false}
-            className="w-full h-[45vh] bg-[#05070c] border-t border-[#232b42] p-3 text-[11px] leading-relaxed font-mono text-[#c9d1e6] outline-none resize-none"
-          />
-        )}
       </div>
     </div>
   );

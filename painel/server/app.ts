@@ -1006,7 +1006,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
                   COALESCE(SUM(gross_amount), 0) as gross_brl,
                   COALESCE(SUM(net_amount), 0) as net_brl
            FROM rides
-           WHERE captured_at >= ?
+           WHERE captured_at >= ? AND COALESCE(status, 'aceita') = 'aceita'
            GROUP BY substr(captured_at, 1, 10)
            ORDER BY day ASC`
         )
@@ -1041,7 +1041,8 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
           `SELECT COUNT(*) as totalRides,
                   COALESCE(SUM(gross_amount), 0) as totalGross,
                   COALESCE(SUM(distance_km), 0) as totalKm
-           FROM rides`
+           FROM rides
+           WHERE COALESCE(status, 'aceita') = 'aceita'`
         )
         .get() as { totalRides: number; totalGross: number; totalKm: number };
 
@@ -1114,8 +1115,8 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
                   d.active, d.last_seen_at, d.created_at,
                   (SELECT COUNT(*) FROM devices dev WHERE dev.driver_id = d.id) as device_count,
                   (SELECT MAX(dev.online) FROM devices dev WHERE dev.driver_id = d.id) as any_online,
-                  (SELECT COUNT(*) FROM rides r WHERE r.driver_id = d.id) as ride_count,
-                  (SELECT COALESCE(SUM(r.net_amount), 0) FROM rides r WHERE r.driver_id = d.id) as total_net_brl
+                  (SELECT COUNT(*) FROM rides r WHERE r.driver_id = d.id AND COALESCE(r.status, 'aceita') = 'aceita') as ride_count,
+                  (SELECT COALESCE(SUM(r.net_amount), 0) FROM rides r WHERE r.driver_id = d.id AND COALESCE(r.status, 'aceita') = 'aceita') as total_net_brl
            FROM drivers d
            WHERE ${whereSql}
            ORDER BY d.created_at DESC
@@ -1129,6 +1130,24 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         .map((r) => (r as { city: string }).city);
 
       res.json({ items, total, page, pageSize, cities });
+    }
+  );
+
+  app.get(
+    '/api/admin/drivers/options',
+    requireAdmin,
+    requireAdminPermission(
+      (r) => canAccessSection(r, 'captures') || canAccessSection(r, 'drivers')
+    ),
+    (_req, res) => {
+      const items = db
+        .prepare(
+          `SELECT id, full_name, username
+             FROM drivers
+            ORDER BY full_name COLLATE NOCASE ASC`
+        )
+        .all();
+      res.json({ items });
     }
   );
 
@@ -1180,7 +1199,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
 
       const rides = db
         .prepare(
-          `SELECT * FROM rides WHERE driver_id = ? ORDER BY captured_at DESC LIMIT 50`
+          `SELECT * FROM rides WHERE driver_id = ? AND COALESCE(status, 'aceita') = 'aceita' ORDER BY captured_at DESC LIMIT 50`
         )
         .all(driverId);
 
@@ -1191,7 +1210,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
                   COALESCE(SUM(net_amount), 0) as total_net,
                   COALESCE(SUM(distance_km), 0) as total_km,
                   COALESCE(SUM(duration_min), 0) as total_min
-           FROM rides WHERE driver_id = ?`
+           FROM rides WHERE driver_id = ? AND COALESCE(status, 'aceita') = 'aceita'`
         )
         .get(driverId) as {
         total_rides: number;
@@ -1245,13 +1264,18 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       const username = String(req.body?.username || '').trim().toLowerCase();
       const email = String(req.body?.email || '').trim().toLowerCase();
       const password = String(req.body?.password || '');
-      const phone = req.body?.phone ? String(req.body.phone).trim() : null;
+      const phone = normalizePhone(req.body?.phone);
       const city = String(req.body?.city || 'Ji-Paraná - RO').trim();
       const subscriptionPlan = String(req.body?.subscriptionPlan || 'Mensal').trim();
 
       if (!fullName || !username || !email || password.length < 6) {
         return res.status(400).json({
           error: 'Nome completo, usuário, e-mail e senha (mín. 6 caracteres) são obrigatórios.',
+        });
+      }
+      if (!phone) {
+        return res.status(400).json({
+          error: 'WhatsApp com DDD é obrigatório (ex.: 69999998888).',
         });
       }
 
@@ -2894,7 +2918,8 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
             .prepare(
               `SELECT COUNT(*) as ridesCount, COALESCE(SUM(gross_amount), 0) as amountBrl
                FROM rides
-               WHERE driver_id = ? AND captured_at >= ? AND (? IS NULL OR captured_at <= ?)`
+               WHERE driver_id = ? AND captured_at >= ? AND (? IS NULL OR captured_at <= ?)
+                 AND COALESCE(status, 'aceita') = 'aceita'`
             )
             .get(driverId, startedAtStr, endedAtStr, endedAtStr) as {
             ridesCount: number;
@@ -2918,7 +2943,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
                     origin_text, destination_text, origin_neighborhood, destination_neighborhood,
                     COALESCE(status, 'aceita') as status, auto_accepted, captured_at
              FROM rides
-             WHERE driver_id = ?
+             WHERE driver_id = ? AND COALESCE(status, 'aceita') = 'aceita'
              ORDER BY captured_at DESC
              LIMIT 30`
           )
@@ -3281,7 +3306,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     requireAdminPermission((r) => canAccessSection(r, 'app-config')),
     async (req: AdminRequest, res) => {
       const version = Number(req.body?.version);
-      const fileName = String(req.body?.fileName || `RodaPro-${version}.apk`).replace(
+      const fileName = String(req.body?.fileName || `RodaNorte-${version}.apk`).replace(
         /[^a-zA-Z0-9._-]/g,
         ''
       );
@@ -5035,7 +5060,12 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
 
     const id = crypto.randomUUID();
     const nowIso = new Date().toISOString();
-    const rideStatus = req.body?.status === 'ignorada' ? 'ignorada' : 'aceita';
+    const rideStatus =
+      req.body?.status === 'ignorada'
+        ? 'ignorada'
+        : String(req.body?.rideState || '').toUpperCase() === 'TOCADA'
+          ? 'tocada'
+          : 'aceita';
     const journeyLocalId = Number(req.body?.journeyLocalId);
     const capturedAt = req.body?.timestampMillis
       ? new Date(Number(req.body.timestampMillis)).toISOString()
@@ -5351,7 +5381,12 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
   app.get(
     '/api/admin/rides-data',
     requireAdmin,
-    requireAdminPermission((r) => canAccessSection(r, 'offers') || canAccessSection(r, 'dashboard')),
+    requireAdminPermission(
+      (r) =>
+        canAccessSection(r, 'rides-data') ||
+        canAccessSection(r, 'offers') ||
+        canAccessSection(r, 'dashboard')
+    ),
     (req: AdminRequest, res) => {
       const limit = Math.min(5000, Math.max(1, Number(req.query.limit || 2000)));
       const items = db
@@ -5359,7 +5394,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
           `SELECT r.id, r.local_id, r.captured_at, r.created_at, r.platform, r.gross_amount,
                   r.platform_fee, r.net_amount, r.distance_km, r.duration_min, r.pickup_dist_km,
                   r.origin_text, r.destination_text, r.origin_neighborhood, r.destination_neighborhood,
-                  r.destination_risk, r.quality_rating, r.auto_accepted, r.status,
+                  r.destination_risk, r.quality_rating, r.auto_accepted, r.status, r.ride_state,
                   d.username as driver_username, d.full_name as driver_full_name
              FROM rides r
              LEFT JOIN drivers d ON d.id = r.driver_id

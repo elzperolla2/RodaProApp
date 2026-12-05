@@ -45,7 +45,7 @@ export function AppConfigPage({
   const [releases, setReleases] = useState<ReleaseRow[]>([]);
   const [releaseForm, setReleaseForm] = useState({
     version: '205',
-    fileName: 'RodaPro-205.apk',
+    fileName: 'RodaNorte-205.apk',
     changelog: '',
     mandatory: false,
     sha256: '',
@@ -93,7 +93,7 @@ export function AppConfigPage({
       );
       if (latest) {
         const next = latest.version + 1;
-        setReleaseForm((f) => ({ ...f, version: String(next), fileName: `RodaPro-${next}.apk` }));
+        setReleaseForm((f) => ({ ...f, version: String(next), fileName: `RodaNorte-${next}.apk` }));
       }
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Erro ao carregar configuração.');
@@ -488,7 +488,7 @@ export function AppConfigPage({
                 setReleaseForm({
                   ...releaseForm,
                   version: e.target.value,
-                  fileName: `RodaPro-${e.target.value}.apk`,
+                  fileName: `RodaNorte-${e.target.value}.apk`,
                 })
               }
               className="w-full bg-[#0a0d14] border border-[#232b42] rounded-lg px-3 py-2 text-xs font-mono text-[#e6ebff]"

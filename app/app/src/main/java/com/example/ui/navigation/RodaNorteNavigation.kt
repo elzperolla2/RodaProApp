@@ -682,7 +682,8 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onToggleFloatingBubble = { enabled ->
                                     sectionsViewModel.setFloatingBotBubbleEnabled(context, enabled)
                                 },
-                                onSimulateOfferWithAutoGates = sectionsViewModel::simulateOfferWithAutoGates
+                                onSimulateOfferWithAutoGates = sectionsViewModel::simulateOfferWithAutoGates,
+                                onAiExtractOffer = sectionsViewModel::extractOfferWithAi
                             )
                         }
 

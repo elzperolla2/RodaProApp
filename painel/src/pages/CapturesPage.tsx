@@ -20,6 +20,12 @@ interface CaptureRow {
   driver_full_name: string | null;
 }
 
+interface DriverOption {
+  id: string;
+  full_name: string;
+  username: string;
+}
+
 function formatDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -37,16 +43,39 @@ export function CapturesPage({
   const [loading, setLoading] = useState(true);
   const [platform, setPlatform] = useState('');
   const [preview, setPreview] = useState<CaptureRow | null>(null);
+  const [drivers, setDrivers] = useState<DriverOption[]>([]);
+  const [driverId, setDriverId] = useState('');
 
   const pageSize = 24;
 
+  useEffect(() => {
+    let alive = true;
+    apiFetch<{ items: DriverOption[] }>('/api/admin/drivers/options')
+      .then((res) => {
+        if (alive) setDrivers(res.items || []);
+      })
+      .catch(() => {
+        // A tela continua utilizável; o seletor fica vazio.
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const load = useCallback(
     async (targetPage: number) => {
+      if (!driverId) {
+        setItems([]);
+        setTotal(0);
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       try {
         const params = new URLSearchParams({
           page: String(targetPage),
           pageSize: String(pageSize),
+          driverId,
         });
         if (platform) params.set('platform', platform);
         const res = await apiFetch<{ total: number; items: CaptureRow[] }>(
@@ -61,13 +90,13 @@ export function CapturesPage({
         setLoading(false);
       }
     },
-    [platform, onToast]
+    [driverId, platform, onToast]
   );
 
   useEffect(() => {
     load(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [platform]);
+  }, [driverId, platform]);
 
   async function handleDelete(row: CaptureRow) {
     if (!window.confirm(`Excluir o print de ${row.platform_name}?`)) return;
@@ -92,15 +121,32 @@ export function CapturesPage({
             Prints das Ofertas
           </h2>
           <p className="text-xs text-[#8b93b0]">
-            {total} print(s) recebido(s) do app do motorista. Clique para ampliar.
+            Escolha o cliente/motorista para ver somente os prints daquele aparelho. Nada é
+            misturado entre contas.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={driverId}
+            onChange={(e) => {
+              setDriverId(e.target.value);
+              setPlatform('');
+            }}
+            className="bg-[#141a2a] border border-[#232b42] rounded-lg px-3 py-1.5 text-xs text-[#e6ebff] max-w-[240px]"
+          >
+            <option value="">Selecione o cliente...</option>
+            {drivers.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.full_name} (@{d.username})
+              </option>
+            ))}
+          </select>
           <select
             value={platform}
             onChange={(e) => setPlatform(e.target.value)}
-            className="bg-[#141a2a] border border-[#232b42] rounded-lg px-3 py-1.5 text-xs text-[#e6ebff]"
+            disabled={!driverId}
+            className="bg-[#141a2a] border border-[#232b42] rounded-lg px-3 py-1.5 text-xs text-[#e6ebff] disabled:opacity-50"
           >
             <option value="">Todas as plataformas</option>
             {platformOptions.map((p) => (
@@ -120,7 +166,15 @@ export function CapturesPage({
         </div>
       </div>
 
-      {loading && items.length === 0 ? (
+      {!driverId ? (
+        <div className="bg-[#141a2a] border border-[#232b42] rounded-xl p-8 text-center">
+          <Camera className="w-8 h-8 text-[#8b93b0] mx-auto mb-2" />
+          <p className="text-sm text-[#e6ebff]">Selecione um cliente para abrir os prints.</p>
+          <p className="text-xs text-[#8b93b0] mt-1">
+            Cada motorista tem seu próprio acervo; os prints de um não aparecem no outro.
+          </p>
+        </div>
+      ) : loading && items.length === 0 ? (
         <div className="text-xs text-[#8b93b0] py-10 text-center">Carregando prints...</div>
       ) : items.length === 0 ? (
         <div className="bg-[#141a2a] border border-[#232b42] rounded-xl p-8 text-center">

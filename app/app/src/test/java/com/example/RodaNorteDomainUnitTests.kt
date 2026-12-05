@@ -1359,7 +1359,7 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
-    fun `platform catalog owns all 7 apps including rapidocar lamove urban66 and didi aliases`() {
+    fun `platform catalog owns the six built in apps including rapidocar lamove and urban66`() {
         val uber = com.example.domain.rides.PlatformCatalog.forPackage("com.ubercab.driver")
         val didi99 = com.example.domain.rides.PlatformCatalog.forPackage("com.didiglobal.driver")
         val indrive = com.example.domain.rides.PlatformCatalog.forPackage("sinet.startup.inDriver")
@@ -1374,7 +1374,8 @@ class RodaNorteDomainUnitTests {
         assertEquals(RidePlatform.LAMOVE, lamove?.platform)
         assertEquals(RidePlatform.RAPIDOC, rapidocar?.platform)
         assertEquals(RidePlatform.URBAN66, urban66?.platform)
-        assertEquals(RidePlatform.URBANO, urbano?.platform)
+        // Urbano Norte saiu do catálogo embutido: só entra pelo painel.
+        assertNull(urbano)
 
         assertEquals(com.example.domain.rides.PlatformBotMode.AUTO, rapidocar?.defaultMode)
         assertEquals(com.example.domain.rides.PlatformBotMode.MANUAL, uber?.defaultMode)
@@ -1747,7 +1748,7 @@ class RodaNorteDomainUnitTests {
 
     @Test
     fun `offer window guard ignores notification shade and foreign windows`() {
-        val urbanoSpec = PlatformCatalog.forId("urbano-norte")
+        val rapidocarSpec = PlatformCatalog.forPackage("br.com.devbase.rapidocar.prestador")
         val uberSpec = PlatformCatalog.forPackage("com.ubercab.driver")
         val own = "com.aistudio.rodanorte.jiparana"
 
@@ -1758,9 +1759,9 @@ class RodaNorteDomainUnitTests {
             OfferWindowPolicy.shouldReadOffer(
                 isNotificationEvent = true,
                 activeWindowPackage = "com.android.systemui",
-                eventPackage = "br.com.urbanonorte.taxi.drivermachine",
+                eventPackage = "br.com.devbase.rapidocar.prestador",
                 ownPackage = own,
-                spec = urbanoSpec
+                spec = rapidocarSpec
             )
         )
         // Mesmo sem o flag de notificação, janela de outro app não é oferta.
@@ -1768,7 +1769,7 @@ class RodaNorteDomainUnitTests {
             OfferWindowPolicy.shouldReadOffer(
                 isNotificationEvent = false,
                 activeWindowPackage = "com.android.systemui",
-                eventPackage = "br.com.urbanonorte.taxi.drivermachine",
+                eventPackage = "br.com.devbase.rapidocar.prestador",
                 ownPackage = own,
                 spec = null
             )
@@ -1777,10 +1778,10 @@ class RodaNorteDomainUnitTests {
         assertFalse(
             OfferWindowPolicy.shouldReadOffer(
                 isNotificationEvent = false,
-                activeWindowPackage = "br.com.urbanonorte.taxi.drivermachine",
+                activeWindowPackage = "br.com.devbase.rapidocar.prestador",
                 eventPackage = "com.ubercab.driver",
                 ownPackage = own,
-                spec = urbanoSpec
+                spec = rapidocarSpec
             )
         )
         // Janela do próprio RodaNorte nunca conta como oferta.
@@ -1797,10 +1798,10 @@ class RodaNorteDomainUnitTests {
         assertTrue(
             OfferWindowPolicy.shouldReadOffer(
                 isNotificationEvent = false,
-                activeWindowPackage = "br.com.urbanonorte.taxi.drivermachine",
-                eventPackage = "br.com.urbanonorte.taxi.drivermachine",
+                activeWindowPackage = "br.com.devbase.rapidocar.prestador",
+                eventPackage = "br.com.devbase.rapidocar.prestador",
                 ownPackage = own,
-                spec = urbanoSpec
+                spec = rapidocarSpec
             )
         )
         // Sem pacote de evento (fallback antigo) a janela validada basta.
@@ -1816,10 +1817,30 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
-    fun `platform fallback resolves by app label when package changed`() {
-        val spec = PlatformCatalog.forAppLabel("Urbano Norte")
-        assertNotNull(spec)
-        assertEquals("urbano-norte", spec!!.id)
+    fun `urbano norte is registered only from the panel now`() {
+        assertNull(PlatformCatalog.forId("urbano-norte"))
+        assertNull(PlatformCatalog.forAppLabel("Urbano Norte"))
+        assertEquals("rapidocar", PlatformCatalog.forAppLabel("RápidoCar")?.id)
+
+        try {
+            PlatformCatalog.setRemoteSpecs(
+                listOf(
+                    com.example.domain.rides.PlatformSpec(
+                        id = "urbano-norte",
+                        name = "Urbano Norte",
+                        platform = RidePlatform.URBANO,
+                        packageName = "br.com.urbanonorte.taxi.drivermachine",
+                        keywords = listOf("urbano norte", "urbanonorte"),
+                        defaultMode = com.example.domain.rides.PlatformBotMode.MANUAL
+                    )
+                )
+            )
+            val remote = PlatformCatalog.forPackage("br.com.urbanonorte.taxi.drivermachine")
+            assertEquals("urbano-norte", remote?.id)
+            assertEquals(RidePlatform.URBANO, remote?.platform)
+        } finally {
+            PlatformCatalog.setRemoteSpecs(emptyList())
+        }
     }
 
     @Test

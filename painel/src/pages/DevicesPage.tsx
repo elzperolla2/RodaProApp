@@ -325,7 +325,7 @@ export function DevicesPage({
         <div>
           <h2 className="text-lg font-bold text-[#e6ebff] font-display">Dispositivos</h2>
           <p className="text-xs text-[#8b93b0] mt-0.5">
-            Monitoramento individual dos aparelhos vinculados às licenças RodaPro — captura de prints controlada somente pelo painel
+            Monitoramento individual dos aparelhos vinculados às licenças Roda Norte — captura de prints controlada somente pelo painel
           </p>
         </div>
 

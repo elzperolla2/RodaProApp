@@ -108,7 +108,7 @@ sideload com ressalvas.
   `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
   SHA-256 e chama o instalador do Android via FileProvider.
 - Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
-- `versionCode` 254 / `versionName` 2.8.3.
+- `versionCode` 257 / `versionName` 2.8.6.
 - Teste real no BlueStacks: release temporária 999 publicada, notificação
   “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
   removida em seguida e dados do app limpos para não envenenar a próxima versão.
@@ -162,14 +162,18 @@ sideload com ressalvas.
 
 ## 2.3 Painel: base de corridas para IA
 
-- A página **Dados de Corridas** virou uma tabela completa: data/hora, motorista, plataforma,
+- A página **Corridas & Base IA** virou uma tabela completa: data/hora, motorista, plataforma,
   bruto, taxa, líquido, embarque km, viagem km, total km, minutos, R$/km, R$/h, custo, lucro,
   bairros de origem/destino, risco, nota, auto-aceite, status e endereços completos.
+- Três abas no topo: **Aceitas**, **Tocadas / não aceitas** e **Visão total**, com contadores.
+  A oferta detectada sobe para o painel mesmo antes do aceite (status `tocada`); quando o
+  motorista aceita, o mesmo `localId` é reenviado e vira `aceita` (upsert idempotente).
 - Filtros por texto e plataforma; resumo de bruto, líquido, km, R$/km, R$/h e lucro.
 - Exportações:
   - **CSV / Excel**: separador `;`, BOM UTF-8, abre no Excel em pt-BR.
   - **JSON**: base estruturada com resumo e itens, para alimentar a IA.
-  - **Copiar IA**: base em texto no formato antigo, com cabeçalho e resumo.
+- O bloco “Base em texto para IA” e o botão “Copiar IA” foram removidos; CSV/JSON cobrem a
+  exportação e a aba **Visão total** já mostra aceitas e não aceitas juntas.
 - O banco continua sendo o SQLite do painel (`rides`), exposto por `/api/admin/rides-data`;
   o JSON/CSV é o contrato de exportação para a IA. Não foi criado um segundo banco.
 - Testes: `npm run lint`, `npm run build` e `npm test` (13/13) passaram.
@@ -217,8 +221,8 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 254, 18,98 MB (build de produção otimizado), SHA-256
-  `13bd386e6c6bfb1a68f2a51ea75185f01930a0c1cb3ce032cd31945c70d9069e`.
+- APK público: release 257, 19,00 MB (build de produção otimizado), SHA-256
+  `430e04e7b23d4ee986c8486053c1054a5b2b9bda184855e211f7018f1179eefd`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Validar
   novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu `+55 69 99317-7676`.
 - BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, bolinha verde de
@@ -297,7 +301,7 @@ fluxo de licença e da trava do robô.
 
 ## 10. Próximos passos recomendados
 
-1. Instalar a versão 254 uma vez (o 240 não tem o auto-update); depois a 255 já notifica.
+1. Instalar a versão 257 uma vez (o 240 não tem o auto-update); depois a 258 já notifica.
 2. Testar o APK em celular físico, mesma versão do BlueStacks.
 3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
 4. Revisar os sub-painéis de Configurações com dados reais (bairros, plataformas e parâmetros do robô).
@@ -368,7 +372,9 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   destino, bairros, risco, custo, lucro, auto-aceite, observações e o turno. O painel grava tudo.
 - O painel ganhou a seção **Histórico de Turnos** em três níveis: escolha do motorista, lista de
   dias com turnos fechados e detalhe do dia com todas as corridas individuais (origem/destino,
-  bairros, risco, valores, km, custo, lucro e auto-aceite).
+  bairros, risco, valores, km, custo, lucro e auto-aceite). **Removida da navegação em 2.8.6:**
+  com milhares de motoristas, a leitura por turno ficou cara; a aba **Corridas & Base IA** cobre
+  aceitas, tocadas e visão total com filtro por motorista.
 - Exportações: CSV/Excel e JSON do mês para IA, **Copiar mês (IA)** e, dentro do dia,
   **Copiar dia (IA)** e **CSV do dia**.
 - Endpoints: `GET /api/admin/shift-history`, `GET /api/admin/shift-history/:id` e
@@ -488,7 +494,55 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   cima. É a maior melhoria de fluidez: menos overhead de debug, recursos otimizados e sem
   `debuggable`. A chave usada é uma cópia local do `debug.keystore` com alias `upload` (mesmo
   certificado); continua **não** sendo uma chave de produção.
-- Publicado como **254 / 2.8.3**; a 253/252 recebe a notificação da 254.
+- Publicado como **257 / 2.8.6**; a 256 recebeu a notificação “Atualização RodaNorte 257 disponível” no BlueStacks.
+
+## 19. Painel Roda Norte, cadastro de plataformas e leitura em viagem (2026-12-05)
+
+### Painel
+
+- Marca unificada para **Roda Norte** (título, login, sidebar e metadados), com o logo do app e a
+  foto das torres/caixa d'água como wallpaper no login e no fundo do painel.
+- O botão de atualização no topo mostra **Atualização v2.8.6** (versão real + tamanho no tooltip),
+  facilitando identificar o APK antes de baixar.
+- “Parâmetros do cálculo” saiu da aba Ofertas: o painel não edita mais custo/R$/km/R$/h por ali;
+  os valores continuam vindo da configuração e o app mantém seus próprios pisos.
+- **Histórico de Turnos** saiu da navegação; a aba **Corridas & Base IA** mostra aceitas, tocadas
+  e visão total com filtro por motorista/plataforma e exportação CSV/JSON.
+- **Prints** agora exige escolher o cliente/motorista; a lista abre somente os prints daquele
+  aparelho, sem misturar contas. Endpoint de apoio: `GET /api/admin/drivers/options`.
+- **Urbano Norte** foi removida do catálogo embutido do app, do seed do painel e do banco local.
+  Ela pode ser recadastrada em **Plataformas**; o app sincroniza a lista do painel e passa a
+  reconhecer o package sem atualizar o APK.
+- Cadastro de motorista no painel e no app exige **WhatsApp com DDD**; o nome de usuário continua
+  único (verificação explícita + índice `UNIQUE`).
+
+### App / robô
+
+- Toda oferta detectada é gravada e sincronizada como **tocada** no painel; ao confirmar o aceite
+  na tela de embarque, o mesmo registro vira **aceita** imediatamente, sem esperar o fim da
+  corrida. Se o motorista desistir, ele apaga manualmente.
+- Corrida aceita registrada: o app abre o **Google Maps** no destino após 1,2s (quando o destino
+  foi lido), deixando o motorista pronto para navegar.
+- Durante a viagem, se o Google Maps esteve em primeiro plano e uma nova oferta cair por cima, o
+  app espera **5s**, toca em **Recusar** (ou volta) e reabre o mapa. Se o motorista fechou o Maps
+  ou trocou para outro app, a recusa automática não acontece. O ciclo continua até a corrida
+  terminar; a trava do bot e o aviso de 5s no fim real continuam iguais.
+- O leitor de ofertas ganhou o botão **Ler com IA** (sob demanda): a IA só extrai valor, km,
+  minutos, endereços, bairro e injeção, preenche o texto e o motorista confirma em **Avaliar no
+  Semáforo**. O parser local continua sendo o caminho rápido; a IA não aceita/recusa.
+- Teste no BlueStacks (releases 255 e 256): “Ler com IA” devolveu R$ 18,50, 1,2 km de embarque, 5,8 km
+  de viagem, 14 min, destino Centro e marcou injeção quando presente; o painel mostrou as abas
+  Aceitas 5 / Tocadas 2 / Visão total 7.
+- Limitação: sem apps/contas reais de Uber/99 no BlueStacks, a recusa em 5s e a abertura do Maps
+  foram validadas por compilação e revisão de fluxo, não em corrida real.
+
+### Build
+
+- `versionCode` 257 / `versionName` 2.8.6.
+- APK release: 18.996.598 bytes (19,00 MB), SHA-256
+  `430e04e7b23d4ee986c8486053c1054a5b2b9bda184855e211f7018f1179eefd`.
+- `gradlew test`, `npm test` (13/13), `npm run lint` e `npm run build` passaram; release instalado
+  sobre a 254 no BlueStacks mantendo a sessão e a licença.
 
 
 

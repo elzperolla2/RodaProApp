@@ -139,7 +139,8 @@ fun RidesScreen(
     onUnlockRobot: () -> Unit = {},
     onToggleAutoAccept: (Boolean) -> Unit = {},
     onToggleFloatingBubble: (Boolean) -> Unit = {},
-    onSimulateOfferWithAutoGates: ((String, String?) -> Unit)? = null
+    onSimulateOfferWithAutoGates: ((String, String?) -> Unit)? = null,
+    onAiExtractOffer: (suspend (String) -> com.example.core.network.AiOfferExtractionDto?)? = null
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(RidesHistoryTab.REGISTRADAS) }
@@ -460,6 +461,7 @@ fun RidesScreen(
                 showOfferReaderDialog = false
                 onSimulateOfferStructured(platform, fare, pickupKm, tripKm, mins, origin, dest)
             },
+            onAiExtract = onAiExtractOffer,
             onDismiss = { showOfferReaderDialog = false }
         )
     }

@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Plus,
   RefreshCw,
-  Settings2,
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
@@ -101,12 +100,6 @@ export function OffersPage({
     limit: '500',
   });
 
-  // Parâmetros do cálculo
-  const [custoPorKm, setCustoPorKm] = useState('1.2');
-  const [rkmMin, setRkmMin] = useState('1.8');
-  const [rhMin, setRhMin] = useState('25');
-  const [savingCalc, setSavingCalc] = useState(false);
-
   // Retenção & Modais de confirmação
   const [retentionDays, setRetentionDays] = useState(7);
   const [maxPerDevice, setMaxPerDevice] = useState(100);
@@ -141,8 +134,7 @@ export function OffersPage({
         retentionDays: number;
         maxPerDevice: number;
         calcParams: { custo_por_km: number; rkm_min: number; rh_min: number };
-        summary: OffersSummary;
-        drivers: Array<{ id: string; full_name: string }>;
+        summary: OffersSummary;        drivers: Array<{ id: string; full_name: string }>;
         platforms: Array<{ id: string; name: string }>;
         groups: OfferDriverGroup[];
       }>(`/api/admin/offers?${qs.toString()}`);
@@ -150,9 +142,6 @@ export function OffersPage({
       setSummary(res.summary);
       setRetentionDays(res.retentionDays);
       setMaxPerDevice(res.maxPerDevice);
-      setCustoPorKm(String(res.calcParams.custo_por_km));
-      setRkmMin(String(res.calcParams.rkm_min));
-      setRhMin(String(res.calcParams.rh_min));
       setDriversList(res.drivers || []);
       setPlatformsList(res.platforms || []);
       setGroups(res.groups || []);
@@ -176,27 +165,6 @@ export function OffersPage({
   useEffect(() => {
     loadOffers();
   }, [loadOffers]);
-
-  async function handleSaveCalcParams(e: React.FormEvent) {
-    e.preventDefault();
-    setSavingCalc(true);
-    try {
-      await apiFetch('/api/admin/offers/calc', {
-        method: 'POST',
-        body: JSON.stringify({
-          custo_por_km: Number(String(custoPorKm).replace(',', '.')),
-          rkm_min: Number(String(rkmMin).replace(',', '.')),
-          rh_min: Number(String(rhMin).replace(',', '.')),
-        }),
-      });
-      onToast('success', 'Parâmetros do cálculo salvos e ofertas recalculadas.');
-      loadOffers();
-    } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Erro ao salvar cálculo.');
-    } finally {
-      setSavingCalc(false);
-    }
-  }
 
   async function handleSavePolicy(e: React.FormEvent) {
     e.preventDefault();
@@ -452,67 +420,6 @@ export function OffersPage({
           <p className="text-[11px] text-[#8b93b0] mt-0.5">Retenção</p>
         </div>
       </div>
-
-      {/* Parâmetros do Cálculo */}
-      <form
-        onSubmit={handleSaveCalcParams}
-        className="bg-[#141a2a] border border-[#232b42] rounded-xl px-5 py-3.5 flex flex-wrap items-end justify-between gap-4"
-      >
-        <div className="flex items-start gap-2.5">
-          <Settings2 className="w-4 h-4 text-[#8b93b0] mt-0.5 shrink-0" />
-          <div>
-            <p className="text-xs font-semibold text-[#e6ebff]">Parâmetros do cálculo</p>
-            <p className="text-[11px] text-[#8b93b0]">
-              Estes valores definem o lucro, o veredito e valem também para o overlay do app.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <label className="block text-[10px] uppercase tracking-wider text-[#8b93b0] mb-1">
-              Custo por km (R$)
-            </label>
-            <input
-              type="text"
-              value={custoPorKm}
-              onChange={(e) => setCustoPorKm(e.target.value)}
-              className="w-28 bg-[#0a0d14] border border-[#232b42] rounded-lg px-3 py-1.5 text-xs font-mono text-[#e6ebff]"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] uppercase tracking-wider text-[#8b93b0] mb-1">
-              R$/km mínimo
-            </label>
-            <input
-              type="text"
-              value={rkmMin}
-              onChange={(e) => setRkmMin(e.target.value)}
-              className="w-28 bg-[#0a0d14] border border-[#232b42] rounded-lg px-3 py-1.5 text-xs font-mono text-[#e6ebff]"
-            />
-          </div>
-          <div>
-            <label className="block text-[10px] uppercase tracking-wider text-[#8b93b0] mb-1">
-              R$/h mínimo
-            </label>
-            <input
-              type="text"
-              value={rhMin}
-              onChange={(e) => setRhMin(e.target.value)}
-              className="w-28 bg-[#0a0d14] border border-[#232b42] rounded-lg px-3 py-1.5 text-xs font-mono text-[#e6ebff]"
-            />
-          </div>
-          {canBulkMutate && (
-            <button
-              type="submit"
-              disabled={savingCalc}
-              className="px-4 py-2 rounded-lg bg-[#6366f1] hover:bg-[#5558e6] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
-            >
-              {savingCalc ? 'Salvando...' : 'Salvar cálculo'}
-            </button>
-          )}
-        </div>
-      </form>
 
       {/* Filters */}
       <form

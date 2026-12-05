@@ -7,8 +7,7 @@ INSERT INTO platforms (id, name, package_name, keywords, logo, mode, active, not
   ('indrive', 'inDrive', 'sinet.startup.inDriver', 'indrive|indriver', 'ic_logo_indrive', 'manual', TRUE, 'Negociação direta inDrive'),
   ('lamove', 'La Move', 'br.com.lamover.taxi.drivermachine', 'la move|lamove|lamover', 'ic_logo_lamove', 'manual', TRUE, 'Operação regional La Move'),
   ('rapidocar', 'RápidoCar', 'br.com.devbase.rapidocar.prestador', 'rapidocar|rapido car|rapidoc', 'ic_logo_rapidocar', 'auto', TRUE, 'Única plataforma com aceite automático padrão'),
-  ('urban66', 'Urban66', 'br.com.urban66.taxi.drivermachine', 'urban66|urban 66', 'ic_logo_urban66', 'manual', TRUE, 'Operação regional Urban66'),
-  ('urbano-norte', 'Urbano Norte', 'br.com.urbanonorte.taxi.drivermachine', 'urbano norte|urbanonorte', 'ic_logo_urbanonorte', 'manual', TRUE, 'Operação regional Ji-Paraná / RO')
+  ('urban66', 'Urban66', 'br.com.urban66.taxi.drivermachine', 'urban66|urban 66', 'ic_logo_urban66', 'manual', TRUE, 'Operação regional Urban66')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO app_config (key, value) VALUES

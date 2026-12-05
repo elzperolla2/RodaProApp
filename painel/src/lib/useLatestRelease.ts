@@ -10,8 +10,9 @@ export type LatestRelease = {
   publishedAt: string;
 };
 
-/** 206 -> "2.0.6" (mesmo padrao do versionName do app Android). */
+/** 251 -> "2.8.0"; 255 -> "2.8.4"; 206 -> "2.0.6" (mesmo padrão do versionName do app). */
 export function formatAppVersion(version: number): string {
+  if (version >= 251) return `2.8.${version - 251}`;
   const major = Math.floor(version / 100);
   const minor = Math.floor((version % 100) / 10);
   const patch = version % 10;

@@ -275,7 +275,7 @@ export function PlatformsPage({
         <div>
           <h2 className="text-lg font-bold text-[#e6ebff] font-display">Plataformas</h2>
           <p className="text-xs text-[#8b93b0] mt-0.5">
-            Apps monitorados pelo RodaPro — o painel manda, o app obedece
+            Apps monitorados pelo Roda Norte — o painel manda, o app obedece
           </p>
         </div>
         <div className="flex items-center gap-2.5">

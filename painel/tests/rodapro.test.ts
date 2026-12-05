@@ -231,6 +231,7 @@ test('API End-to-End: Bootstrap, RBAC, Licenças, Sync Idempotente, Isolamento e
         fullName: 'Motorista A',
         username: 'motorista.a',
         email: 'a@rodanorte.ro.br',
+        phone: '(69) 99999-0001',
         password: 'DriverPass123!',
       }),
     });
@@ -248,6 +249,7 @@ test('API End-to-End: Bootstrap, RBAC, Licenças, Sync Idempotente, Isolamento e
         fullName: 'Motorista B',
         username: 'motorista.b',
         email: 'b@rodanorte.ro.br',
+        phone: '(69) 99999-0002',
         password: 'DriverPass123!',
       }),
     });
@@ -633,6 +635,7 @@ test('Login com chave de licenca: vincula aparelho, heartbeat e bloqueio imediat
         fullName: 'Motorista Key Login',
         username: 'motorista.key',
         email: 'key@rodanorte.ro.br',
+        phone: '(69) 99999-0003',
         password: 'DriverPass123!',
       }),
     });

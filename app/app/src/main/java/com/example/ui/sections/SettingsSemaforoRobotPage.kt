@@ -142,7 +142,7 @@ internal fun SettingsSemaforoRobotPage(
             }
             Spacer(modifier = Modifier.height(12.dp))
 
-            val pairs = remember { PlatformCatalog.defaultSpecs.chunked(2) }
+            val pairs = remember { PlatformCatalog.allSpecs.chunked(2) }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 pairs.forEach { pair ->
                     Row(

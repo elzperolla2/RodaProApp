@@ -2,9 +2,11 @@ package com.example.service
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -35,7 +37,7 @@ import kotlinx.coroutines.launch
 /**
  * Serviço de Acessibilidade padrão RodaPro:
  * - Settle de 650ms antes de ler os nós da tela
- * - Catálogo dinâmico de plataformas (Uber, 99, inDrive, La Move, RápidoCar, Urban66, Urbano Norte)
+ * - Catálogo dinâmico de plataformas (Uber, 99, inDrive, La Move, RápidoCar, Urban66 + cadastradas no painel)
  * - 4 camadas anti-falso-positivo (pós-aceite, inicial/carteira, oferta real, hard-lock)
  * - Dedupe por assinatura (900ms / 60s)
  * - Atuação dupla (ACTION_CLICK + fallback dispatchGesture no centro do botão)
@@ -47,6 +49,16 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var rideWatchRunnable: Runnable? = null
+    /** Recusa automática de oferta durante a navegação, uma por plataforma. */
+    private val duringRideRejectRunnables = mutableMapOf<String, Runnable>()
+    private var lastNavigationLaunchedRideId: Long = -1L
+
+    /** Ultimo instante em que o Google Maps esteve em primeiro plano. */
+    @Volatile
+    private var lastMapsForegroundAt: Long = 0L
+
+    /** Janela anterior, usada para saber quando o Maps foi fechado/trocado. */
+    private var lastRootPackage: String = ""
 
     /** Settle por pacote: ofertas de plataformas diferentes nao se cancelam. */
     private val pendingSettleRunnables = mutableMapOf<String, Runnable>()
@@ -97,6 +109,19 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         // embarque, destino "sab.") e um segundo semaforo errado.
         val rootPkg = rawRoot.packageName?.toString().orEmpty()
         val rootSpec = resolvePlatformSpec(rootPkg)
+        val now = System.currentTimeMillis()
+        if (rootPkg == MAPS_PACKAGE) {
+            lastMapsForegroundAt = now
+        } else if (lastRootPackage == MAPS_PACKAGE &&
+            rootPkg.isNotBlank() &&
+            rootPkg != packageName &&
+            rootSpec == null
+        ) {
+            // Maps saiu de primeiro plano para outro app qualquer (não é uma
+            // oferta de plataforma): encerra o modo "voltando ao mapa".
+            lastMapsForegroundAt = 0L
+        }
+        lastRootPackage = rootPkg
         val isNotificationEvent =
             event?.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
         val eventPkg = event?.packageName?.toString().orEmpty()
@@ -174,9 +199,14 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         (lenient.fareBrl > 0.0 &&
                             (lenient.tripDistanceKm > 0.0 || lenient.pickupDistanceKm > 0.0))
                     )
-                if (looksLikeOffer && lenient != null) {
+                if (lenient != null && looksLikeOffer) {
                     recordAndShowLenientOffer(spec, lenient, duringRide, container, runtime)
                     return
+                }
+                if (!looksLikeOffer) {
+                    // Tela normal da plataforma (mapa/início/corrida atual):
+                    // o motorista não está mais navegando no Google Maps.
+                    lastMapsForegroundAt = 0L
                 }
 
                 val now = System.currentTimeMillis()
@@ -242,6 +272,24 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         // Antes o app gravava ACEITA mesmo sem clicar.
                         promoteImmediatelyIfRobotAccepts = false
                     )
+
+                    // Em viagem com o Google Maps em primeiro plano, a oferta
+                    // que cair por cima do mapa é recusada após 5s e o mapa
+                    // volta. Sem Maps recente (motorista fechou o app), nada
+                    // é tocado: o comportamento não interfere na navegação
+                    // manual do motorista.
+                    if (runtime.isBlockedByHardLock() && isNavigationActiveRecently()) {
+                        captureAndUpload(
+                            platformName = spec.name,
+                            fareBrl = offer.fareBrl,
+                            totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                            durationMinutes = offer.durationMinutes,
+                            action = "RECUSANDO_EM_VIAGEM",
+                            reason = "Oferta durante navegação; recusa automática em 5s"
+                        )
+                        scheduleDuringRideReject(spec, offer, runtime, container)
+                        return@launch
+                    }
 
                     val hasAutoAcceptInFlight = pendingOffers.any { it.autoAccepted }
                     val shouldAutoTap = allowAutoForPlatform &&
@@ -472,6 +520,18 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                 chosenOutcome.offer.destinationText
                             )
                             startRideEndWatch(chosenSpec, chosenOutcome.rideId)
+                            // Corrida aceita e registrada: abre o Google Maps
+                            // no destino para o motorista já sair navegando.
+                            if (lastNavigationLaunchedRideId != chosenOutcome.rideId &&
+                                chosenOutcome.offer.destinationText.isNotBlank()
+                            ) {
+                                lastNavigationLaunchedRideId = chosenOutcome.rideId
+                                lastMapsForegroundAt = 0L
+                                mainHandler.postDelayed(
+                                    { openGoogleMapsNavigation(chosenOutcome.offer.destinationText) },
+                                    1_200L
+                                )
+                            }
                         }
                         return
                     } else if (parser.isHomeOrWalletScreen(nodes)) {
@@ -903,6 +963,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         pendingSettleRunnables.clear()
         stopPendingAcceptProbe()
         stopRideEndWatch()
+        duringRideRejectRunnables.values.forEach { mainHandler.removeCallbacks(it) }
+        duringRideRejectRunnables.clear()
         scope.cancel()
         super.onDestroy()
     }
@@ -923,8 +985,161 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun performAutoAcceptClickOrGesture(root: AccessibilityNodeInfo): Boolean {
+    /**
+     * Oferta caiu durante a navegação no Google Maps: espera 5s (tempo de
+     * perceber a oferta) e toca em Recusar. Depois devolve o motorista ao mapa.
+     * Só age se o Maps esteve em primeiro plano recentemente e a corrida atual
+     * continua travada — se o motorista fechou o Maps, nada acontece.
+     */
+    private fun scheduleDuringRideReject(
+        spec: PlatformSpec,
+        offer: ParsedRideOffer,
+        runtime: RobotRuntimeController,
+        container: AppContainer
+    ) {
+        duringRideRejectRunnables.remove(spec.id)?.let { mainHandler.removeCallbacks(it) }
+        val runnable = Runnable {
+            duringRideRejectRunnables.remove(spec.id)
+            if (!runtime.isBlockedByHardLock() || !isNavigationActiveRecently()) return@Runnable
+            val root = rootInActiveWindow ?: return@Runnable
+            val pkg = root.packageName?.toString().orEmpty()
+            if (!spec.ownsPackage(pkg)) return@Runnable
+
+            val nodes = mutableListOf<String>()
+            collectTexts(root, nodes, depth = 0)
+            if (!container.driverRepository.rideTextParser.hasAcceptAnchors(nodes)) {
+                // O motorista já recusou/aceitou manualmente ou o card sumiu.
+                return@Runnable
+            }
+
+            val clicked = performRejectClickOrGesture(root)
+            if (!clicked) {
+                // Sem botão textual de recusa: o voltar fecha o card e devolve
+                // o mapa, sem encerrar a corrida em andamento.
+                performGlobalAction(GLOBAL_ACTION_BACK)
+            }
+            runtime.recordCapture(
+                platformName = spec.name,
+                fareBrl = offer.fareBrl,
+                totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                durationMinutes = offer.durationMinutes,
+                etaEstimated = offer.etaEstimated,
+                action = "RECUSADA_EM_VIAGEM",
+                reason = if (clicked) {
+                    "Oferta durante navegação recusada após 5s; voltando ao Google Maps"
+                } else {
+                    "Oferta durante navegação fechada pelo voltar após 5s; voltando ao Google Maps"
+                }
+            )
+            RodaNorteOverlayService.dismissIfShowing(this@RodaNorteAccessibilityService)
+            mainHandler.postDelayed({ bringGoogleMapsToFront() }, 700L)
+        }
+        duringRideRejectRunnables[spec.id] = runnable
+        mainHandler.postDelayed(runnable, REJECT_DELAY_MS)
+    }
+
+    private fun isNavigationActiveRecently(): Boolean {
+        val seenAt = lastMapsForegroundAt
+        if (seenAt <= 0L) return false
+        return System.currentTimeMillis() - seenAt <= NAVIGATION_RECENT_MS
+    }
+
+    private fun performRejectClickOrGesture(root: AccessibilityNodeInfo): Boolean {
+        val denyKeywords = listOf("recusar", "rejeitar", "decline")
         val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var bounds: Rect? = null
+
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            val label = "${node.text?.toString().orEmpty()} ${node.contentDescription?.toString().orEmpty()}"
+                .lowercase()
+                .trim()
+            if (label.isNotBlank() && denyKeywords.any { label.contains(it) }) {
+                var target: AccessibilityNodeInfo? = node
+                while (target != null && !target.isClickable) {
+                    target = target.parent
+                }
+                val rect = Rect()
+                (target ?: node).getBoundsInScreen(rect)
+                if (!rect.isEmpty && rect.width() > 10 && rect.height() > 10) {
+                    bounds = rect
+                }
+                if (target != null && target.isEnabled &&
+                    target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                ) {
+                    return true
+                }
+                var parent = node.parent
+                var depth = 0
+                while (parent != null && depth < 4) {
+                    val pRect = Rect()
+                    parent.getBoundsInScreen(pRect)
+                    if (!pRect.isEmpty && pRect.width() > rect.width() + 20) {
+                        bounds = pRect
+                        break
+                    }
+                    parent = parent.parent
+                    depth++
+                }
+            }
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.add(it) }
+            }
+        }
+
+        val target = bounds ?: return false
+        val path = Path().apply {
+            moveTo(target.exactCenterX(), target.exactCenterY())
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 45L))
+            .build()
+        return dispatchGesture(gesture, null, null)
+    }
+
+    /** Reabre o Maps que já estava navegando, sem trocar o destino da corrida. */
+    private fun bringGoogleMapsToFront() {
+        val intent = packageManager.getLaunchIntentForPackage(MAPS_PACKAGE)?.apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+            )
+        } ?: return
+        if (runCatching { startActivity(intent); true }.getOrDefault(false)) {
+            lastMapsForegroundAt = System.currentTimeMillis()
+        }
+    }
+
+    /** Abre a navegação do Google Maps para o destino da corrida aceita. */
+    private fun openGoogleMapsNavigation(destination: String) {
+        val dest = destination.trim()
+        if (dest.isBlank()) return
+        val navigationIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("google.navigation:q=${Uri.encode(dest)}")
+        ).apply {
+            setPackage(MAPS_PACKAGE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val launched = runCatching {
+            startActivity(navigationIntent)
+            true
+        }.getOrDefault(false)
+        if (launched) {
+            lastMapsForegroundAt = System.currentTimeMillis()
+            return
+        }
+        val webIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(dest)}")
+        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        if (runCatching { startActivity(webIntent); true }.getOrDefault(false)) {
+            lastMapsForegroundAt = System.currentTimeMillis()
+        }
+    }
+
+    private fun performAutoAcceptClickOrGesture(root: AccessibilityNodeInfo): Boolean {        val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         val acceptKeywords = listOf(
             "aceitar", "accept", "pegar corrida", "confirmar corrida", "confirmar",
@@ -1014,6 +1229,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         const val AUTO_CONFIRM_TIMEOUT_MS = 6_000L
         const val RIDE_WATCH_MS = 5_000L
         const val RIDE_WATCH_MAX_MS = 4 * 60 * 60 * 1000L
+        const val REJECT_DELAY_MS = 5_000L
+        const val NAVIGATION_RECENT_MS = 5 * 60 * 1000L
+        const val MAPS_PACKAGE = "com.google.android.apps.maps"
         private val RATING_ANCHORS = listOf(
             "avalie o passageiro", "avaliar passageiro", "avaliacao do passageiro",
             "como foi a viagem", "como foi sua viagem", "enviar avaliacao", "enviar avaliação",

@@ -84,18 +84,27 @@ export function LoginPage({ onSuccess }: { onSuccess: (user: AuthUser) => void }
   }
 
   return (
-    <div className="min-h-screen bg-[#0a0d14] flex items-center justify-center p-6">
-      <div className="w-full max-w-md bg-[#141a2a] border border-[#232b42] rounded-xl p-8">
+    <div className="relative min-h-screen bg-[#0B1021] flex items-center justify-center p-6 overflow-hidden">
+      <img
+        src="/brand/towers.jpg"
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20"
+      />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#0B1021]/80 via-[#0B1021]/88 to-[#131A2E]/90" />
+      <div className="relative w-full max-w-md bg-[#131A2E]/95 border border-[#1E293B] rounded-2xl p-8 shadow-2xl backdrop-blur">
         <div className="flex items-center gap-3 mb-6">
-          <div className="w-10 h-10 rounded-lg bg-[#ffd23f] text-[#0a0d14] flex items-center justify-center font-display font-extrabold text-lg">
-            RN
-          </div>
+          <img
+            src="/brand/logo.jpg"
+            alt="Logo Roda Norte"
+            className="w-12 h-12 rounded-xl object-cover ring-1 ring-[#F5B800]/70 shadow-[0_0_22px_rgba(245,184,0,0.18)]"
+          />
           <div>
             <h1 className="text-xl font-bold text-[#e6ebff] font-display tracking-tight">
-              RodaPro 2.0
+              Roda Norte
             </h1>
             <p className="text-xs text-[#8b93b0]">
-              RodaNorte · Ji-Paraná / Rondônia (UTC-4)
+              Ji-Paraná · Rondônia (UTC-4)
             </p>
           </div>
         </div>

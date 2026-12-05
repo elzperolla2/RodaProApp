@@ -401,7 +401,7 @@ class LoginViewModel(
         }
         if (phone.filter(Char::isDigit).length < 10) {
             _localState.update {
-                it.copy(registrationError = "Informe um telefone com DDD.")
+                it.copy(registrationError = "Informe o WhatsApp com DDD.")
             }
             return
         }
@@ -414,9 +414,12 @@ class LoginViewModel(
             }
             return
         }
-        if (snapshot.registrationPassword.length < 6) {
+        if (snapshot.registrationPassword.length < 8 ||
+            !snapshot.registrationPassword.any(Char::isLetter) ||
+            !snapshot.registrationPassword.any(Char::isDigit)
+        ) {
             _localState.update {
-                it.copy(registrationError = "A senha deve ter ao menos 6 caracteres.")
+                it.copy(registrationError = "A senha deve ter ao menos 8 caracteres, com letras e números.")
             }
             return
         }

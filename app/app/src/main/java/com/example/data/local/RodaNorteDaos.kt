@@ -87,7 +87,7 @@ interface RideDao {
     @Query("SELECT * FROM rides WHERE id = :rideId LIMIT 1")
     suspend fun getRideById(rideId: Long): RideEntity?
 
-    @Query("SELECT * FROM rides WHERE driverId = :driverId AND rideState = 'REGISTRADA' AND syncStatus = 'PENDING_SYNC' ORDER BY timestampMillis ASC")
+    @Query("SELECT * FROM rides WHERE driverId = :driverId AND rideState IN ('REGISTRADA', 'TOCADA') AND syncStatus = 'PENDING_SYNC' ORDER BY timestampMillis ASC")
     suspend fun getPendingSyncRides(driverId: String): List<RideEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

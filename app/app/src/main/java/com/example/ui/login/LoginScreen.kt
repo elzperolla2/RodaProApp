@@ -553,11 +553,11 @@ fun LoginScreen(
                                     .testTag("login_register_phone"),
                                 singleLine = true,
                                 enabled = !uiState.isRegistering && !isLockedOut,
-                                placeholder = { Text("Telefone com DDD", color = TextSecondary) },
+                                placeholder = { Text("WhatsApp com DDD", color = TextSecondary) },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Filled.Phone,
-                                        contentDescription = "Telefone",
+                                        contentDescription = "WhatsApp",
                                         tint = RodaYellow.copy(alpha = 0.9f)
                                     )
                                 },
@@ -624,7 +624,7 @@ fun LoginScreen(
                                     .testTag("login_register_password"),
                                 singleLine = true,
                                 enabled = !uiState.isRegistering && !isLockedOut,
-                                placeholder = { Text("Senha (mín. 6 caracteres)", color = TextSecondary) },
+                                placeholder = { Text("Senha (mín. 8, letras e números)", color = TextSecondary) },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Filled.Lock,

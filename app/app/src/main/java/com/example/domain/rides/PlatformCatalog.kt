@@ -83,20 +83,26 @@ object PlatformCatalog {
             packageName = "br.com.urban66.taxi.drivermachine",
             keywords = listOf("urban66", "urban 66"),
             defaultMode = PlatformBotMode.MANUAL
-        ),
-        PlatformSpec(
-            id = "urbano-norte",
-            name = "Urbano Norte",
-            platform = RidePlatform.URBANO,
-            packageName = "br.com.urbanonorte.taxi.drivermachine",
-            keywords = listOf("urbano norte", "urbanonorte", "urbano.norte", "urbano_norte", "urbanonortedriver"),
-            defaultMode = PlatformBotMode.MANUAL
         )
     )
 
+    /**
+     * Plataformas cadastradas no painel. O app sincroniza esta lista em
+     * [setRemoteSpecs]; assim o ADM pode cadastrar um app novo sem atualizar o APK.
+     */
+    @Volatile
+    private var remoteSpecs: List<PlatformSpec> = emptyList()
+
+    val allSpecs: List<PlatformSpec>
+        get() = (defaultSpecs + remoteSpecs).distinctBy { it.id }
+
+    fun setRemoteSpecs(specs: List<PlatformSpec>) {
+        remoteSpecs = specs.filter { it.active && it.packageName.isNotBlank() }
+    }
+
     fun forPackage(pkg: String?): PlatformSpec? {
         if (pkg.isNullOrBlank()) return null
-        return defaultSpecs.firstOrNull { it.ownsPackage(pkg) }
+        return allSpecs.firstOrNull { it.ownsPackage(pkg) }
     }
 
     /**
@@ -107,10 +113,10 @@ object PlatformCatalog {
         if (label.isNullOrBlank()) return null
         val normalized = TextNormalizer.normalize(label)
         if (normalized.isBlank()) return null
-        return defaultSpecs.firstOrNull { spec ->
+        return allSpecs.firstOrNull { spec ->
             val name = TextNormalizer.normalize(spec.name)
             name.isNotBlank() && normalized.contains(name)
-        } ?: defaultSpecs.firstOrNull { spec ->
+        } ?: allSpecs.firstOrNull { spec ->
             spec.keywords.any { kw ->
                 val clean = TextNormalizer.normalize(kw)
                 clean.length >= 4 && normalized.contains(clean)
@@ -121,11 +127,11 @@ object PlatformCatalog {
     fun forId(id: String?): PlatformSpec? {
         if (id.isNullOrBlank()) return null
         val norm = id.trim().lowercase()
-        return defaultSpecs.firstOrNull { it.id == norm }
+        return allSpecs.firstOrNull { it.id == norm }
     }
 
     fun forPlatform(platform: RidePlatform): PlatformSpec? =
-        defaultSpecs.firstOrNull { it.platform == platform }
+        allSpecs.firstOrNull { it.platform == platform }
 
     fun effectiveMode(
         spec: PlatformSpec,

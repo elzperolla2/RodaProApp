@@ -108,15 +108,6 @@ export function seedDatabaseIfEmpty(db: RodaDb, options?: { skipMediaFiles?: boo
         mode: 'manual',
         notes: 'Operação regional Urban66',
       },
-      {
-        id: 'urbano-norte',
-        name: 'Urbano Norte',
-        package_name: 'br.com.urbanonorte.taxi.drivermachine',
-        keywords: 'urbano norte|urbanonorte',
-        logo: 'ic_logo_urbanonorte',
-        mode: 'manual',
-        notes: 'Operação regional Ji-Paraná / RO',
-      },
     ];
 
     const insertPlat = db.prepare(
@@ -426,7 +417,7 @@ export function seedDatabaseIfEmpty(db: RodaDb, options?: { skipMediaFiles?: boo
       { id: 'uber', name: 'Uber', feeRate: 0.22 },
       { id: '99', name: '99 Motorista', feeRate: 0.18 },
       { id: 'rapidocar', name: 'RápidoCar', feeRate: 0.12 },
-      { id: 'urbano-norte', name: 'Urbano Norte', feeRate: 0.1 },
+      { id: 'urban66', name: 'Urban66', feeRate: 0.1 },
       { id: 'indrive', name: 'inDrive', feeRate: 0.09 },
     ];
     const neighborhoods = [
@@ -509,7 +500,7 @@ export function seedDatabaseIfEmpty(db: RodaDb, options?: { skipMediaFiles?: boo
       { dec: 'Rejected', pid: 'lamove', pname: 'La Move', fare: 17.0, mins: 4 },
       { dec: 'Accepted', pid: 'rapidocar', pname: 'RápidoCar', fare: 18.0, mins: 18 },
       { dec: 'Rejected', pid: 'rapidocar', pname: 'RápidoCar', fare: 13.0, mins: 32 },
-      { dec: 'Accepted', pid: 'urbano-norte', pname: 'Urbano Norte', fare: 21.5, mins: 47 },
+      { dec: 'Accepted', pid: 'urban66', pname: 'Urban66', fare: 21.5, mins: 47 },
       { dec: 'Rejected', pid: 'uber', pname: 'Uber', fare: 11.2, mins: 64 },
     ];
     sampleEvents.forEach((ev) => {
@@ -664,7 +655,7 @@ export function seedDatabaseIfEmpty(db: RodaDb, options?: { skipMediaFiles?: boo
        VALUES (?, 'Operação RodaNorte', 'super', ?, ?, 'ALTA', ?)`
     ).run(
       crypto.randomUUID(),
-      'Atualização de catálogo Urbano Norte e RápidoCar em Ji-Paraná',
+      'Atualização de catálogo Urban66 e RápidoCar em Ji-Paraná',
       'O pacote com.aistudio.rodanorte.jiparana recebeu sincronização automática para os filtros de R$/km mínimo (R$ 1,80/km) e R$/h (R$ 25,00/h). Mantenha o serviço de acessibilidade ativo apenas durante o turno.',
       new Date(Date.now() - 3 * 3600 * 1000).toISOString()
     );
@@ -684,7 +675,7 @@ export function seedDatabaseIfEmpty(db: RodaDb, options?: { skipMediaFiles?: boo
        VALUES (204, 'RodaPro-204.apk', 18432910, ?, ?, 0, ?)`
     ).run(
       crypto.createHash('sha256').update('RodaPro-204.apk').digest('hex'),
-      'v2.0.4: Melhoria nos 3 portões anti-falso-positivo para 99Pop e Urbano Norte; regra global de tempo a 30 km/h.',
+      'v2.0.4: Melhoria nos 3 portões anti-falso-positivo para 99Pop e Urban66; regra global de tempo a 30 km/h.',
       new Date(Date.now() - 48 * 3600 * 1000).toISOString()
     );
 
@@ -787,7 +778,7 @@ export function seedDatabaseIfEmpty(db: RodaDb, options?: { skipMediaFiles?: boo
         { dec: 'Rejected', pid: 'lamove', pname: 'La Move', fare: 17.0, mins: 4 },
         { dec: 'Accepted', pid: 'rapidocar', pname: 'RápidoCar', fare: 18.0, mins: 18 },
         { dec: 'Rejected', pid: 'rapidocar', pname: 'RápidoCar', fare: 13.0, mins: 32 },
-        { dec: 'Accepted', pid: 'urbano-norte', pname: 'Urbano Norte', fare: 21.5, mins: 47 },
+        { dec: 'Accepted', pid: 'urban66', pname: 'Urban66', fare: 21.5, mins: 47 },
         { dec: 'Rejected', pid: 'uber', pname: 'Uber', fare: 11.2, mins: 64 },
       ].forEach((ev) => {
         insertEv.run(

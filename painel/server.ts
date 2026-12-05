@@ -58,12 +58,12 @@ async function startServer() {
   app.use(notFoundHandler);
 
   app.listen(port, '0.0.0.0', () => {
-    console.log(`RodaPro 2.0 (RodaNorte) servidor ativo na porta ${port}`);
+    console.log(`Roda Norte (RodaNorte) servidor ativo na porta ${port}`);
     console.log(`Download APK: http://localhost:${port}/download/apk`);
   });
 }
 
 startServer().catch((err) => {
-  console.error('Erro ao iniciar servidor RodaPro:', err);
+  console.error('Erro ao iniciar servidor Roda Norte:', err);
   process.exit(1);
 });

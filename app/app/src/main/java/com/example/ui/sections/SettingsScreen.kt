@@ -522,7 +522,7 @@ fun SettingsScreen(
                                 color = TextMuted
                             )
                             Spacer(modifier = Modifier.height(8.dp))
-                            PlatformCatalog.defaultSpecs.forEach { spec ->
+                            PlatformCatalog.allSpecs.forEach { spec ->
                                 val mode = PlatformCatalog.effectiveMode(spec, config.platformModeOverrides)
                                 val isAuto = mode == PlatformBotMode.AUTO
                                 Surface(

@@ -14,7 +14,6 @@ import {
   Settings,
   Shield,
   Smartphone,
-  History,
   X,
 } from 'lucide-react';
 import { NavSection, ROLE_LABELS, canAccessSection } from '../../shared/rodapro';
@@ -33,8 +32,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'licenses', label: 'Licenças', icon: KeyRound },
   { id: 'platforms', label: 'Plataformas', icon: Layers },
   { id: 'offers', label: 'Ofertas', icon: Camera },
-  { id: 'rides-data', label: 'Dados de Corridas', icon: ScrollText },
-  { id: 'shift-history', label: 'Histórico de Turnos', icon: History },
+  { id: 'rides-data', label: 'Corridas & Base IA', icon: ScrollText },
   { id: 'devices', label: 'Dispositivos', icon: Smartphone },
   { id: 'captures', label: 'Prints', icon: Camera },
   { id: 'app-config', label: 'Config do App & OTA', icon: Settings },
@@ -64,17 +62,19 @@ export function ShellLayout({
   const currentItem = NAV_ITEMS.find((i) => i.id === activeSection);
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#0f1422] border-r border-[#232b42]">
-      <div className="px-5 py-5 border-b border-[#232b42] flex items-center justify-between">
+    <div className="flex flex-col h-full bg-[#131A2E]/95 border-r border-[#1E293B] backdrop-blur">
+      <div className="px-5 py-5 border-b border-[#1E293B] flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-[#ffd23f] text-[#0a0d14] flex items-center justify-center font-display font-extrabold text-sm shrink-0">
-            RN
-          </div>
+          <img
+            src="/brand/logo.jpg"
+            alt="Logo Roda Norte"
+            className="w-10 h-10 rounded-xl object-cover ring-1 ring-[#ffd23f]/60 shadow-[0_0_18px_rgba(255,210,63,0.18)]"
+          />
           <div className="min-w-0">
             <p className="text-sm font-bold text-[#e6ebff] font-display truncate">
-              RodaPro 2.0
+              Roda Norte
             </p>
-            <p className="text-[11px] text-[#8b93b0] truncate">RodaNorte · Ji-Paraná</p>
+            <p className="text-[11px] text-[#8b93b0] truncate">Ji-Paraná · RO</p>
           </div>
         </div>
         <button
@@ -120,9 +120,17 @@ export function ShellLayout({
   );
 
   return (
-    <div className="min-h-screen bg-[#0a0d14] text-[#e6ebff] flex">
+    <div className="min-h-screen bg-[#0B1021] text-[#e6ebff] flex">
+      <div
+        className="pointer-events-none fixed inset-0 z-0 bg-[url('/brand/towers.jpg')] bg-cover bg-center opacity-[0.18]"
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none fixed inset-0 z-0 bg-gradient-to-r from-[#0B1021]/95 via-[#0B1021]/88 to-[#0B1021]/60"
+        aria-hidden="true"
+      />
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
+      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen relative z-10">
         {sidebarContent}
       </aside>
 
@@ -138,8 +146,8 @@ export function ShellLayout({
       )}
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 h-14 bg-[#0f1422]/95 backdrop-blur border-b border-[#232b42] px-4 lg:px-6 flex items-center justify-between gap-4">
+      <div className="relative z-10 flex-1 flex flex-col min-w-0">
+        <header className="sticky top-0 z-30 h-14 bg-[#131A2E]/92 backdrop-blur border-b border-[#1E293B] px-4 lg:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -150,7 +158,7 @@ export function ShellLayout({
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="text-[#8b93b0] hidden sm:inline">RodaPro</span>
+              <span className="text-[#8b93b0] hidden sm:inline">Roda Norte</span>
               <span className="text-[#8b93b0] hidden sm:inline">/</span>
               <h1 className="font-semibold text-[#e6ebff] font-display truncate">
                 {currentItem?.label || 'Painel'}
@@ -169,14 +177,17 @@ export function ShellLayout({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#232b42] hover:border-[#ffd23f]/50 text-xs font-medium text-[#e6ebff] hover:text-[#ffd23f] transition-colors whitespace-nowrap shrink-0"
               title={
                 latestRelease
-                  ? `Baixar o app Android ${formatAppVersion(latestRelease.version)} (${latestRelease.fileName})`
+                  ? `Atualização do app: v${formatAppVersion(latestRelease.version)} (${latestRelease.fileName}, ${(
+                      latestRelease.sizeBytes / 1024 / 1024
+                    ).toFixed(1).replace('.', ',')} MB). ${latestRelease.changelog}`
                   : 'Baixar o app Android (APK)'
               }
             >
               <Download className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">
-                Baixar app
-                {latestRelease ? ` ${formatAppVersion(latestRelease.version)}` : ''}
+                {latestRelease
+                  ? `Atualização v${formatAppVersion(latestRelease.version)}`
+                  : 'Baixar app'}
               </span>
             </a>
             <button

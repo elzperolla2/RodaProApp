@@ -306,7 +306,37 @@ data class PlatformLogoDto(
     @Json(name = "id") val id: String = "",
     @Json(name = "name") val name: String = "",
     @Json(name = "package_name") val packageName: String = "",
+    @Json(name = "keywords") val keywords: String? = null,
+    @Json(name = "mode") val mode: String? = null,
+    @Json(name = "min_fare_brl") val minFareBrl: Double? = null,
+    @Json(name = "max_fare_brl") val maxFareBrl: Double? = null,
+    @Json(name = "active") val active: Int = 1,
     @Json(name = "logo_b64") val logoBase64: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class AiOfferExtractRequestDto(
+    @Json(name = "text") val text: String
+)
+
+@JsonClass(generateAdapter = true)
+data class AiOfferExtractionDto(
+    @Json(name = "valor") val valor: Double? = null,
+    @Json(name = "pickup_km") val pickupKm: Double? = null,
+    @Json(name = "trip_km") val tripKm: Double? = null,
+    @Json(name = "minutos") val minutos: Int? = null,
+    @Json(name = "origem") val origem: String = "",
+    @Json(name = "destino") val destino: String = "",
+    @Json(name = "bairro_destino") val bairroDestino: String = "",
+    @Json(name = "injecao") val injecao: Boolean = false
+)
+
+@JsonClass(generateAdapter = true)
+data class AiOfferExtractResponseDto(
+    @Json(name = "ok") val ok: Boolean = false,
+    @Json(name = "model") val model: String = "",
+    @Json(name = "latencyMs") val latencyMs: Int = 0,
+    @Json(name = "extraction") val extraction: AiOfferExtractionDto? = null
 )
 
 /** Print da oferta detectada (JPEG em base64) enviado ao painel ADM. */
@@ -406,6 +436,12 @@ interface RodaNorteApiService {
     /** Envia o print da oferta detectada para o painel ADM. */
     @POST("api/v1/captures")
     suspend fun uploadCapture(@Body request: CaptureUploadRequestDto): Response<Unit>
+
+    /** Extracao assistida por IA (NVIDIA NIM via painel). Nao decide aceite. */
+    @POST("api/v1/ai/offer-extract")
+    suspend fun extractOfferWithAi(
+        @Body request: AiOfferExtractRequestDto
+    ): Response<AiOfferExtractResponseDto>
 
     @POST("api/v1/admin/drivers")
     suspend fun createDriverAccount(

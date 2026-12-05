@@ -1,5 +1,7 @@
 package com.example.data.repository
 
+import com.example.core.network.AiOfferExtractRequestDto
+import com.example.core.network.AiOfferExtractionDto
 import com.example.core.network.CaptureUploadRequestDto
 import com.example.core.network.EnrouteDecisionDto
 import com.example.core.network.EnroutePlanRequestDto
@@ -49,6 +51,9 @@ import com.example.domain.maintenance.MaintenanceEngine
 import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.OverlayRegistrationMode
 import com.example.domain.rides.ParsedRideOffer
+import com.example.domain.rides.PlatformBotMode
+import com.example.domain.rides.PlatformCatalog
+import com.example.domain.rides.PlatformSpec
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RideEvaluationEngine
 import com.example.domain.rides.RideEvaluationResult
@@ -584,9 +589,10 @@ class DriverOperationsRepository(
             autoAcceptedByRobot = shouldAutoRegister
         )
         val rideId = rideDao.insertRide(entity)
-        if (savedState == RideRecordState.REGISTRADA) {
-            trySyncRide(entity.copy(id = rideId))
-        }
+        // Toda oferta detectada sobe para o painel, aceita ou não. O envio é
+        // assíncrono para não atrasar o card/overlay; a promoção depois
+        // reenvia o mesmo localId (upsert) com o novo estado.
+        backgroundScope.launch { trySyncRide(entity.copy(id = rideId)) }
         return DetectedOfferOutcome(
             rideId = rideId,
             offer = offer,
@@ -607,13 +613,15 @@ class DriverOperationsRepository(
             captureSource = CaptureSource.AUTO_CAPTURE.name,
             autoAccepted = autoAcceptedByRobot
         )
-        trySyncRide(
-            ride.copy(
-                rideState = RideRecordState.REGISTRADA.name,
-                captureSource = CaptureSource.AUTO_CAPTURE.name,
-                autoAcceptedByRobot = autoAcceptedByRobot
+        backgroundScope.launch {
+            trySyncRide(
+                ride.copy(
+                    rideState = RideRecordState.REGISTRADA.name,
+                    captureSource = CaptureSource.AUTO_CAPTURE.name,
+                    autoAcceptedByRobot = autoAcceptedByRobot
+                )
             )
-        )
+        }
         return OperationFeedback.Success("Corrida aceita e movida para Registradas.")
     }
 
@@ -826,14 +834,54 @@ class DriverOperationsRepository(
         }.getOrNull()
     }
 
-    /** Baixa as logos cadastradas no painel (usadas no overlay/historico). */    suspend fun refreshPlatformLogos(): Boolean {
+    /** Extracao assistida por IA (opcional/fallback). O painel guarda a chave NVIDIA. */
+    suspend fun extractOfferWithAi(rawText: String): AiOfferExtractionDto? {
+        val text = rawText.trim()
+        if (text.length < 10) return null
+        val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
+        if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) return null
+        if (!networkMonitor.hasActiveInternet()) return null
+        return runCatching {
+            val response = httpsClientFactory
+                .createService(baseUrl)
+                .extractOfferWithAi(AiOfferExtractRequestDto(text = text.take(4_000)))
+            if (!response.isSuccessful) return@runCatching null
+            response.body()?.takeIf { it.ok }?.extraction
+        }.getOrNull()
+    }
+
+    /** Baixa as logos cadastradas no painel (usadas no overlay/historico). */
+    suspend fun refreshPlatformLogos(): Boolean {
         val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
         if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) return false
         if (!networkMonitor.hasActiveInternet()) return false
         return runCatching {
             val response = httpsClientFactory.createService(baseUrl).getPlatformLogos()
             if (response.isSuccessful) {
-                PlatformLogoCache.apply(response.body()?.items.orEmpty())
+                val items = response.body()?.items.orEmpty()
+                PlatformLogoCache.apply(items)
+                PlatformCatalog.setRemoteSpecs(
+                    items.filter { it.active != 0 && it.packageName.isNotBlank() }.map { dto ->
+                        PlatformSpec(
+                            id = dto.id,
+                            name = dto.name.ifBlank { dto.packageName },
+                            platform = RidePlatform.OUTRA,
+                            packageName = dto.packageName,
+                            keywords = dto.keywords.orEmpty()
+                                .split('|', ',', ';')
+                                .map { it.trim() }
+                                .filter { it.length >= 3 },
+                            defaultMode = if (dto.mode.equals("auto", ignoreCase = true)) {
+                                PlatformBotMode.AUTO
+                            } else {
+                                PlatformBotMode.MANUAL
+                            },
+                            minFareBrl = dto.minFareBrl ?: 0.0,
+                            maxFareBrl = dto.maxFareBrl ?: 0.0,
+                            active = true
+                        )
+                    }
+                )
                 true
             } else {
                 false

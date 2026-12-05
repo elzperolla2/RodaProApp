@@ -54,11 +54,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.network.AiOfferExtractionDto
 import com.example.core.network.RouteCalculationResult
 import com.example.data.local.CaptureSource
 import com.example.data.local.RideEntity
 import com.example.data.local.RidePlatform
 import com.example.ui.components.RodaFormatters
+import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertRed
 import com.example.ui.theme.BorderNavy
 import com.example.ui.theme.CardNavy
@@ -315,8 +317,10 @@ internal fun OfferReaderAndSimulatorDialog(
     onParseRawText: (String) -> Unit,
     onSimulateWithAutoGates: ((String, String?) -> Unit)? = null,
     onSimulateStructured: (RidePlatform, Double, Double, Double, Int, String, String) -> Unit,
+    onAiExtract: (suspend (String) -> AiOfferExtractionDto?)? = null,
     onDismiss: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
     var useRawMode by remember { mutableStateOf(true) }
     var selectedPackageHint by remember { mutableStateOf<String?>("com.ubercab.driver") }
     var rawText by remember {
@@ -331,6 +335,8 @@ internal fun OfferReaderAndSimulatorDialog(
     var minsInput by remember { mutableStateOf("14") }
     var originInput by remember { mutableStateOf("Av. Brasil - Nova Brasília") }
     var destInput by remember { mutableStateOf("Rua Amazonas - Centro") }
+    var aiLoading by remember { mutableStateOf(false) }
+    var aiMessage by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -392,7 +398,7 @@ internal fun OfferReaderAndSimulatorDialog(
 
                 if (useRawMode) {
                     Text(
-                        "Modelos rápidos (7 apps + 3 gates anti-falso-positivo):",
+                        "Modelos rápidos (6 apps + cadastro pelo painel + 3 gates anti-falso-positivo):",
                         style = MaterialTheme.typography.labelSmall,
                         color = RodaYellow
                     )
@@ -442,6 +448,75 @@ internal fun OfferReaderAndSimulatorDialog(
                         modifier = Modifier.fillMaxWidth().testTag("offer_raw_text_input"),
                         colors = rideFieldColors()
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                if (onAiExtract == null || aiLoading) return@OutlinedButton
+                                scope.launch {
+                                    aiLoading = true
+                                    aiMessage = null
+                                    val extraction = onAiExtract(rawText)
+                                    if (extraction == null) {
+                                        aiMessage = "IA indisponível. O leitor local continua valendo."
+                                    } else {
+                                        val normalized = buildString {
+                                            extraction.valor?.let {
+                                                appendLine("R$ ${"%.2f".format(it).replace('.', ',')}")
+                                            }
+                                            extraction.pickupKm?.let {
+                                                appendLine("${"%.1f".format(it).replace('.', ',')} km até local de partida")
+                                            }
+                                            extraction.tripKm?.let {
+                                                appendLine("${"%.1f".format(it).replace('.', ',')} km até destino")
+                                            }
+                                            extraction.minutos?.let { appendLine("$it min") }
+                                            if (extraction.origem.isNotBlank()) appendLine("Origem: ${extraction.origem}")
+                                            if (extraction.destino.isNotBlank()) appendLine("Destino: ${extraction.destino}")
+                                            if (extraction.bairroDestino.isNotBlank()) {
+                                                appendLine("Bairro destino: ${extraction.bairroDestino}")
+                                            }
+                                            appendLine("Aceitar")
+                                        }
+                                        rawText = normalized.trim()
+                                        aiMessage = buildString {
+                                            append("IA extraiu")
+                                            extraction.valor?.let { append(" • R$ ${"%.2f".format(it).replace('.', ',')}") }
+                                            extraction.bairroDestino.takeIf { it.isNotBlank() }?.let {
+                                                append(" • destino $it")
+                                            }
+                                            if (extraction.injecao) append(" • texto suspeito (injeção)")
+                                            append(". Confira e toque em Avaliar.")
+                                        }
+                                    }
+                                    aiLoading = false
+                                }
+                            },
+                            enabled = onAiExtract != null && !aiLoading,
+                            modifier = Modifier.testTag("offer_ai_extract_button"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            if (aiLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = RodaYellow
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Text("Ler com IA", color = RodaYellow, maxLines = 1)
+                        }
+                    }
+                    aiMessage?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (it.contains("indisponível")) AlertAmber else TextSecondary,
+                            maxLines = 3
+                        )
+                    }
                 } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(
