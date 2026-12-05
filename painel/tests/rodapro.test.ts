@@ -760,6 +760,9 @@ test('Resgate da chave: verificar, criar usuario/senha, painel mostra HWID e res
       body: JSON.stringify({
         licenseKey: lic.rawKey,
         hwid,
+        fullName: 'Motorista Resgate',
+        email: 'resgate.teste@rodanorte.app.br',
+        phone: '69999998888',
         username: 'resgate.teste',
         password: 'SenhaInicial123!',
       }),
@@ -870,6 +873,9 @@ test('Resgate da chave: verificar, criar usuario/senha, painel mostra HWID e res
       body: JSON.stringify({
         licenseKey: lic.rawKey,
         hwid,
+        fullName: 'Motorista Resgate',
+        email: 'resgate.teste@rodanorte.app.br',
+        phone: '69999998888',
         username: 'resgate.teste',
         password: 'SenhaNova456!',
       }),
@@ -1082,7 +1088,10 @@ test('Release sem APK e recusada e release publicada pode ser excluida', async (
     });
     assert.equal(noApk.status, 400);
 
-    const apkBytes = Buffer.from('fake-apk-content');
+    const apkBytes = Buffer.concat([
+      Buffer.from([0x50, 0x4b, 0x03, 0x04]), // assinatura ZIP/APK valida
+      Buffer.from('fake-apk-content'),
+    ]);
     const published = await fetch(`${baseUrl}/api/admin/releases`, {
       method: 'POST',
       headers: auth,

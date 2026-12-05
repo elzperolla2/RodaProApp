@@ -67,6 +67,82 @@ function parseCookies(header: string | undefined): Record<string, string> {
   return result;
 }
 
+// ---------------------------------------------------------------------------
+// Validação e sanitização no servidor (nunca confiar apenas no frontend).
+// ---------------------------------------------------------------------------
+
+/** Remove caracteres de controle, normaliza espaços e limita o tamanho. */
+function cleanText(value: unknown, maxLen: number): string {
+  return String(value ?? '')
+    .replace(/[\u0000-\u001F\u007F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/.test(value) && value.length <= 254;
+}
+
+/** Aceita (69) 99999-9999, 69999999999, +5569999999999 etc. Retorna só dígitos. */
+function normalizePhone(value: unknown): string | null {
+  const digits = String(value ?? '').replace(/\D/g, '');
+  if (digits.length < 10 || digits.length > 13) return null;
+  return digits;
+}
+
+/** Política mínima: 8 caracteres, ao menos uma letra e um número. */
+function isStrongPassword(password: string): boolean {
+  return (
+    password.length >= 8 &&
+    password.length <= 128 &&
+    /[A-Za-z]/.test(password) &&
+    /[0-9]/.test(password)
+  );
+}
+
+function clientIp(req: Request): string {
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+/**
+ * Decodifica uma imagem base64 validando tamanho e assinatura real do arquivo
+ * (magic bytes). Impede upload de HTML/SVG/executáveis disfarçados de imagem.
+ */
+function decodeImageBase64(
+  raw: string,
+  maxBytes: number
+): { buffer: Buffer; mime: 'image/jpeg' | 'image/png' } | null {
+  const clean = raw
+    .replace(/^data:image\/(?:png|jpe?g);base64,/i, '')
+    .replace(/\s/g, '');
+  if (!clean || clean.length > Math.ceil((maxBytes * 4) / 3) + 16) return null;
+  let buffer: Buffer;
+  try {
+    buffer = Buffer.from(clean, 'base64');
+  } catch {
+    return null;
+  }
+  if (!buffer.length || buffer.length > maxBytes) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { buffer, mime: 'image/jpeg' };
+  }
+  if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+    return { buffer, mime: 'image/png' };
+  }
+  return null;
+}
+
+/** APK é um ZIP: assinatura PK\x03\x04 (ou PK\x05\x06 vazio). */
+function isApkBuffer(buffer: Buffer): boolean {
+  return (
+    buffer.length > 4 &&
+    buffer[0] === 0x50 &&
+    buffer[1] === 0x4b &&
+    (buffer[2] === 0x03 || buffer[2] === 0x05)
+  );
+}
+
 function setAdminSessionCookie(res: Response, token: string, req: Request) {
   const isHttps =
     req.secure ||
@@ -76,8 +152,7 @@ function setAdminSessionCookie(res: Response, token: string, req: Request) {
   res.cookie('ra_admin', token, {
     httpOnly: true,
     secure: isHttps,
-    sameSite: isHttps ? 'none' : 'lax',
-    partitioned: isHttps,
+    sameSite: 'lax',
     path: '/',
     maxAge: 8 * 60 * 60 * 1000,
   });
@@ -92,8 +167,7 @@ function clearAdminSessionCookie(res: Response, req: Request) {
   res.clearCookie('ra_admin', {
     httpOnly: true,
     secure: isHttps,
-    sameSite: isHttps ? 'none' : 'lax',
-    partitioned: isHttps,
+    sameSite: 'lax',
     path: '/',
   });
 }
@@ -121,32 +195,182 @@ function createRateLimiter(maxRequests: number, windowMs: number) {
 
 export function createApp(db: RodaDb) {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  const isProduction = process.env.NODE_ENV === 'production';
+  const forceHttps = isProduction || process.env.FORCE_HTTPS === 'true';
+  const allowedOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+
+  function requestIsHttps(req: Request): boolean {
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    return proto === 'https';
+  }
+
+  // HTTPS obrigatório em produção. Atrás do túnel/Cloudflare o proxy envia
+  // x-forwarded-proto=https; requisições HTTP diretas são recusadas.
+  app.use((req, res, next) => {
+    if (!forceHttps || requestIsHttps(req)) return next();
+    if (req.path.startsWith('/api/')) {
+      return res.status(403).json({ error: 'Conexão insegura bloqueada. Use HTTPS.' });
+    }
+    return res.redirect(308, `https://${req.headers.host}${req.originalUrl}`);
+  });
+
+  // Cabeçalhos de segurança recomendados. O CSP é relaxado apenas em
+  // desenvolvimento por causa do HMR do Vite; em produção fica restritivo.
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader(
+      'Permissions-Policy',
+      'geolocation=(), camera=(), microphone=(), payment=(), usb=()'
+    );
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    if (requestIsHttps(req)) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    const csp = [
+      "default-src 'self'",
+      "base-uri 'self'",
+      "frame-ancestors 'none'",
+      "object-src 'none'",
+      `script-src 'self'${isProduction ? '' : " 'unsafe-inline' 'unsafe-eval'"}`,
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob:",
+      "font-src 'self' data:",
+      `connect-src 'self'${isProduction ? '' : ' ws: wss:'}`,
+      "form-action 'self'",
+    ];
+    if (isProduction) csp.push('upgrade-insecure-requests');
+    res.setHeader('Content-Security-Policy', csp.join('; '));
+    return next();
+  });
+
+  // CORS restrito: mesma origem ou lista explícita em CORS_ALLOWED_ORIGINS.
+  // Requisições nativas do app Android (sem Origin) continuam permitidas.
+  app.use('/api', (req, res, next) => {
+    const origin = req.headers.origin;
+    if (!origin) return next();
+
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+    let sameHost = false;
+    try {
+      sameHost = new URL(origin).host === host;
+    } catch {
+      sameHost = false;
+    }
+    if (!sameHost && !allowedOrigins.includes(origin)) {
+      return res.status(403).json({ error: 'Origem não autorizada.' });
+    }
+
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Requested-With');
+      res.setHeader('Access-Control-Max-Age', '600');
+      return res.status(204).end();
+    }
+    return next();
+  });
+
   app.use(express.json({ limit: '45mb' }));
 
-  const loginLimiter = createRateLimiter(30, 60_000);
+  const loginLimiter = createRateLimiter(20, 5 * 60_000);
   const v1Limiter = createRateLimiter(240, 60_000);
+  const authLimiter = createRateLimiter(20, 5 * 60_000);
 
-  // Verificação CSRF para rotas autenticadas por cookie em mutações
+  // -------------------------------------------------------------------------
+  // Força bruta: além do limite por IP, bloqueia a conta após 5 falhas em
+  // 15 minutos. O bloqueio é por IP+identificador para não permitir DoS de
+  // uma conta específica a partir de qualquer lugar.
+  // -------------------------------------------------------------------------
+  const AUTH_WINDOW_MS = 15 * 60_000;
+  const AUTH_MAX_FAILURES = 5;
+  const AUTH_BLOCK_MS = 15 * 60_000;
+  const authFailures = new Map<
+    string,
+    { count: number; firstAt: number; blockedUntil: number }
+  >();
+
+  function authFailureKey(identifier: string, req: Request): string {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    return `${ip}|${identifier.trim().toLowerCase()}`;
+  }
+
+  function authLockRemainingMs(key: string): number {
+    const entry = authFailures.get(key);
+    if (!entry) return 0;
+    const now = Date.now();
+    if (entry.blockedUntil > now) return entry.blockedUntil - now;
+    if (now - entry.firstAt > AUTH_WINDOW_MS) {
+      authFailures.delete(key);
+      return 0;
+    }
+    return 0;
+  }
+
+  function recordAuthFailure(key: string): number {
+    const now = Date.now();
+    const entry = authFailures.get(key);
+    if (!entry || now - entry.firstAt > AUTH_WINDOW_MS) {
+      authFailures.set(key, { count: 1, firstAt: now, blockedUntil: 0 });
+      return AUTH_MAX_FAILURES - 1;
+    }
+    entry.count += 1;
+    if (entry.count >= AUTH_MAX_FAILURES) {
+      entry.blockedUntil = now + AUTH_BLOCK_MS;
+    }
+    return Math.max(0, AUTH_MAX_FAILURES - entry.count);
+  }
+
+  function clearAuthFailures(key: string): void {
+    authFailures.delete(key);
+  }
+
+  // Verificação CSRF para rotas autenticadas por cookie em mutações.
   function verifyCsrf(req: Request, res: Response, next: NextFunction) {
     if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
       return next();
     }
-    const requestedWith = req.headers['x-requested-with'];
-    const origin = req.headers.origin;
-    const host = (req.headers['x-forwarded-host'] || req.headers.host || '') as string;
 
-    if (requestedWith === 'XMLHttpRequest') {
-      return next();
+    // Navegadores modernos informam se a requisição partiu de outro site.
+    const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+    if (secFetchSite === 'cross-site') {
+      return res.status(403).json({ error: 'Falha na verificação CSRF da requisição.' });
     }
-    if (origin && host) {
-      try {
-        const originHost = new URL(origin).host;
-        if (originHost === host) return next();
-      } catch {
-        // invalid origin
+
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+    const candidates = [req.headers.origin, req.headers.referer].filter(
+      (value): value is string => typeof value === 'string' && value.length > 0
+    );
+    if (candidates.length > 0) {
+      for (const value of candidates) {
+        try {
+          const parsed = new URL(value);
+          if (parsed.host === host || allowedOrigins.includes(parsed.origin)) return next();
+        } catch {
+          // URL inválida: cai no bloqueio abaixo.
+        }
       }
+      return res.status(403).json({ error: 'Falha na verificação CSRF da requisição.' });
     }
+
+    // Clientes nativos/curl não enviam Origin. Exigimos o header explícito que
+    // o frontend adiciona; um formulário cross-site não consegue defini-lo sem
+    // passar pelo preflight CORS (que só libera origens autorizadas).
+    if (req.headers['x-requested-with'] === 'XMLHttpRequest') return next();
     return res.status(403).json({ error: 'Falha na verificação CSRF da requisição.' });
   }
 
@@ -501,13 +725,22 @@ export function createApp(db: RodaDb) {
       });
     }
 
-    const username = String(req.body?.username || 'admin').trim().toLowerCase();
-    const email = req.body?.email ? String(req.body.email).trim() : null;
+    const username = cleanText(req.body?.username || 'admin', 32).toLowerCase();
+    const emailRaw = cleanText(req.body?.email, 254).toLowerCase();
+    const email = emailRaw || null;
     const password = String(req.body?.password || '');
 
-    if (username.length < 3 || password.length < 6) {
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
       return res.status(400).json({
-        error: 'Informe usuário (mín. 3 caracteres) e senha (mín. 6 caracteres).',
+        error: 'Usuário deve ter 3 a 32 caracteres (letras, números, ponto, hífen ou _).',
+      });
+    }
+    if (email && !isValidEmail(email)) {
+      return res.status(400).json({ error: 'E-mail inválido.' });
+    }
+    if (!isStrongPassword(password)) {
+      return res.status(400).json({
+        error: 'A senha deve ter ao menos 8 caracteres, incluindo letras e números.',
       });
     }
 
@@ -539,11 +772,19 @@ export function createApp(db: RodaDb) {
   });
 
   app.post('/api/admin/login', loginLimiter, verifyCsrf, (req, res) => {
-    const username = String(req.body?.username || '').trim().toLowerCase();
+    const username = cleanText(req.body?.username, 64).toLowerCase();
     const password = String(req.body?.password || '');
 
     if (!password) {
       return res.status(400).json({ error: 'Senha obrigatória.' });
+    }
+
+    const lockKey = authFailureKey(username || 'admin', req);
+    const lockMs = authLockRemainingMs(lockKey);
+    if (lockMs > 0) {
+      return res.status(429).json({
+        error: `Muitas tentativas de login. Tente novamente em ${Math.ceil(lockMs / 1000)}s.`,
+      });
     }
 
     const envPasscode = (process.env.ADMIN_PASSCODE || '').trim();
@@ -551,6 +792,7 @@ export function createApp(db: RodaDb) {
       const a = crypto.createHash('sha256').update(password).digest();
       const b = crypto.createHash('sha256').update(envPasscode).digest();
       if (crypto.timingSafeEqual(a, b)) {
+        clearAuthFailures(lockKey);
         const actorName = username || 'superadmin';
         const token = signAdminSession({ sub: 'env-super', username: actorName, role: 'super' });
         setAdminSessionCookie(res, token, req);
@@ -566,6 +808,7 @@ export function createApp(db: RodaDb) {
     }
 
     if (!username) {
+      recordAuthFailure(lockKey);
       return res.status(401).json({ error: 'Credenciais inválidas.' });
     }
 
@@ -583,8 +826,26 @@ export function createApp(db: RodaDb) {
       | undefined;
 
     if (!row || !row.active || !verifyPassword(password, row.password_hash)) {
+      const remaining = recordAuthFailure(lockKey);
+      console.warn(
+        `[security] falha de login admin user=${username || '-'} ip=${clientIp(req)} restam=${remaining}`
+      );
+      logAuditEvent(db, {
+        actorId: 'anonymous',
+        actorName: username || 'desconhecido',
+        actorRole: 'anonymous',
+        action: 'admin.login_failed',
+        flag: 'SECURITY',
+        meta: {
+          ip: clientIp(req),
+          userAgent: String(req.headers['user-agent'] || '').slice(0, 180),
+          remaining,
+        },
+      });
       return res.status(401).json({ error: 'Usuário ou senha inválidos.' });
     }
+
+    clearAuthFailures(lockKey);
 
     const token = signAdminSession({ sub: row.id, username: row.username, role: row.role });
     setAdminSessionCookie(res, token, req);
@@ -1625,6 +1886,90 @@ export function createApp(db: RodaDb) {
     }
   );
 
+  // Gera uma chave de licenca de teste (trial) para um novo motorista.
+  // Corpo: { plan?: 'trial'|'mensal'|..., durationDays?: number, clientName?, clientPhone?, clientEmail?, seats?, priceBrl? }
+  app.post(
+    '/api/admin/licenses/trial',
+    requireAdmin,
+    requireAdminPermission(canManageLicenses),
+    (req: AdminRequest, res) => {
+      const plan = String(req.body?.plan || 'trial');
+      const durationDays = Number(req.body?.durationDays || 7);
+      if (!Number.isFinite(durationDays) || durationDays < 1 || durationDays > 365) {
+        return res.status(400).json({
+          error: 'INVALID_DURATION',
+          message: 'durationDays deve ser entre 1 e 365.',
+        });
+      }
+      const clientName = cleanText(req.body?.clientName, 120) || 'Motorista Teste';
+      const clientPhone = normalizePhone(req.body?.phone ?? req.body?.clientPhone) || null;
+      const clientEmail = cleanText(req.body?.email ?? req.body?.clientEmail, 254).toLowerCase() || null;
+      const seats = Math.max(1, Math.min(10, Number(req.body?.seats || 1)));
+      const priceBrl = Number(req.body?.priceBrl || 0);
+
+      const nowSec = Math.floor(Date.now() / 1000);
+      const expiryTs = nowSec + durationDays * 86400;
+      const { rawKey, keyHash, keyPrefix, keySealed } = generateLicenseKey();
+      const id = crypto.randomUUID();
+      const nowIso = new Date().toISOString();
+      const createdBy = req.admin!.sub;
+
+      db.prepare(
+        `INSERT INTO licenses (id, key_hash, key_sealed, key_prefix, plan, duration_days, seats,
+                              status, bound_devices, bound_at, expiry_ts, revoked, revoked_reason,
+                              client_name, client_phone, client_email, price_brl, discounted_price_brl,
+                              notes, affiliate_id, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'active', '[]', NULL, ?, 0, NULL,
+                 ?, ?, ?, ?, NULL,
+                 'Gerada via teste de licenca (trial)', NULL, ?, ?)`
+      ).run(
+        id,
+        keyHash,
+        keySealed ? 1 : 0,
+        keyPrefix,
+        plan,
+        durationDays,
+        seats,
+        expiryTs,
+        clientName,
+        clientPhone,
+        clientEmail,
+        priceBrl,
+        nowIso,
+        nowIso
+      );
+
+      logAuditEvent(db, {
+        actorId: createdBy,
+        actorName: req.admin!.username,
+        actorRole: req.admin!.role,
+        action: 'license.trial_generated',
+        flag: 'SECURITY',
+        meta: { licenseId: id, keyPrefix, plan, durationDays, seats, clientName },
+      });
+
+      res.status(201).json({
+        ok: true,
+        license: {
+          id,
+          key: rawKey,
+          keyPrefix,
+          plan,
+          durationDays,
+          seats,
+          status: 'active',
+          expiryTs,
+          clientName,
+          clientPhone,
+          clientEmail,
+          priceBrl,
+          createdAt: nowIso,
+        },
+        message: 'Chave de teste gerada. Entregue a chave ao motorista para ele resgatar no app.',
+      });
+    }
+  );
+
   // =========================================================================
   // PLATAFORMAS (/api/admin/platforms)
   // =========================================================================
@@ -1845,18 +2190,14 @@ export function createApp(db: RodaDb) {
 
       const raw = String(req.body?.imageBase64 || '').trim();
       if (!raw) return res.status(400).json({ error: 'Envie a imagem da logo.' });
-      const clean = raw.replace(/^data:image\/[a-zA-Z+]+;base64,/, '').replace(/\s/g, '');
-      const bytes = Buffer.from(clean, 'base64');
-      if (bytes.length === 0) return res.status(400).json({ error: 'Imagem inválida.' });
-      if (bytes.length > 200_000) {
-        return res.status(413).json({ error: 'Logo acima de 200 KB. Use uma imagem menor.' });
+      const decoded = decodeImageBase64(raw, 200_000);
+      if (!decoded) {
+        return res.status(400).json({
+          error: 'Logo inválida. Envie PNG ou JPEG de até 200 KB.',
+        });
       }
-      const isPng = bytes[0] === 0x89 && bytes[1] === 0x50;
-      const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
-      const isWebp = bytes.subarray(0, 4).toString('ascii') === 'RIFF';
-      if (!isPng && !isJpeg && !isWebp) {
-        return res.status(400).json({ error: 'Formato não suportado (use PNG, JPEG ou WEBP).' });
-      }
+      const bytes = decoded.buffer;
+      const clean = raw.replace(/^data:image\/(?:png|jpe?g);base64,/i, '').replace(/\s/g, '');
 
       db.prepare('UPDATE platforms SET logo_b64 = ?, updated_at = ? WHERE id = ?').run(
         clean,
@@ -2939,6 +3280,12 @@ export function createApp(db: RodaDb) {
       if (apkBase64) {
         const cleanB64 = apkBase64.replace(/^data:[^;]+;base64,/, '');
         const buf = Buffer.from(cleanB64, 'base64');
+        if (!isApkBuffer(buf)) {
+          return res.status(400).json({
+            error: 'APK_INVÁLIDO',
+            message: 'O arquivo enviado não é um APK válido (assinatura ZIP/PK ausente).',
+          });
+        }
         sizeBytes = buf.length;
         sha256 = crypto.createHash('sha256').update(buf).digest('hex');
         const dest = path.resolve(UPLOADS_RELEASES_DIR, fileName);
@@ -3446,21 +3793,36 @@ export function createApp(db: RodaDb) {
     res.json({ algorithm: 'Ed25519', publicKeyPem });
   });
 
-  app.post('/api/v1/auth/login', v1Limiter, (req, res) => {
-    const identifier = String(req.body?.identifier || '').trim().toLowerCase();
+  app.post('/api/v1/auth/login', v1Limiter, authLimiter, (req, res) => {
+    const identifier = cleanText(req.body?.identifier, 254).toLowerCase();
     const password = String(req.body?.password || '');
-    const hwidRaw = String(req.body?.hwid || req.body?.hwidHash || 'default-hwid').trim();
-    const hwidHash = hwidRaw.length === 64 ? hwidRaw : sha256Hex(hwidRaw);
-    const deviceCode = req.body?.deviceCode ? String(req.body.deviceCode).trim() : null;
-    const appVersion = req.body?.appVersion ? String(req.body.appVersion).trim() : '2.0.4';
+    const hwidRaw = String(req.body?.hwid || req.body?.hwidHash || '').trim();
+    const hwidHash = hwidRaw ? (hwidRaw.length === 64 ? hwidRaw : sha256Hex(hwidRaw)) : '';
+    const deviceCode = req.body?.deviceCode ? cleanText(req.body.deviceCode, 120) : null;
+    const appVersion = req.body?.appVersion ? cleanText(req.body.appVersion, 32) : '2.0.4';
 
     if (!identifier || !password) {
       return res.status(400).json({ error: 'Identificador e senha obrigatórios.' });
     }
+    if (!hwidRaw) {
+      return res.status(400).json({
+        error: 'HWID_REQUIRED',
+        message: 'Identificador do aparelho (HWID) obrigatório.',
+      });
+    }
+
+    // Bloqueio por força bruta: 5 falhas em 15 min travam o identificador+IP.
+    const lockKey = authFailureKey(identifier, req);
+    const lockMs = authLockRemainingMs(lockKey);
+    if (lockMs > 0) {
+      return res.status(429).json({
+        error: `Muitas tentativas de login. Tente novamente em ${Math.ceil(lockMs / 1000)}s.`,
+      });
+    }
 
     const driver = db
       .prepare(
-        `SELECT id, full_name, username, email, password_hash, role, subscription_plan, subscription_status, active
+        `SELECT id, full_name, username, email, phone, city, password_hash, role, subscription_plan, subscription_status, active
          FROM drivers WHERE lower(username) = ? OR lower(email) = ?`
       )
       .get(identifier, identifier) as
@@ -3469,6 +3831,8 @@ export function createApp(db: RodaDb) {
           full_name: string;
           username: string;
           email: string;
+          phone: string | null;
+          city: string | null;
           password_hash: string;
           role: string;
           subscription_plan: string;
@@ -3478,8 +3842,25 @@ export function createApp(db: RodaDb) {
       | undefined;
 
     if (!driver || !driver.active || !verifyPassword(password, driver.password_hash)) {
+      const remaining = recordAuthFailure(lockKey);
+      console.warn(
+        `[security] falha de login motorista user=${identifier} ip=${clientIp(req)} restam=${remaining}`
+      );
+      logAuditEvent(db, {
+        actorId: 'anonymous',
+        actorName: identifier,
+        actorRole: 'anonymous',
+        action: 'driver.login_failed',
+        flag: 'SECURITY',
+        meta: {
+          ip: clientIp(req),
+          userAgent: String(req.headers['user-agent'] || '').slice(0, 180),
+          remaining,
+        },
+      });
       return res.status(401).json({ error: 'Credenciais de motorista inválidas.' });
     }
+    clearAuthFailures(lockKey);
     if (driver.subscription_status === 'Suspenso') {
       return res.status(403).json({ error: 'Conta suspensa. Contate o suporte RodaNorte.' });
     }
@@ -3487,6 +3868,41 @@ export function createApp(db: RodaDb) {
     const nowIso = new Date().toISOString();
     const nowSec = Math.floor(Date.now() / 1000);
     db.prepare('UPDATE drivers SET last_seen_at = ? WHERE id = ?').run(nowIso, driver.id);
+
+    // -------------------------------------------------------------------------
+    // Uma conta = um aparelho. Se a conta já tem outro celular ativo vinculado,
+    // o login neste novo aparelho é recusado. A troca só acontece via
+    // "Resetar acesso" (que exige a chave RA-...) ou desvinculando no painel.
+    // -------------------------------------------------------------------------
+    const otherDevice = db
+      .prepare(
+        `SELECT hwid_hash FROM devices WHERE driver_id = ? AND hwid_hash != ? AND driver_id IS NOT NULL LIMIT 1`
+      )
+      .get(driver.id, hwidHash) as { hwid_hash: string } | undefined;
+    if (otherDevice) {
+      logAuditEvent(db, {
+        actorId: driver.id,
+        actorName: driver.username,
+        actorRole: 'DRIVER',
+        action: 'driver.login_other_device_blocked',
+        flag: 'SECURITY',
+        meta: { ip: clientIp(req), hwidHash: hwidHash.slice(0, 12) },
+      });
+      return res.status(403).json({
+        error: 'DEVICE_MISMATCH',
+        message:
+          'Esta conta já está vinculada a outro aparelho. No celular novo, toque em "Esqueceu a senha ou trocou de celular? Resetar acesso" e informe a chave RA-... para liberar a troca.',
+      });
+    }
+    const deviceOwner = db
+      .prepare('SELECT driver_id FROM devices WHERE hwid_hash = ?')
+      .get(hwidHash) as { driver_id: string | null } | undefined;
+    if (deviceOwner?.driver_id && deviceOwner.driver_id !== driver.id) {
+      return res.status(403).json({
+        error: 'DEVICE_MISMATCH',
+        message: 'Este aparelho está vinculado a outra conta.',
+      });
+    }
 
     // ---------------------------------------------------------------------
     // Login por licença RA-... (usuário + senha + key). Se a key for enviada,
@@ -3638,9 +4054,17 @@ export function createApp(db: RodaDb) {
     });
   });
 
-  app.post('/api/v1/auth/refresh', v1Limiter, (req, res) => {
+  app.post('/api/v1/auth/refresh', v1Limiter, authLimiter, (req, res) => {
     const refreshToken = String(req.body?.refreshToken || '');
+    const hwidRaw = String(req.body?.hwid || req.body?.hwidHash || '').trim();
     if (!refreshToken) return res.status(400).json({ error: 'refreshToken obrigatório.' });
+    if (!hwidRaw) {
+      return res.status(400).json({
+        error: 'HWID_REQUIRED',
+        message: 'Identificador do aparelho (HWID) obrigatório no refresh.',
+      });
+    }
+    const hwidHash = hwidRaw.length === 64 ? hwidRaw : sha256Hex(hwidRaw);
 
     const row = db
       .prepare(
@@ -3654,6 +4078,21 @@ export function createApp(db: RodaDb) {
       return res.status(401).json({ error: 'Refresh token inválido ou expirado.' });
     }
 
+    // Um aparelho por conta: se o token foi emitido para outro HWID, recusa.
+    if (row.hwid_hash && row.hwid_hash !== hwidHash) {
+      logAuditEvent(db, {
+        actorId: row.driver_id,
+        actorRole: 'DRIVER',
+        action: 'driver.refresh_other_device_blocked',
+        flag: 'SECURITY',
+        meta: { ip: clientIp(req), hwidHash: hwidHash.slice(0, 12) },
+      });
+      return res.status(403).json({
+        error: 'DEVICE_MISMATCH',
+        message: 'Sessão vinculada a outro aparelho. Faça login novamente neste celular.',
+      });
+    }
+
     db.prepare('UPDATE refresh_tokens SET revoked = 1 WHERE id = ?').run(row.id);
 
     const newRefresh = crypto.randomBytes(32).toString('hex');
@@ -3665,14 +4104,32 @@ export function createApp(db: RodaDb) {
       crypto.randomUUID(),
       row.driver_id,
       sha256Hex(newRefresh),
-      row.hwid_hash,
+      hwidHash,
       new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
       nowIso
     );
 
+    // Confirma que o aparelho segue vinculado à conta no cadastro de devices.
+    const otherDevice = db
+      .prepare(
+        `SELECT hwid_hash FROM devices WHERE driver_id = ? AND hwid_hash != ? LIMIT 1`
+      )
+      .get(row.driver_id, hwidHash) as { hwid_hash: string } | undefined;
+    if (otherDevice) {
+      return res.status(403).json({
+        error: 'DEVICE_MISMATCH',
+        message: 'Esta conta já está vinculada a outro aparelho.',
+      });
+    }
+    db.prepare(
+      `INSERT INTO devices (id, driver_id, hwid_hash, last_seen_at, online, created_at)
+       VALUES (?, ?, ?, ?, 1, ?)
+       ON CONFLICT(hwid_hash) DO UPDATE SET driver_id = excluded.driver_id, last_seen_at = excluded.last_seen_at, online = 1`
+    ).run(crypto.randomUUID(), row.driver_id, hwidHash, nowIso, nowIso);
+
     const accessToken = signAppTokenEd25519({
       sub: row.driver_id,
-      hwid: row.hwid_hash || '',
+      hwid: hwidHash,
       portalType: 'DRIVER',
     });
 
@@ -3855,15 +4312,35 @@ export function createApp(db: RodaDb) {
     });
   });
 
-  app.post('/api/v1/auth/register', v1Limiter, (req, res) => {
+  app.post('/api/v1/auth/register', v1Limiter, authLimiter, (req, res) => {
     const hwidRaw = String(req.body?.hwid || req.body?.hwidHash || '').trim();
-    const deviceCode = req.body?.deviceCode ? String(req.body.deviceCode).trim() : null;
-    const username = String(req.body?.username || '').trim().toLowerCase();
+    const deviceCode = req.body?.deviceCode ? cleanText(req.body.deviceCode, 120) : null;
+    const username = cleanText(req.body?.username, 64).toLowerCase();
     const password = String(req.body?.password || '');
-    const fullName = String(req.body?.fullName || '').trim();
+    const fullName = cleanText(req.body?.fullName, 120);
+    const emailRaw = cleanText(req.body?.email, 254).toLowerCase();
+    const phoneDigits = normalizePhone(req.body?.phone);
 
     if (!hwidRaw) {
       return res.status(400).json({ error: 'HWID obrigatório.' });
+    }
+    if (fullName.length < 3) {
+      return res.status(400).json({
+        error: 'FULLNAME_REQUIRED',
+        message: 'Informe seu nome completo.',
+      });
+    }
+    if (!emailRaw || !isValidEmail(emailRaw)) {
+      return res.status(400).json({
+        error: 'EMAIL_INVALID',
+        message: 'Informe um e-mail válido.',
+      });
+    }
+    if (!phoneDigits) {
+      return res.status(400).json({
+        error: 'PHONE_INVALID',
+        message: 'Informe um telefone válido com DDD (somente números, ex.: 69999998888).',
+      });
     }
     if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
       return res.status(400).json({
@@ -3872,10 +4349,22 @@ export function createApp(db: RodaDb) {
           'Usuário deve ter 3 a 32 caracteres (letras sem acento, números, ponto, hífen ou _).',
       });
     }
-    if (password.length < 6) {
+    if (!isStrongPassword(password)) {
       return res.status(400).json({
-        error: 'PASSWORD_TOO_SHORT',
-        message: 'A senha deve ter ao menos 6 caracteres.',
+        error: 'PASSWORD_WEAK',
+        message: 'A senha deve ter ao menos 8 caracteres, com letras e números.',
+      });
+    }
+    // Um aparelho por conta: se este HWID já está preso a outra conta, recusa.
+    const hwidHashEarly = hwidRaw.length === 64 ? hwidRaw : sha256Hex(hwidRaw);
+    const hwidOwner = db
+      .prepare('SELECT driver_id FROM devices WHERE hwid_hash = ?')
+      .get(hwidHashEarly) as { driver_id: string | null } | undefined;
+    if (hwidOwner?.driver_id) {
+      return res.status(403).json({
+        error: 'DEVICE_MISMATCH',
+        message:
+          'Este aparelho já está vinculado a outra conta. Use "Resetar acesso" ou o aparelho original.',
       });
     }
 
@@ -3930,9 +4419,9 @@ export function createApp(db: RodaDb) {
         db.prepare(
           `UPDATE drivers
            SET username = ?, password_hash = ?, full_name = COALESCE(NULLIF(?, ''), full_name),
-               active = 1, subscription_status = 'Ativo', plan_expires_at = COALESCE(?, plan_expires_at)
+               email = ?, phone = ?, active = 1, subscription_status = 'Ativo', plan_expires_at = COALESCE(?, plan_expires_at)
            WHERE id = ?`
-        ).run(username, hashPassword(password), fullName, planExpiresIso, linked.id);
+        ).run(username, hashPassword(password), fullName, emailRaw, phoneDigits, planExpiresIso, linked.id);
         db.prepare('UPDATE refresh_tokens SET revoked = 1 WHERE driver_id = ?').run(linked.id);
         driverId = linked.id;
       } else {
@@ -3945,17 +4434,27 @@ export function createApp(db: RodaDb) {
             message: 'Esse usuário já está em uso. Escolha outro.',
           });
         }
+        const emailTaken = db
+          .prepare('SELECT id FROM drivers WHERE lower(email) = ?')
+          .get(emailRaw) as { id: string } | undefined;
+        if (emailTaken) {
+          return res.status(409).json({
+            error: 'EMAIL_TAKEN',
+            message: 'Este e-mail já está cadastrado em outra conta.',
+          });
+        }
         driverId = crypto.randomUUID();
         db.prepare(
-          `INSERT INTO drivers (id, full_name, username, email, password_hash, role,
+          `INSERT INTO drivers (id, full_name, username, email, phone, password_hash, role,
                                 subscription_plan, subscription_status, plan_expires_at,
                                 active, last_seen_at, created_at)
-           VALUES (?, ?, ?, ?, ?, 'DRIVER', ?, 'Ativo', ?, 1, ?, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, 'DRIVER', ?, 'Ativo', ?, 1, ?, ?)`
         ).run(
           driverId,
           resolvedFullName,
           username,
-          `${username}@motorista.rodanorte.app.br`,
+          emailRaw,
+          phoneDigits,
           hashPassword(password),
           lic.plan,
           planExpiresIso,
@@ -4040,7 +4539,7 @@ export function createApp(db: RodaDb) {
 
     const driverRow = db
       .prepare(
-        `SELECT id, full_name, username, email, subscription_plan, subscription_status
+        `SELECT id, full_name, username, email, phone, subscription_plan, subscription_status
          FROM drivers WHERE id = ?`
       )
       .get(driverId) as {
@@ -4048,6 +4547,7 @@ export function createApp(db: RodaDb) {
       full_name: string;
       username: string;
       email: string;
+      phone: string | null;
       subscription_plan: string;
       subscription_status: string;
     };
@@ -4062,6 +4562,7 @@ export function createApp(db: RodaDb) {
         fullName: driverRow.full_name,
         username: driverRow.username,
         email: driverRow.email,
+        phone: driverRow.phone,
         subscriptionPlan: driverRow.subscription_plan,
         subscriptionStatus: driverRow.subscription_status,
       },
@@ -4418,9 +4919,15 @@ export function createApp(db: RodaDb) {
     let imageBytes = 0;
 
     if (req.body?.imageBase64) {
-      const rawB64 = String(req.body.imageBase64).replace(/^data:image\/\w+;base64,/, '');
-      const buf = Buffer.from(rawB64, 'base64');
-      const saved = saveOfferImageFile(hwid, offerId, 'jpg', buf);
+      const decoded = decodeImageBase64(String(req.body.imageBase64), 4_000_000);
+      if (!decoded) {
+        return res.status(400).json({
+          error: 'IMAGEM_INVÁLIDA',
+          message: 'Envie uma imagem PNG ou JPEG de até 4 MB.',
+        });
+      }
+      const buf = decoded.buffer;
+      const saved = saveOfferImageFile(hwid, offerId, decoded.mime === 'image/png' ? 'png' : 'jpg', buf);
       imagePath = saved.imagePath;
       imageBytes = saved.bytes;
     }
@@ -4860,6 +5367,23 @@ export function createApp(db: RodaDb) {
       console.error('[apk] erro ao servir APK:', err instanceof Error ? err.message : err);
       return res.status(500).json({ error: 'Falha ao obter o APK.' });
     }
+  });
+
+  // =========================================================================
+  // Error handler genérico (ultimo recurso): nunca vaza stack traces internos
+  // nem detalhes do banco para o cliente.
+  // =========================================================================
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('[error]', err instanceof Error ? err.stack || err.message : String(err));
+    res.status(500).json({
+      error: 'INTERNAL_ERROR',
+      message: 'Erro interno do servidor. Tente novamente mais tarde.',
+    });
+  });
+
+  // 404 para rotas nao mapeadas
+  app.use((_req, res) => {
+    res.status(404).json({ error: 'NOT_FOUND', message: 'Rota não encontrada.' });
   });
 
   return app;

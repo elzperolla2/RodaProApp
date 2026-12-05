@@ -91,6 +91,7 @@ fun PerformanceCalendarSection(
     selectedDayOfMonth: Int,
     monthOffset: Int,
     isRealMode: Boolean,
+    preferGrossPrimary: Boolean = false,
     onSelectDay: (Int) -> Unit,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,

@@ -85,6 +85,9 @@ data class RideEvaluationConfig(
     val overlayOpacityPercent: Int = 94,
     val overlayPositionXPercent: Int = 50,
     val overlayPositionYPercent: Int = 14,
+    val overlayScalePercent: Int = 100,
+    val overlayBottomSlots: List<OverlaySlot> = emptyList(),
+    val overlayShowPlatformLogo: Boolean = true,
     val registrationMode: OverlayRegistrationMode = OverlayRegistrationMode.AUTO_REGISTER,
     val profitDisplayMode: ProfitDisplayMode = ProfitDisplayMode.NET_VALUE,
     val evaluationCriterion: EvaluationCriterion = EvaluationCriterion.AUTOMATIC,
@@ -96,6 +99,8 @@ data class RideEvaluationConfig(
     val greatPerKmBrl: Double = 2.80,
     val badPerKmBrl: Double = 1.30,
     val targetPerHourBrl: Double = 45.0,
+    val goodPerHourBrl: Double = 65.0,
+    val badPerHourBrl: Double = 30.0,
     val dailyGoalBrl: Double = 200.0,
     val monthlyGoalBrl: Double = 5200.0,
     val plannedWorkDaysPerMonth: Int = 26,
@@ -106,13 +111,38 @@ data class RideEvaluationConfig(
     val robotMinPerHourBrl: Double = 50.0,
     val robotMinFareBrl: Double = 10.0,
     val robotMaxPickupKm: Double = 3.0,
+    val robotMinPassengerRating: Double = 4.50,
     val robotBlockBadNeighborhood: Boolean = true,
+    val robotBlockUnknownNeighborhood: Boolean = true,
+    val robotRequireCompleteOfferData: Boolean = true,
     val floatingBotBubbleEnabled: Boolean = false,
     val adminScreenCaptureAuthorized: Boolean = true,
     /** Aceitar a proxima oferta durante a corrida se estiver no caminho. */
     val enrouteEnabled: Boolean = false,
+    val referenceFuelPriceBrl: Double = 5.80,
+    val targetKmEfficiencyPercent: Double = 80.0,
+    val badPassengerRating: Double = 4.30,
+    val goodPassengerRating: Double = 4.80,
+    val monitoredPlatforms: Set<String> = emptySet(),
     val platformModeOverrides: Map<String, PlatformBotMode> = emptyMap()
-)
+) {
+    /** Verifica se uma plataforma está habilitada no monitoramento do semáforo/robô. */
+    fun isPlatformMonitored(platformId: String): Boolean {
+        if (monitoredPlatforms.isEmpty()) return true
+        return monitoredPlatforms.contains(platformId.trim().lowercase())
+    }
+}
+
+/** Slots exibidos na linha inferior do cartão do semáforo. */
+enum class OverlaySlot(val label: String) {
+    FARE("Valor"),
+    PROFIT("Lucro"),
+    PER_KM("R$/km"),
+    PER_HOUR("R$/h"),
+    PICKUP_KM("Embarque"),
+    TRIP_KM("Viagem"),
+    DESTINATION("Destino")
+}
 
 data class ParsedRideOffer(
     val platform: RidePlatform,
@@ -126,7 +156,9 @@ data class ParsedRideOffer(
     val etaEstimated: Boolean = false,
     val rawNodes: List<String> = emptyList(),
     /** R$/km que a propria plataforma imprimiu no card (para conferir a leitura). */
-    val displayedRatePerKm: Double? = null
+    val displayedRatePerKm: Double? = null,
+    /** Nota do passageiro lida no card da oferta (quando disponível). */
+    val passengerRating: Double? = null
 )
 
 data class MatchedNeighborhood(

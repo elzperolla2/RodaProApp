@@ -42,6 +42,7 @@ internal data class OverlayRenderSpec(
     val autoAccepted: Boolean,
     val style: SemaphoreOverlayStyle,
     val opacityPercent: Int,
+    val scalePercent: Int = 100,
     val positionXPercent: Int,
     val positionYPercent: Int,
     val targetPerKmBrl: Double,

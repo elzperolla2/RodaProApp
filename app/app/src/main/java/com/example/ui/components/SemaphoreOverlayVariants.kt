@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.RidePlatform
 import com.example.core.network.PlatformLogoCache
 import com.example.domain.rides.OverlayRegistrationMode
+import com.example.domain.rides.OverlaySlot
 import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RideEvaluationResult
@@ -592,5 +593,63 @@ internal fun DismissIcon(onDismiss: () -> Unit) {
             tint = TextMuted,
             modifier = Modifier.size(15.dp)
         )
+    }
+}
+
+/**
+ * Linha de caixinhas com os slots inferiores configurados no cartão do semáforo.
+ */
+@Composable
+internal fun OverlaySlotBoxesRow(
+    slots: List<OverlaySlot>,
+    fareBrl: Double,
+    durationMinutes: Int,
+    destinationText: String,
+    evaluation: RideEvaluationResult,
+    profitText: String,
+    accent: Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        slots.forEach { slot ->
+            val (label, value) = when (slot) {
+                OverlaySlot.FARE -> slot.label to RodaFormatters.brl(fareBrl)
+                OverlaySlot.PROFIT -> slot.label to profitText
+                OverlaySlot.PER_KM -> slot.label to "R$ ${"%.2f".format(evaluation.earningsPerKm).replace('.', ',')}/km"
+                OverlaySlot.PER_HOUR -> slot.label to "R$ ${"%.0f".format(evaluation.earningsPerHour)}/h"
+                OverlaySlot.PICKUP_KM -> slot.label to "${"%.1f".format(evaluation.totalDistanceKm).replace('.', ',')}km"
+                OverlaySlot.TRIP_KM -> slot.label to if (durationMinutes > 0) "${durationMinutes}min" else "—"
+                OverlaySlot.DESTINATION -> slot.label to evaluation.destinationNeighborhood.name.ifBlank {
+                    destinationText.ifBlank { "Monitorado" }
+                }
+            }
+            Surface(
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(10.dp),
+                color = MidnightBg.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                        color = TextMuted,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
 }
