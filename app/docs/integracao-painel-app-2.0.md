@@ -7,8 +7,12 @@ Documento curto do que foi ligado no app para conversar com o painel novo
 
 - A tela de login (`ui/login/LoginScreen.kt`) começa pela **chave de licença**
   (`RA-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`), exibida no portal do Motorista.
-- Ao validar, o app chama `POST /api/v1/auth/license-check` e decide o próximo
-  passo:
+- Na própria tela inicial, o botão **JÁ TENHO CONTA — ENTRAR SEM CHAVE** abre o
+  login direto para quem já vinculou este celular. O servidor só aceita sem
+  chave quando o `hwid` já pertence ao mesmo motorista; caso contrário responde
+  `409 LICENSE_REQUIRED` e o app pede a chave.
+- Ao validar a chave, o app chama `POST /api/v1/auth/license-check` e decide o
+  próximo passo:
   - aparelho ainda sem conta → formulário de cadastro (nome, e-mail, WhatsApp,
     usuário e senha);
   - aparelho já vinculado e conta existente → formulário de usuário + senha;
@@ -76,6 +80,6 @@ APK gerado em `app/build/outputs/apk/debug/app-debug.apk`.
   - consulta `/api/v1/app/latest` e compara com o `versionCode` instalado;
   - baixa o APK por HTTPS, valida SHA-256 e abre o instalador via `FileProvider`;
   - pede a permissão “Instalar apps desconhecidos” quando necessário.
-- Versão atual deste build: `versionCode 272` / `versionName 2.8.21`.
-- A release correspondente (`RodaNorte-272.apk`) está publicada no painel.
+- Versão atual deste build: `versionCode 273` / `versionName 2.8.22`.
+- A release correspondente (`RodaNorte-273.apk`) está publicada no painel.
 

@@ -48,6 +48,8 @@ data class LoginUiState(
     val licenseNeedsRegistration: Boolean = false,
     // Quem já tem conta pode entrar com usuário/senha em vez de criar outra.
     val isExistingAccountLogin: Boolean = false,
+    // Entrada direta, sem chave, para quem já vinculou este celular.
+    val isKeylessLogin: Boolean = false,
     val verifiedKeyPrefix: String = "",
     val verifiedDriverUsername: String = "",
     val verifiedDriverName: String = "",
@@ -84,14 +86,20 @@ enum class LoginPrimaryAction {
 val LoginUiState.showsRegistrationForm: Boolean
     get() = isLicenseVerified && licenseNeedsRegistration && !deviceConflict && !isExistingAccountLogin
 
-/** Formulário de usuário + senha: aparelho já vinculado ou "já tenho conta". */
+/** Formulário de usuário + senha: aparelho já vinculado, login sem chave ou "já tenho conta". */
 val LoginUiState.showsCredentialForm: Boolean
-    get() = isLicenseVerified && !deviceConflict && (!licenseNeedsRegistration || isExistingAccountLogin)
+    get() = if (deviceConflict) {
+        false
+    } else if (!isLicenseVerified) {
+        isKeylessLogin
+    } else {
+        !licenseNeedsRegistration || isExistingAccountLogin
+    }
 
 val LoginUiState.primaryAction: LoginPrimaryAction
     get() = when {
         deviceConflict -> LoginPrimaryAction.REVALIDATE
-        !isLicenseVerified -> LoginPrimaryAction.VERIFY_LICENSE
+        !isLicenseVerified && !isKeylessLogin -> LoginPrimaryAction.VERIFY_LICENSE
         showsRegistrationForm -> LoginPrimaryAction.CREATE_ACCOUNT
         else -> LoginPrimaryAction.LOGIN
     }
@@ -191,6 +199,7 @@ class LoginViewModel(
                 isLicenseVerified = false,
                 licenseNeedsRegistration = false,
                 isExistingAccountLogin = false,
+                isKeylessLogin = false,
                 deviceConflict = false,
                 deviceConflictOwner = "",
                 verifiedKeyPrefix = "",
@@ -215,20 +224,25 @@ class LoginViewModel(
     fun submitLogin() {
         val snapshot = _localState.value
         if (snapshot.isLoading) return
-        if (!snapshot.isLicenseVerified) {
+        if (!snapshot.isLicenseVerified && !snapshot.isKeylessLogin) {
             verifyLicenseKey()
             return
         }
-        if (snapshot.licenseNeedsRegistration && !snapshot.isExistingAccountLogin) {
+        if (snapshot.isLicenseVerified &&
+            snapshot.licenseNeedsRegistration &&
+            !snapshot.isExistingAccountLogin
+        ) {
             submitRegistration()
             return
         }
-        if (snapshot.licenseNeedsRegistration &&
-            (snapshot.identifier.isBlank() || snapshot.password.isBlank())
-        ) {
+        if (snapshot.identifier.isBlank() || snapshot.password.isBlank()) {
             _localState.update {
                 it.copy(
-                    errorMessage = "Informe o usuário e a senha da conta que você já usa."
+                    errorMessage = if (snapshot.isKeylessLogin) {
+                        "Informe o usuário e a senha da sua conta para entrar."
+                    } else {
+                        "Informe o usuário e a senha da conta que você já usa."
+                    }
                 )
             }
             return
@@ -240,7 +254,7 @@ class LoginViewModel(
                 val result = authRepository.loginWithCredentials(
                     identifier = snapshot.identifier,
                     password = snapshot.password,
-                    licenseKey = snapshot.licenseKey
+                    licenseKey = if (snapshot.isKeylessLogin) null else snapshot.licenseKey
                 )
             ) {
                 is AuthResult.Success -> {
@@ -313,6 +327,37 @@ class LoginViewModel(
         }
     }
 
+    /** Entrada direta sem chave para quem já vinculou este celular à conta. */
+    fun switchToKeylessLogin() {
+        _localState.update {
+            it.copy(
+                isKeylessLogin = true,
+                licenseKey = "",
+                isLicenseVerified = false,
+                licenseNeedsRegistration = false,
+                isExistingAccountLogin = false,
+                deviceConflict = false,
+                deviceConflictOwner = "",
+                registrationError = null,
+                password = "",
+                errorMessage = null,
+                infoMessage = null
+            )
+        }
+    }
+
+    /** Volta para a ativação do aparelho com a chave de licença. */
+    fun switchToLicenseActivation() {
+        _localState.update {
+            it.copy(
+                isKeylessLogin = false,
+                password = "",
+                errorMessage = null,
+                infoMessage = null
+            )
+        }
+    }
+
     // ---------------------------------------------------------------------
     // Resgate da chave: valida -> cria usuário + senha (confirmação) -> entra
     // ---------------------------------------------------------------------
@@ -339,6 +384,7 @@ class LoginViewModel(
                     isLicenseVerified = false,
                     licenseNeedsRegistration = false,
                     isExistingAccountLogin = false,
+                    isKeylessLogin = false,
                     registrationError = null
                 )
             }
@@ -353,6 +399,7 @@ class LoginViewModel(
                             isLicenseVerified = true,
                             licenseNeedsRegistration = result.needsRegistration && !result.deviceConflict,
                             isExistingAccountLogin = false,
+                            isKeylessLogin = false,
                             deviceConflict = result.deviceConflict,
                             deviceConflictOwner = if (result.deviceConflict) owner else "",
                             verifiedKeyPrefix = result.keyPrefix,
@@ -639,6 +686,7 @@ class LoginViewModel(
                             isLicenseVerified = false,
                             licenseNeedsRegistration = false,
                             isExistingAccountLogin = false,
+                            isKeylessLogin = false,
                             verifiedKeyPrefix = "",
                             verifiedDriverUsername = "",
                             verifiedDriverName = "",

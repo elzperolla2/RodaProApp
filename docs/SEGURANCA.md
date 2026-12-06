@@ -19,6 +19,7 @@ Este relatório documenta as proteções de segurança aplicadas ao app+painel a
 ### 2.1 Login de motorista (app → painel)
 
 - **Endpoint:** `POST /api/v1/auth/login`
+- **Login sem chave:** quando `licenseKey` não é enviada, o servidor só aceita se o HWID já estiver vinculado ao mesmo motorista. Caso contrário → `409 LICENSE_REQUIRED`; a chave continua obrigatória para ativar aparelho novo/desvinculado.
 - **Rate limit:** `v1Limiter` + `authLimiter` (20 tentativas / 5 min por IP).
 - **Bloqueio por força bruta:** 5 falhas em 15 min bloqueiam o identificador+IP por 15 min. Chave de bloqueio = `ip + identificador`.
 - **HWID obrigatório:** todo login deve enviar o identificador de hardware do aparelho. Sem HWID → `400 HWID_REQUIRED`.

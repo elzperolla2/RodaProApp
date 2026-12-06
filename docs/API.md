@@ -14,7 +14,7 @@ chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `h
 
 | Método | Rota | Descrição |
 |---|---|---|
-| POST | `/auth/login` | Login com `user`/`password`, `licenseKey` (opcional) e `hwid` |
+| POST | `/auth/login` | Login com `user`/`password`, `hwid` e `licenseKey` (opcional). Sem chave, só aceita aparelho já vinculado à conta; aparelho novo/desvinculado recebe `409 LICENSE_REQUIRED` |
 | POST | `/auth/refresh` | Renova tokens Ed25519 |
 | POST | `/auth/logout` | Encerra a sessão |
 | POST | `/auth/register` | Cadastro de motorista a partir de `licenseKey`, `hwid`, `fullName`, `email`, `phone` (WhatsApp com DDD, obrigatório), `username` (único) e `password`; ao concluir, vincula licença + aparelho + motorista, cria os vínculos com o catálogo ativo de plataformas e devolve a sessão |

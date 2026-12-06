@@ -4135,6 +4135,16 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     // Sem key o login segue apenas com conta (compatibilidade / contas de teste).
     // ---------------------------------------------------------------------
     const licenseKeyRaw = String(req.body?.licenseKey || req.body?.key || '').trim();
+    // Login sem chave: só para aparelho que já está vinculado a esta conta.
+    // Aparelho novo/desvinculado precisa da chave RA-... para ser ativado;
+    // isso evita pular a licença e o limite de aparelhos.
+    if (!licenseKeyRaw && deviceOwner?.driver_id !== driver.id) {
+      return res.status(409).json({
+        error: 'LICENSE_REQUIRED',
+        message:
+          'Este aparelho ainda não está vinculado à sua conta. Informe a chave de licença para ativá-lo.',
+      });
+    }
     let licensePrefix: string | null = null;
     let licensePlan: string | null = null;
     let licenseExpiryTs: number | null = null;

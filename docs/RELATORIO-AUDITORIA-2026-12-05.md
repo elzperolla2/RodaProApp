@@ -1080,3 +1080,41 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 - `docs/evidence/2026-12-06/login-conta-existente/README.md`
 - `docs/evidence/2026-12-06/login-conta-existente/index.html`
 - 3 capturas em `docs/evidence/2026-12-06/login-conta-existente/`.
+
+## 33. Login sem chave na tela inicial — APK 273 (2026-12-06)
+
+### Fluxo
+
+- A tela inicial passou a ter o botão **JÁ TENHO CONTA — ENTRAR SEM CHAVE**.
+- O botão abre usuário + senha sem pedir a chave; **ATIVAR APARELHO COM CHAVE**
+  volta para a ativação normal.
+- O backend só aceita o login sem chave quando o `hwid` já pertence ao mesmo
+  motorista. Aparelho novo/desvinculado recebe `409 LICENSE_REQUIRED` e o app
+  mostra a mensagem pedindo a chave.
+- A regra evita pular licença e limite de aparelhos: o vínculo continua sendo
+  feito pela chave ou pelo ADM.
+
+### Validação
+
+- Login sem chave antes do vínculo: recusado com a mensagem de aparelho não
+  vinculado; nenhum device foi criado.
+- Após vincular `RA-SP289` ao `teste.emulador`, o login sem chave entrou na Home.
+- Painel confirmou HWID `b1e868…c05f6` na conta e na licença, status `active`.
+- `gradlew test`: 73 testes JVM, 0 falhas. `gradlew lint` e
+  `:app:assembleRelease` passaram. Painel: 14 testes e `tsc --noEmit` passaram.
+- O teste de login com chave do painel ganhou os casos: sem chave e sem vínculo
+  → 409; depois do vínculo → 200.
+
+### Build
+
+- `versionCode` 273 / `versionName` 2.8.22.
+- APK release: 19.067.070 bytes, SHA-256
+  `1e278a4d69dfe0413f7e9223f12271807c30b0b1a8ceb96d9640927ff8682edb`.
+- Release publicada no painel e servida por `/api/v1/app/latest.apk`.
+- Assinatura igual à 271/272, permitindo atualização por cima.
+
+### Evidências
+
+- `docs/evidence/2026-12-06/login-sem-chave/README.md`
+- `docs/evidence/2026-12-06/login-sem-chave/index.html`
+- 4 capturas em `docs/evidence/2026-12-06/login-sem-chave/`.

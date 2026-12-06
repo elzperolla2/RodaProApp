@@ -125,6 +125,8 @@ fun LoginScreen(
     onRegistrationPasswordConfirmChanged: (String) -> Unit = {},
     onSwitchToExistingAccountLogin: () -> Unit = {},
     onSwitchToRegistration: () -> Unit = {},
+    onSwitchToKeylessLogin: () -> Unit = {},
+    onSwitchToLicenseActivation: () -> Unit = {},
     onBiometricSuccess: () -> Unit,
     onBiometricError: (String) -> Unit,
     onBiometricNotReady: () -> Unit,
@@ -365,7 +367,7 @@ fun LoginScreen(
                             .padding(if (compact) 16.dp else 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        if (!uiState.isLicenseVerified) {
+                        if (!uiState.isLicenseVerified && !uiState.isKeylessLogin) {
                             Text(
                                 text = "Ative seu aparelho",
                                 style = MaterialTheme.typography.headlineSmall.copy(
@@ -433,6 +435,25 @@ fun LoginScreen(
                                     cursorColor = RodaYellow
                                 )
                             )
+                        } else if (uiState.isKeylessLogin && !uiState.isLicenseVerified) {
+                            Text(
+                                text = "Entrar na sua conta",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
+                                color = TextPrimary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Use o usuário e a senha que você já cadastrou neste celular.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(if (compact) 10.dp else 14.dp))
                         } else {
                             VerifiedKeyBanner(
                                 keyPrefix = uiState.verifiedKeyPrefix,
@@ -709,22 +730,24 @@ fun LoginScreen(
                         } else if (credentialForm) {
                             // 2) Conta já criada: entra com usuário + senha
                             Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "Acesse sua conta",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TextPrimary,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            if (uiState.licenseNeedsRegistration) {
-                                Spacer(modifier = Modifier.height(2.dp))
+                            if (uiState.isLicenseVerified) {
                                 Text(
-                                    text = "Use o usuário e a senha que você já cadastrou. A chave validada será vinculada a este aparelho.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondary,
+                                    text = "Acesse sua conta",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = TextPrimary,
                                     modifier = Modifier.fillMaxWidth()
                                 )
+                                if (uiState.licenseNeedsRegistration) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Use o usuário e a senha que você já cadastrou. A chave validada será vinculada a este aparelho.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
 
                             OutlinedTextField(
                                 value = uiState.identifier,
@@ -898,6 +921,36 @@ fun LoginScreen(
                                 onClick = {
                                     focusManager.clearFocus()
                                     onSwitchToExistingAccountLogin()
+                                }
+                            )
+                        } else if (!uiState.isLicenseVerified && !uiState.isKeylessLogin) {
+                            Spacer(modifier = Modifier.height(if (compact) 8.dp else 10.dp))
+                            LoginModeSwitchButton(
+                                text = "JÁ TENHO CONTA — ENTRAR SEM CHAVE",
+                                enabled = !uiState.isLoading && !isLockedOut,
+                                testTag = "login_switch_to_keyless",
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onSwitchToKeylessLogin()
+                                }
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Use esta opção se este celular já está vinculado à sua conta.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else if (!uiState.isLicenseVerified && uiState.isKeylessLogin) {
+                            Spacer(modifier = Modifier.height(if (compact) 8.dp else 10.dp))
+                            LoginModeSwitchButton(
+                                text = "ATIVAR APARELHO COM CHAVE",
+                                enabled = !uiState.isLoading && !isLockedOut,
+                                testTag = "login_switch_to_license",
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onSwitchToLicenseActivation()
                                 }
                             )
                         } else if (credentialForm && uiState.licenseNeedsRegistration) {

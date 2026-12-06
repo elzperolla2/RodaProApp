@@ -15,7 +15,8 @@ import org.junit.Test
  * - sem chave validada, só existe a verificação;
  * - aparelho novo pede cadastro;
  * - aparelho já vinculado abre direto o login;
- * - "Já tenho conta" troca o cadastro pelo login, sem perder a chave validada.
+ * - "Já tenho conta" troca o cadastro pelo login, sem perder a chave validada;
+ * - o login sem chave fica disponível para aparelho já vinculado.
  */
 class LoginFlowUnitTests {
 
@@ -26,6 +27,15 @@ class LoginFlowUnitTests {
         assertFalse(state.showsRegistrationForm)
         assertFalse(state.showsCredentialForm)
         assertEquals(LoginPrimaryAction.VERIFY_LICENSE, state.primaryAction)
+    }
+
+    @Test
+    fun `login sem chave mostra credenciais sem pedir licenca`() {
+        val state = LoginUiState(isKeylessLogin = true)
+
+        assertFalse(state.showsRegistrationForm)
+        assertTrue(state.showsCredentialForm)
+        assertEquals(LoginPrimaryAction.LOGIN, state.primaryAction)
     }
 
     @Test

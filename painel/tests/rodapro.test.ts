@@ -256,12 +256,27 @@ test('API End-to-End: Bootstrap, RBAC, Licenças, Sync Idempotente, Isolamento e
     assert.equal(drvBRes.status, 201);
     const drvB = (await drvBRes.json()) as { id: string };
 
+    // Licença própria do Motorista A: o login sem chave só vale para
+    // aparelho já vinculado, então o primeiro acesso usa a chave.
+    const licForA = await fetch(`${baseUrl}/api/admin/licenses`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        Cookie: cookieHeader,
+      },
+      body: JSON.stringify({ plan: 'monthly', clientName: 'Motorista A' }),
+    });
+    assert.equal(licForA.status, 201);
+    const licForAData = (await licForA.json()) as { rawKey: string };
+
     const loginA = await fetch(`${baseUrl}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         identifier: 'motorista.a',
         password: 'DriverPass123!',
+        licenseKey: licForAData.rawKey,
         hwid: 'hwid-motorista-a',
       }),
     });
@@ -640,6 +655,23 @@ test('Login com chave de licenca: vincula aparelho, heartbeat e bloqueio imediat
     assert.equal(createDriver.status, 201);
 
     const hwid = 'a'.repeat(64);
+
+    // Sem chave e sem vínculo: exige a chave e não cria o device.
+    const keylessBefore = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        identifier: 'motorista.key',
+        password: 'DriverPass123!',
+        hwid,
+      }),
+    });
+    assert.equal(keylessBefore.status, 409);
+    assert.equal(
+      ((await keylessBefore.json()) as { error: string }).error,
+      'LICENSE_REQUIRED'
+    );
+
     const login = await fetch(`${baseUrl}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -662,6 +694,20 @@ test('Login com chave de licenca: vincula aparelho, heartbeat e bloqueio imediat
       .prepare('SELECT license_key_prefix FROM devices WHERE hwid_hash = ?')
       .get(hwid) as { license_key_prefix: string } | undefined;
     assert.ok(device?.license_key_prefix);
+
+    // Com o aparelho já vinculado, o mesmo login funciona sem a chave.
+    const keylessAfter = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        identifier: 'motorista.key',
+        password: 'DriverPass123!',
+        hwid,
+      }),
+    });
+    assert.equal(keylessAfter.status, 200);
+    const keylessData = (await keylessAfter.json()) as { accessToken: string };
+    assert.ok(keylessData.accessToken);
 
     const before = await fetch(`${baseUrl}/api/v1/report`, {
       method: 'POST',
