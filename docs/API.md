@@ -34,7 +34,7 @@ chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `h
 | POST | `/rides/sync` | Sincroniza corridas; envia `rideState` e grava `status=tocada` para oferta detectada e `aceita` após confirmação (upsert idempotente por `driverId + localId`) |
 | POST | `/offer` | Envia captura de oferta (offline por padrão; exige `diagnostic_on`) |
 | POST | `/captures` | Envia print do card (oferta/pós-aceite) para o painel; CSV/print é usado só para cadastro/validação de plataforma |
-| POST | `/platform-candidates` | Envia um card de package ainda não cadastrado (`packageName`, `appLabel`, texto, valores e print opcional). O ADM cadastra a plataforma no painel |
+| POST | `/platform-candidates` | Envia um card de package ainda não cadastrado (`packageName`, `appLabel`, texto, valores e print opcional). O app não mostra overlay nem registra corrida nesse caso: apenas envia o candidato para o ADM cadastrar a plataforma |
 | GET | `/mural` | Mural de recados |
 | GET | `/notifications` | Notificações |
 | GET | `/platforms` | Catálogo dinâmico de plataformas cadastradas no painel; começa vazio (nenhuma plataforma embutida) |

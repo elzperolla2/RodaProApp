@@ -238,6 +238,26 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 val offer = gated.offer
                 if (isDuplicateOrTooSoon(spec.id, offer)) return
 
+                // Package ainda não cadastrado: não mostra overlay nem cria
+                // corrida local. Apenas manda texto/print para o ADM cadastrar
+                // a plataforma. O overlay é exclusivo das plataformas que já
+                // estão no catálogo do painel.
+                if (isCandidateSpec(spec)) {
+                    registerCandidateIfNeeded(spec, offer, container)
+                    captureAndUpload(
+                        platformName = spec.name,
+                        fareBrl = offer.fareBrl,
+                        totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                        durationMinutes = offer.durationMinutes,
+                        action = "CANDIDATA_PLATAFORMA",
+                        reason = "Package desconhecido; aguardando cadastro no painel",
+                        candidatePackage = spec.packageName,
+                        candidateAppLabel = spec.name,
+                        candidateRawText = offer.rawText
+                    )
+                    return
+                }
+
                 scope.launch {
                     val session = container.authRepository.activeSessionFlow.firstOrNull()
                         ?: return@launch
@@ -882,6 +902,21 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         container: AppContainer,
         runtime: RobotRuntimeController
     ) {
+        if (isCandidateSpec(spec)) {
+            registerCandidateIfNeeded(spec, offer, container)
+            captureAndUpload(
+                platformName = spec.name,
+                fareBrl = offer.fareBrl,
+                totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                durationMinutes = offer.durationMinutes,
+                action = "CANDIDATA_PLATAFORMA",
+                reason = "Package desconhecido detectado pelo gate flexível",
+                candidatePackage = spec.packageName,
+                candidateAppLabel = spec.name,
+                candidateRawText = offer.rawText
+            )
+            return
+        }
         scope.launch {
             val driverId = container.authRepository.activeSessionFlow.firstOrNull()?.driver?.id
                 ?: return@launch
@@ -892,7 +927,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     promoteImmediatelyIfRobotAccepts = false
                 )
             }.getOrNull() ?: return@launch
-            registerCandidateIfNeeded(spec, offer, container)
             runtime.recordCapture(
                 platformName = spec.name,
                 fareBrl = offer.fareBrl,

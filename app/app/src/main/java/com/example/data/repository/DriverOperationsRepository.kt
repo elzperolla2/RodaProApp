@@ -627,16 +627,11 @@ class DriverOperationsRepository(
     }
 
     suspend fun deleteRide(rideId: Long): OperationFeedback {
-        // Corridas que apenas "tocaram" (detectadas/ofertadas) ficam no
-        // historico e NAO podem ser apagadas. So corridas confirmadas
-        // (REGISTRADA) podem ser removidas, ex.: aceite por engano ou cancelada.
+        // O motorista pode apagar qualquer registro local, inclusive ofertas
+        // "tocadas" que entraram por engano (ex.: texto de conversa lido como
+        // card). Corridas confirmadas continuam no painel para auditoria.
         val ride = rideDao.getRideById(rideId)
             ?: return OperationFeedback.Error("Corrida nao encontrada.")
-        if (ride.rideState == RideRecordState.TOCADA.name) {
-            return OperationFeedback.Error(
-                "Corridas detectadas ficam fixas no historico e nao podem ser apagadas."
-            )
-        }
         rideDao.deleteRideById(rideId)
         return OperationFeedback.Success("Corrida removida.")
     }

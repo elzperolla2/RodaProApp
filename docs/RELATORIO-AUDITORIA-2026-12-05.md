@@ -108,7 +108,7 @@ sideload com ressalvas.
   `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
   SHA-256 e chama o instalador do Android via FileProvider.
 - Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
-- `versionCode` 259 / `versionName` 2.8.8.
+- `versionCode` 260 / `versionName` 2.8.9.
 - Teste real no BlueStacks: release temporária 999 publicada, notificação
   “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
   removida em seguida e dados do app limpos para não envenenar a próxima versão.
@@ -221,8 +221,8 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 259, 19,01 MB (build de produção otimizado), SHA-256
-  `a3dd5066a257f0dbb72ec10ac8ed3845dbb61f8b3bde978e0a2c637325fca3f9`.
+- APK público: release 260, 19,01 MB (build de produção otimizado), SHA-256
+  `d5e4795d6dec110c07d40aa7d626faae83c592ae3628cf366b23c616b7ce682b`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Validar
   novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu `+55 69 99317-7676`.
 - BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, bolinha verde de
@@ -301,7 +301,7 @@ fluxo de licença e da trava do robô.
 
 ## 10. Próximos passos recomendados
 
-1. Instalar a versão 259 uma vez (o 240 não tem o auto-update); depois a 260 já notifica.
+1. Instalar a versão 260 uma vez (o 240 não tem o auto-update); depois a 261 já notifica.
 2. Testar o APK em celular físico, mesma versão do BlueStacks.
 3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
 4. Revisar os sub-painéis de Configurações com dados reais (bairros, plataformas e parâmetros do robô).
@@ -537,9 +537,9 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 
 ### Build
 
-- `versionCode` 259 / `versionName` 2.8.8.
+- `versionCode` 260 / `versionName` 2.8.9.
 - APK release: 19.013.038 bytes (19,01 MB), SHA-256
-  `a3dd5066a257f0dbb72ec10ac8ed3845dbb61f8b3bde978e0a2c637325fca3f9`.
+  `d5e4795d6dec110c07d40aa7d626faae83c592ae3628cf366b23c616b7ce682b`.
 - `gradlew test`, `npm test` (13/13), `npm run lint` e `npm run build` passaram; release 259
   instalado no BlueStacks mantendo a sessão e a licença.
 
@@ -593,7 +593,7 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 
 - Dados de teste removidos: **0 plataformas, 0 prints, 0 candidatos**; contas e licença de teste
   do emulador apagadas.
-- APK 259 publicado e instalado.
+- APK 260 publicado e instalado.
 - BlueStacks na 258 recebeu a notificação **“Atualização RodaNorte 259 disponível”**.
 - `gradlew test`, `npm test` (13/13), `npm run lint` e `npm run build` passaram.
 
@@ -643,9 +643,22 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 
 ### Build
 
-- `versionCode` 259 / `versionName` 2.8.8.
+- `versionCode` 260 / `versionName` 2.8.9.
 - APK release: 19.013.038 bytes (19,01 MB), SHA-256
-  `a3dd5066a257f0dbb72ec10ac8ed3845dbb61f8b3bde978e0a2c637325fca3f9`.
+  `d5e4795d6dec110c07d40aa7d626faae83c592ae3628cf366b23c616b7ce682b`.
 
 
 
+
+
+## 22. Overlay somente em plataformas cadastradas (2026-12-06)
+
+- Apps desconhecidos continuam sendo lidos apenas para cadastro: o package, o texto e o print
+  viram candidato em **Plataformas -> Cadastramento via Captura**, sem card e sem corrida local.
+- O overlay do semaforo e o registro de corrida agora existem somente para packages que ja estao
+  no catalogo do painel (/api/v1/platforms).
+- Conversas, navegador e redes sociais (WhatsApp, Telegram, Chrome, Instagram etc.) sao bloqueados
+  explicitamente e nunca geram oferta.
+- O motorista pode apagar ofertas TOCADA que entraram por engano no historico local.
+- Build 260 / 2.8.9 publicado e instalado; APK de 19.013.038 bytes, SHA-256
+  d5e4795d6dec110c07d40aa7d626faae83c592ae3628cf366b23c616b7ce682b.

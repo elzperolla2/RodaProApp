@@ -1887,6 +1887,24 @@ class RodaNorteDomainUnitTests {
                 spec = null
             )
         )
+        assertFalse(
+            OfferWindowPolicy.shouldReadOffer(
+                isNotificationEvent = false,
+                activeWindowPackage = "com.whatsapp",
+                eventPackage = "com.whatsapp",
+                ownPackage = own,
+                spec = null
+            )
+        )
+        assertFalse(
+            OfferWindowPolicy.shouldReadOffer(
+                isNotificationEvent = false,
+                activeWindowPackage = "com.android.chrome",
+                eventPackage = "com.android.chrome",
+                ownPackage = own,
+                spec = null
+            )
+        )
     }
 
     @Test

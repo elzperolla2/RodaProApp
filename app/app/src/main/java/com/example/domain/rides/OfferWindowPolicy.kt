@@ -26,8 +26,35 @@ object OfferWindowPolicy {
         "com.android.vending"
     )
 
-    private fun isBlockedWindow(pkg: String): Boolean =
-        BLOCKED_PACKAGE_PREFIXES.any { pkg == it || pkg.startsWith("$it.") }
+    /** Apps de conversa/navegador/social que nunca são oferta de corrida. */
+    private val BLOCKED_PACKAGE_KEYWORDS = listOf(
+        "whatsapp",
+        "telegram",
+        "messenger",
+        "instagram",
+        "facebook",
+        "chrome",
+        "browser",
+        "youtube",
+        "gmail",
+        "outlook",
+        "teams",
+        "discord",
+        "linkedin",
+        "twitter",
+        "tiktok",
+        "kwai",
+        "netflix",
+        "spotify",
+        "android.mms",
+        "google.android.gm"
+    )
+
+    private fun isBlockedWindow(pkg: String): Boolean {
+        val lower = pkg.lowercase()
+        if (BLOCKED_PACKAGE_PREFIXES.any { lower == it || lower.startsWith("$it.") }) return true
+        return BLOCKED_PACKAGE_KEYWORDS.any { lower.contains(it) }
+    }
 
     fun shouldReadOffer(
         isNotificationEvent: Boolean,
