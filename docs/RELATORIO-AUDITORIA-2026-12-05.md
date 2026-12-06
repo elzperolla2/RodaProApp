@@ -807,7 +807,7 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 
 - O bot trava **imediatamente** ao executar o toque de aceite, antes de qualquer operação
   assíncrona, e desliga o auto-aceite. Uma segunda oferta não é aceita.
-- Se a plataforma não confirmar em 6 s, a trava provisória é liberada e o auto-aceite continua
+- Se a plataforma não confirmar em 12 s, a trava provisória é liberada e o auto-aceite continua
   desligado; o motorista decide.
 - Aviso **BOT EM PROTEÇÃO — corrida aceita** ao travar.
 - Maps aberto: se o bot estiver ativo e a oferta passar nas regras, ele aceita; se estiver
@@ -834,5 +834,5 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 
 - `versionCode` 264 / `versionName` 2.8.13.
 - APK release: 19.029.426 bytes, SHA-256
-  `22caecc3fb3d8df645e3ab54410b38912b0ce93294268253d64ae4c1fe1669a1`.
+  `a049ef0bd9971cdfdcccab76ba34b4cc40a15db8db91461a5e9b2f3fbb34f3b6`.
 - `gradlew test` passou (62 testes), incluindo a severidade do semáforo e a média das últimas 30.

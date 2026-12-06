@@ -1374,7 +1374,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         const val DEDUPE_WINDOW_MS = 60_000L
         const val PENDING_PROBE_MS = 600L
         const val PENDING_TIMEOUT_MS = 150_000L
-        const val AUTO_CONFIRM_TIMEOUT_MS = 6_000L
+        const val AUTO_CONFIRM_TIMEOUT_MS = 12_000L
         const val RIDE_WATCH_MS = 5_000L
         const val RIDE_WATCH_MAX_MS = 4 * 60 * 60 * 1000L
         const val REJECT_DELAY_MS = 5_000L
