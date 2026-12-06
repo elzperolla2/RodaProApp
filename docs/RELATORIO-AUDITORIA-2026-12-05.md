@@ -946,7 +946,7 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 
 ### Build
 
-- `versionCode` 268 / `versionName` 2.8.17.
+- `versionCode` 269 / `versionName` 2.8.18.
 - APK release: 19.067.070 bytes, SHA-256
-  `00052a6f05d5c39469bf5274cd43201a9fbb47d49ec7a0bc48a1931643665f9b`.
+  `28a04f89c46a0af1b251c0a84f1bb4b0db54fca661054b9ec6665a8a106b6999`.
 - `gradlew test` passou; `npm run lint` e `npm test` passaram (14 testes).

@@ -1293,7 +1293,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         val intent = packageManager.getLaunchIntentForPackage(MAPS_PACKAGE)?.apply {
             // O launch intent padrão traz RESET_TASK_IF_NEEDED, que pode voltar
             // o Maps para a tela inicial e perder a navegação em andamento.
-            removeFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            // flags &= ~RESET funciona no minSdk 24 (removeFlags é API 26).
+            this.flags = this.flags and Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED.inv()
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT
