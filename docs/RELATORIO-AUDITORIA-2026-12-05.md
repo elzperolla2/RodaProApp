@@ -591,6 +591,7 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 - Dados de teste removidos: **0 plataformas, 0 prints, 0 candidatos**; contas e licença de teste
   do emulador apagadas.
 - APK 259 publicado e instalado.
+- BlueStacks na 258 recebeu a notificação **“Atualização RodaNorte 259 disponível”**.
 - `gradlew test`, `npm test` (13/13), `npm run lint` e `npm run build` passaram.
 
 ## 20. Detecção de plataformas, prints por motorista e robô por licença (2026-12-05)
