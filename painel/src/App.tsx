@@ -167,7 +167,7 @@ export default function App() {
         onLogout={handleLogout}
       >
         {section === 'dashboard' && <DashboardPage onToast={pushToast} />}
-        {section === 'drivers' && <DriversPage onToast={pushToast} />}
+        {section === 'drivers' && <DriversPage role={user.role} onToast={pushToast} />}
         {section === 'licenses' && <LicensesPage role={user.role} onToast={pushToast} />}
         {section === 'platforms' && (
           <PlatformsPage

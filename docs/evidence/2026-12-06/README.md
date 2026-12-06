@@ -15,6 +15,7 @@ Rodada no AVD **Android 15** (`rn_test_2`), com o app **259 / 2.8.8** e o simula
 | `painel-licenca-mobile-robo.png` | Modal mobile com “Habilitar robô nesta chave” no topo e botões fixos |
 | `painel-licencas-mobile.png` | Lista de licenças em cartões no celular |
 | `painel-motoristas-mobile.png` | Lista de motoristas em cartões no celular |
+| `painel-motoristas-delete.png` | Ação **Apagar** do motorista no cartão mobile |
 
 ## Resultados
 

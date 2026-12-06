@@ -1368,6 +1368,44 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     }
   );
 
+  app.delete(
+    '/api/admin/drivers/:id',
+    requireAdmin,
+    verifyCsrf,
+    requireAdminPermission(canEditDrivers),
+    (req: AdminRequest, res) => {
+      if (!['super', 'admin'].includes(req.admin!.role)) {
+        return res.status(403).json({ error: 'Somente Super Admin/Admin podem apagar motoristas.' });
+      }
+      const id = req.params.id;
+      const driver = db
+        .prepare('SELECT id, username, full_name FROM drivers WHERE id = ?')
+        .get(id) as { id: string; username: string; full_name: string } | undefined;
+      if (!driver) return res.status(404).json({ error: 'Motorista não encontrado.' });
+
+      // Libera a licença vinculada antes de apagar a conta; devices, corridas,
+      // ofertas e tokens caem pelo ON DELETE CASCADE.
+      db.prepare(
+        `UPDATE licenses
+            SET driver_id = NULL, bound_devices = '[]', bound_at = NULL,
+                status = CASE WHEN status = 'active' THEN 'unused' ELSE status END,
+                updated_at = ?
+          WHERE driver_id = ?`
+      ).run(new Date().toISOString(), id);
+      db.prepare('DELETE FROM drivers WHERE id = ?').run(id);
+
+      logAuditEvent(db, {
+        actorId: req.admin!.sub,
+        actorName: req.admin!.username,
+        actorRole: req.admin!.role,
+        action: 'driver.delete',
+        flag: 'SECURITY',
+        meta: { driverId: id, username: driver.username, fullName: driver.full_name },
+      });
+      return res.json({ ok: true, id });
+    }
+  );
+
   app.post(
     '/api/admin/drivers/:id/suspend',
     requireAdmin,

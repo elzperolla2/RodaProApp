@@ -553,6 +553,9 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   **Gerar Lote** tem o mesmo toggle.
 - Licenças e Motoristas ganharam cartões no mobile, com status, robô on/off, cliente, HWID,
   validade, ações e paginação; a tabela larga continua no desktop.
+- **Motoristas** ganhou ação **Apagar** no desktop e no mobile. O endpoint só permite
+  Super Admin/Admin, remove corridas/ofertas/dispositivos/tokens em cascata, libera a licença
+  vinculada e registra auditoria.
 - Shell, paddings, modais e `overflow-x` foram ajustados; dashboard, plataformas, prints e
   candidatos já eram responsivos.
 

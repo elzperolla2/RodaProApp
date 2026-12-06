@@ -6,9 +6,11 @@ import {
   Key,
   Plus,
   Search,
+  Trash2,
 } from 'lucide-react';
 import { ApiError, apiFetch } from '../lib/api';
 import {
+  AdminRole,
   formatBRL,
   formatDateRO,
   formatDateTimeRO,
@@ -95,8 +97,10 @@ interface DriverDetailResponse {
 }
 
 export function DriversPage({
+  role,
   onToast,
 }: {
+  role: AdminRole;
   onToast: (type: 'success' | 'error' | 'info', text: string) => void;
 }) {
   const [items, setItems] = useState<DriverRow[]>([]);
@@ -190,6 +194,23 @@ export function DriversPage({
       loadDrivers(1);
     } catch (err) {
       onToast('error', err instanceof ApiError ? err.message : 'Erro ao cadastrar motorista.');
+    }
+  }
+
+  async function handleDeleteDriver(d: DriverRow) {
+    if (
+      !window.confirm(
+        `Apagar permanentemente ${d.full_name} (@${d.username})?\n\nCorridas, ofertas e dispositivos desta conta serão removidos. A licença volta para disponível.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await apiFetch(`/api/admin/drivers/${d.id}`, { method: 'DELETE' });
+      onToast('info', `Motorista ${d.full_name} apagado.`);
+      loadDrivers(page);
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Erro ao apagar motorista.');
     }
   }
 
@@ -386,6 +407,15 @@ export function DriversPage({
                   {d.active ? <Ban className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                   {d.active ? 'Suspender' : 'Reativar'}
                 </button>
+                {(role === 'super' || role === 'admin') && (
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteDriver(d)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#ff4757]/40 text-[11px] text-[#ff6b81]"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Apagar
+                  </button>
+                )}
               </div>
             </div>
           ))
@@ -484,6 +514,16 @@ export function DriversPage({
                             <CheckCircle2 className="w-3.5 h-3.5 text-[#25D366]" />
                           )}
                         </button>
+                        {(role === 'super' || role === 'admin') && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDriver(d)}
+                            title="Apagar motorista"
+                            className="p-1.5 rounded border border-[#232b42] hover:border-[#ff4757] text-[#8b93b0] hover:text-[#ff4757] cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

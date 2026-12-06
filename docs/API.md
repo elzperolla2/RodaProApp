@@ -75,6 +75,8 @@ pelas demais rotas de `/api/admin/*` implementadas em `painel/server/app.ts`. De
 
 - `POST /api/admin/drivers` exige `fullName`, `username` único, `email`, `phone` (WhatsApp com DDD)
   e `password`.
+- `DELETE /api/admin/drivers/:id` apaga a conta (somente Super Admin/Admin): remove corridas,
+  ofertas, dispositivos e tokens em cascata e devolve a licença para `unused`.
 - `GET /api/admin/drivers/options` retorna `id`, `full_name` e `username` para o seletor de prints.
 - `GET /api/admin/captures?driverId=...` só devolve os prints do cliente escolhido no painel;
   sem `driverId` (ou `all`) a UI agrupa por motorista.
