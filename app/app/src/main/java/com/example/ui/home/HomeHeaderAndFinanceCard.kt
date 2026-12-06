@@ -31,10 +31,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.EvStation
 import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
@@ -98,8 +95,7 @@ internal fun HomeHeader(
     journeyStatus: JourneyStatus,
     unreadNotifications: Int,
     onSettingsClick: () -> Unit,
-    onNotificationsClick: () -> Unit,
-    onQuickMenuClick: () -> Unit
+    onNotificationsClick: () -> Unit
 ) {
     val pulseTransition = rememberInfiniteTransition(label = "header_pulse")
     val pulseAlpha by pulseTransition.animateFloat(
@@ -177,12 +173,12 @@ internal fun HomeHeader(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(
                 shape = CircleShape,
                 color = CardNavy,
                 border = BorderStroke(1.dp, BorderNavy),
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(44.dp)
             ) {
                 IconButton(
                     onClick = onNotificationsClick,
@@ -205,26 +201,13 @@ internal fun HomeHeader(
                 shape = CircleShape,
                 color = CardNavy,
                 border = BorderStroke(1.2.dp, RodaYellow.copy(alpha = 0.65f)),
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier.size(44.dp)
             ) {
                 IconButton(
                     onClick = onSettingsClick,
                     modifier = Modifier.testTag("home_settings_button")
                 ) {
                     Icon(Icons.Filled.Settings, contentDescription = "Configurações", tint = RodaYellow)
-                }
-            }
-            Surface(
-                shape = CircleShape,
-                color = CardNavy,
-                border = BorderStroke(1.dp, RodaPurpleBorder.copy(alpha = 0.55f)),
-                modifier = Modifier.size(48.dp)
-            ) {
-                IconButton(
-                    onClick = onQuickMenuClick,
-                    modifier = Modifier.testTag("home_quick_menu_button")
-                ) {
-                    Icon(Icons.Filled.GridView, contentDescription = "Central do Motorista", tint = RodaPurple)
                 }
             }
         }
@@ -575,7 +558,7 @@ internal fun QuickActionsStrip(
     ) {
         HomeQuickActionTile(
             icon = Icons.Filled.ReceiptLong,
-            label = "Gastos",
+            label = "+ Gasto",
             tint = Color(0xFFFF6B81),
             onClick = onExpenseClick,
             modifier = Modifier.weight(1f).testTag("home_quick_expense_button")

@@ -330,7 +330,7 @@ fun MetricsCostConfiguratorCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Filled.Route, contentDescription = null, tint = Color(0xFFA78BFA), modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Route, contentDescription = null, tint = RodaPurple, modifier = Modifier.size(16.dp))
                             Text(
                                 text = "Eficiência de Km Rodado",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),

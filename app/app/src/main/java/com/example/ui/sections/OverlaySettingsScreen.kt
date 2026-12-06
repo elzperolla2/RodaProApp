@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -111,7 +113,7 @@ private fun overlaySliderColors() = SliderDefaults.colors(
 /**
  * Tela única de configuração do Overlay & Semáforo.
  * Substitui as antigas sub-telas fragmentadas (modelo, posição, tempo, lucro, custos, preview):
- * custos e exibição de lucro/critério passaram a morar em "Consumo & Combustível".
+ * custos e exibição de lucro/critério ficam em "Veículo, Consumo & Custos".
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -129,8 +131,10 @@ fun OverlaySettingsScreen(
 
     Scaffold(
         containerColor = OverlayScreenBg,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
                 title = {
                     Text(
                         text = "Overlay & Semáforo",
@@ -177,12 +181,11 @@ fun OverlaySettingsScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Ver Preview",
+                        text = "Preview",
                         color = Color.White,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = false
                     )
                 }
 
@@ -215,8 +218,7 @@ fun OverlaySettingsScreen(
                         color = OverlayScreenBg,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = false
                     )
                 }
             }

@@ -20,25 +20,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,13 +56,11 @@ import com.example.ui.components.StatusPill
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertAmberContainer
 import com.example.ui.theme.AlertRed
-import com.example.ui.theme.BorderNavy
 import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.ProfitGreenContainer
 import com.example.ui.theme.RodaPurple
 import com.example.ui.theme.RodaPurpleBorder
-import com.example.ui.theme.RodaPurpleSubtle
 import com.example.ui.theme.RodaYellow
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
@@ -323,95 +312,6 @@ private fun HistorySquareButton(onClick: () -> Unit) {
     ) {
         IconButton(onClick = onClick, modifier = Modifier.size(48.dp).testTag("journey_history_button")) {
             Icon(Icons.Filled.History, contentDescription = "Histórico de turnos", tint = RodaPurple)
-        }
-    }
-}
-
-@Composable
-internal fun HomeQuickMenuSheetContent(
-    driverName: String,
-    onProfileClick: () -> Unit,
-    onGoalsClick: () -> Unit,
-    onExpensesClick: () -> Unit,
-    onJourneysHistoryClick: () -> Unit,
-    onMaintenanceClick: () -> Unit,
-    onMuralClick: () -> Unit,
-    onSettingsClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .testTag("home_quick_menu_sheet"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Central do Motorista", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = TextPrimary)
-                Text("Acesso rápido • $driverName", style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Surface(shape = RoundedCornerShape(50), color = RodaPurpleSubtle) {
-                Text("Atalhos", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = RodaYellow, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-            }
-        }
-
-        HorizontalDivider(color = BorderNavy)
-
-        Surface(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onSettingsClick() },
-            shape = RoundedCornerShape(14.dp),
-            color = MidnightBg.copy(alpha = 0.78f),
-            border = BorderStroke(1.dp, RodaYellow.copy(alpha = 0.35f))
-        ) {
-            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                QuickActionIconBadge(icon = Icons.Filled.Settings, tint = RodaYellow, size = 36.dp)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Configurações, Plataformas & Overlay", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                    Text("Semáforo, captura ADM, bairros, veículo e servidor", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = TextMuted)
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickMenuGridTile(Icons.Filled.ReceiptLong, "Gastos Extras", "Café, lanche, pneus", Color(0xFFFF6B81), onExpensesClick, Modifier.weight(1f))
-                QuickMenuGridTile(Icons.Filled.Flag, "Minhas Metas", "Meta e diluição", RodaYellow, onGoalsClick, Modifier.weight(1f))
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickMenuGridTile(Icons.Filled.Person, "Meu Perfil", "Conta e cidade foco", Color(0xFF38BDF8), onProfileClick, Modifier.weight(1f))
-                QuickMenuGridTile(Icons.Filled.History, "Jornadas", "Turnos e km GPS", RodaPurple, onJourneysHistoryClick, Modifier.weight(1f))
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QuickMenuGridTile(Icons.Filled.Build, "Manutenção", "Alertas e custo/km", ProfitGreen, onMaintenanceClick, Modifier.weight(1f))
-                QuickMenuGridTile(Icons.Filled.Campaign, "Mural & Avisos", "Comunicados ADM", AlertAmber, onMuralClick, Modifier.weight(1f))
-            }
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-    }
-}
-
-@Composable
-private fun QuickMenuGridTile(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    tint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier.clip(RoundedCornerShape(14.dp)).clickable { onClick() },
-        shape = RoundedCornerShape(14.dp),
-        color = MidnightBg.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, BorderNavy)
-    ) {
-        Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            QuickActionIconBadge(icon = icon, tint = tint, size = 34.dp)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
         }
     }
 }

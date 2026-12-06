@@ -4,26 +4,13 @@ import android.Manifest
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,55 +22,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.outlined.TrendingUp
-import androidx.compose.material.icons.filled.Air
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Campaign
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EvStation
 import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.GpsFixed
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Thunderstorm
-import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material.icons.filled.WbCloudy
-import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -96,24 +52,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.core.location.DriverLocationHelper
 import com.example.core.location.LiveGpsTelemetry
-import com.example.core.network.WeatherConditionType
 import com.example.data.local.ExpenseCategory
 import com.example.data.local.JourneyEntity
 import com.example.data.local.JourneyStatus
@@ -124,30 +74,21 @@ import com.example.ui.components.EditMonthlyAndDailyGoalDialog
 import com.example.ui.components.QuickActionIconBadge
 import com.example.ui.components.RodaFormatters
 import com.example.ui.components.RodaNorteCard
-import com.example.ui.components.RodaNorteTowersEmblem
-import com.example.ui.components.StatusPill
 import com.example.ui.sections.RadarUiState
-import com.example.ui.theme.AlertAmber
-import com.example.ui.theme.AlertAmberContainer
-import com.example.ui.theme.AlertRed
 import com.example.ui.theme.BorderNavy
 import com.example.ui.theme.CardNavy
 import com.example.ui.theme.CardNavyElevated
-import com.example.ui.theme.MetricHeroNumberStyle
 import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.NightNavy
 import com.example.ui.theme.ProfitGreen
-import com.example.ui.theme.ProfitGreenContainer
 import com.example.ui.theme.RodaPurple
 import com.example.ui.theme.RodaPurpleBorder
-import com.example.ui.theme.RodaPurpleSubtle
 import com.example.ui.theme.RodaYellow
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 import java.util.Calendar
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -166,7 +107,6 @@ fun HomeScreen(
     onSetGpsTracking: (Boolean) -> Unit = {},
     onRegisterFueling: (Double, Double, Double?, String, String, Long, Boolean) -> Unit,
     onRegisterExpense: (ExpenseCategory, Double, String) -> Unit = { _, _, _ -> },
-    onDeleteExpense: (Long) -> Unit = {},
     onUpdateMonthlyGoalConfig: (Double, Int, Boolean) -> Unit = { _, _, _ -> },
     onEnableBiometrics: () -> Unit,
     onDismissBiometricOffer: () -> Unit,
@@ -174,9 +114,7 @@ fun HomeScreen(
     onNavigateToSettings: () -> Unit,
     onNavigateToMetrics: () -> Unit = {},
     onNavigateToMural: () -> Unit = {},
-    onNavigateToProfile: () -> Unit = {},
     onNavigateToRides: () -> Unit = {},
-    onNavigateToMaintenance: () -> Unit = {},
     onNavigateToRadar: () -> Unit = {},
     radarState: RadarUiState = RadarUiState(),
     onRetryServerConnection: () -> Unit = {},
@@ -193,10 +131,8 @@ fun HomeScreen(
     var showFuelingDialog by remember { mutableStateOf(false) }
     var showFuelingHistorySheet by remember { mutableStateOf(false) }
     var showExpenseDialog by remember { mutableStateOf(false) }
-    var showExpensesHistorySheet by remember { mutableStateOf(false) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var showEditGoalDialog by remember { mutableStateOf(false) }
-    var showQuickMenuSheet by remember { mutableStateOf(false) }
 
     var hasLocationPermission by remember {
         mutableStateOf(SystemPermissionsHelper.hasLocationPermission(context))
@@ -402,8 +338,7 @@ fun HomeScreen(
             onNotificationsClick = {
                 showNotificationsSheet = true
                 onMarkNotificationsRead()
-            },
-            onQuickMenuClick = { showQuickMenuSheet = true }
+            }
         )
 
         if (uiState.robotRuntime.isHardLocked && uiState.driver?.robotEnabled != false) {
@@ -643,65 +578,6 @@ fun HomeScreen(
         )
     }
 
-    if (showQuickMenuSheet) {
-        val quickMenuSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showQuickMenuSheet = false },
-            sheetState = quickMenuSheetState,
-            containerColor = NightNavy,
-            contentColor = TextPrimary
-        ) {
-            HomeQuickMenuSheetContent(
-                driverName = uiState.driver?.fullName ?: "Motorista",
-                onProfileClick = {
-                    showQuickMenuSheet = false
-                    onNavigateToProfile()
-                },
-                onGoalsClick = {
-                    showQuickMenuSheet = false
-                    showEditGoalDialog = true
-                },
-                onExpensesClick = {
-                    showQuickMenuSheet = false
-                    showExpensesHistorySheet = true
-                },
-                onJourneysHistoryClick = {
-                    showQuickMenuSheet = false
-                    showJourneyHistorySheet = true
-                },
-                onMaintenanceClick = {
-                    showQuickMenuSheet = false
-                    onNavigateToMaintenance()
-                },
-                onMuralClick = {
-                    showQuickMenuSheet = false
-                    onNavigateToMural()
-                },
-                onSettingsClick = {
-                    showQuickMenuSheet = false
-                    onNavigateToSettings()
-                }
-            )
-        }
-    }
-
-    if (showExpensesHistorySheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showExpensesHistorySheet = false },
-            containerColor = NightNavy,
-            contentColor = TextPrimary
-        ) {
-            ExpensesHistorySheetContent(
-                expenses = uiState.allExpenses,
-                onAddExpenseClick = {
-                    showExpensesHistorySheet = false
-                    showExpenseDialog = true
-                },
-                onDeleteExpense = onDeleteExpense
-            )
-        }
-    }
-
     if (showJourneyHistorySheet) {
         ModalBottomSheet(
             onDismissRequest = { showJourneyHistorySheet = false },
@@ -749,50 +625,6 @@ fun HomeScreen(
                     onNavigateToMural()
                 }
             )
-        }
-    }
-}
-
-
-@Composable
-private fun QuickMenuGridTile(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    tint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable { onClick() },
-        shape = RoundedCornerShape(14.dp),
-        color = MidnightBg.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, BorderNavy)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp)
-        ) {
-            QuickActionIconBadge(icon = icon, tint = tint, size = 34.dp)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
     }
 }

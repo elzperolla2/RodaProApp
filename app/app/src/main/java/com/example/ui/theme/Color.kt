@@ -3,34 +3,35 @@ package com.example.ui.theme
 import androidx.compose.ui.graphics.Color
 
 // Core Dark Premium Midnight Surfaces
-val MidnightBg = Color(0xFF07081A)
-val NightNavy = Color(0xFF0D0F29)
-val CardNavy = Color(0xFF141738)
-val CardNavyElevated = Color(0xFF1B1F4A)
-val InputSurfaceNavy = Color(0xFF11132E)
-val BorderNavy = Color(0xFF282D5C)
+val MidnightBg = Color(0xFF0B1021)
+val NightNavy = Color(0xFF0F172A)
+val CardNavy = Color(0xFF131A2E)
+val CardNavyElevated = Color(0xFF1A2338)
+val InputSurfaceNavy = Color(0xFF0B1021)
+val BorderNavy = Color(0xFF1E293B)
 
 // Brand Accents
-val RodaYellow = Color(0xFFFFC800)
-val RodaYellowPressed = Color(0xFFE0AF00)
-val RodaYellowSubtle = Color(0x26FFC800)
+val RodaYellow = Color(0xFFF5B800)
+val RodaYellowPressed = Color(0xFFD9A300)
+val RodaYellowSubtle = Color(0x26F5B800)
 
-val RodaPurple = Color(0xFF7B61FF)
-val RodaPurpleBorder = Color(0xFF6B5BC2)
-val RodaPurpleMuted = Color(0xFF4C3F99)
-val RodaPurpleSubtle = Color(0x247B61FF)
+// Acento secundário em azul (sem roxo/lilás em controles).
+val RodaPurple = Color(0xFF3B82F6)
+val RodaPurpleBorder = Color(0xFF1E40AF)
+val RodaPurpleMuted = Color(0xFF1D4ED8)
+val RodaPurpleSubtle = Color(0x243B82F6)
 
 // Semantic Financial & Status Colors
-val ProfitGreen = Color(0xFF00E676)
-val ProfitGreenContainer = Color(0xFF0E3324)
+val ProfitGreen = Color(0xFF10B981)
+val ProfitGreenContainer = Color(0xFF0B2E24)
 
-val AlertAmber = Color(0xFFFFB300)
-val AlertAmberContainer = Color(0xFF332609)
+val AlertAmber = Color(0xFFF59E0B)
+val AlertAmberContainer = Color(0xFF33260B)
 
-val AlertRed = Color(0xFFFF5252)
+val AlertRed = Color(0xFFEF4444)
 val AlertRedContainer = Color(0xFF3B1520)
 
 // Typography Colors
 val TextPrimary = Color(0xFFFFFFFF)
-val TextSecondary = Color(0xFFC7C9E2)
-val TextMuted = Color(0xFF8C90B8)
+val TextSecondary = Color(0xFFCBD5E1)
+val TextMuted = Color(0xFF94A3B8)

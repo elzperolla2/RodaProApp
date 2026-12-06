@@ -127,7 +127,7 @@ private enum class ThermometerGaugeMode(
         shortTitle = "Eficiência",
         fullTitle = "EFICIÊNCIA DE KM RODADO",
         icon = Icons.Filled.Route,
-        accent = Color(0xFFA78BFA)
+        accent = RodaPurple
     )
 }
 
@@ -1276,7 +1276,7 @@ private fun KmEfficiencyGaugePage(
         label = "km_efficiency_arc"
     )
     val accent = when {
-        prodPct == null -> Color(0xFFA78BFA)
+        prodPct == null -> RodaPurple
         prodPct >= 78.0 -> HudNeonGreen
         prodPct >= 60.0 -> HudAmber
         else -> HudCrimson
@@ -1300,7 +1300,7 @@ private fun KmEfficiencyGaugePage(
                     style = Stroke(width = stroke, cap = StrokeCap.Round)
                 )
                 drawArc(
-                    color = Color(0xFFA78BFA).copy(alpha = 0.25f),
+                    color = RodaPurple.copy(alpha = 0.25f),
                     startAngle = 180f,
                     sweepAngle = 180f,
                     useCenter = false,

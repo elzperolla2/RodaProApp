@@ -617,7 +617,6 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onSetGpsTracking = homeViewModel::setGpsJourneyTracking,
                                 onRegisterFueling = homeViewModel::registerFueling,
                                 onRegisterExpense = homeViewModel::registerExpense,
-                                onDeleteExpense = homeViewModel::deleteExpense,
                                 onEnableBiometrics = homeViewModel::enableBiometricsAfterLogin,
                                 onDismissBiometricOffer = homeViewModel::dismissBiometricOffer,
                                 onMarkNotificationsRead = homeViewModel::markNotificationsRead,
@@ -626,12 +625,8 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onUpdateMonthlyGoalConfig = homeViewModel::updateMonthlyGoalConfig,
                                 onNavigateToMetrics = { navigateToTopLevel(RodaNorteDestination.Metrics) },
                                 onNavigateToRides = { navigateToTopLevel(RodaNorteDestination.Rides) },
-                                onNavigateToMaintenance = { navigateToTopLevel(RodaNorteDestination.Maintenance) },
                                 onNavigateToMural = {
                                     navController.navigate(RodaNorteDestination.Mural) { launchSingleTop = true }
-                                },
-                                onNavigateToProfile = {
-                                    navController.navigate(RodaNorteDestination.Profile) { launchSingleTop = true }
                                 },
                                 onNavigateToRadar = { navigateToTopLevel(RodaNorteDestination.Radar) },
                                 radarState = sectionsState.radarState,

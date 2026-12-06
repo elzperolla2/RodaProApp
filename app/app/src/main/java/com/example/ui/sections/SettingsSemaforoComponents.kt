@@ -479,7 +479,7 @@ internal fun RobotRuleSwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = MidnightBg, checkedTrackColor = RodaPurple),
+            colors = SwitchDefaults.colors(checkedThumbColor = MidnightBg, checkedTrackColor = RodaYellow),
             modifier = Modifier.testTag(tag)
         )
     }
@@ -683,7 +683,7 @@ internal fun CostToggleRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = MidnightBg, checkedTrackColor = RodaPurple)
+            colors = SwitchDefaults.colors(checkedThumbColor = MidnightBg, checkedTrackColor = RodaYellow)
         )
     }
 }

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.LocalCafe
 import androidx.compose.material.icons.filled.LocalCarWash
@@ -35,7 +34,6 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -59,7 +57,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.ExpenseCategory
-import com.example.data.local.ExpenseEntity
 import com.example.data.local.FuelingEntity
 import com.example.data.local.JourneyEntity
 import com.example.data.local.JourneyStatus
@@ -74,7 +71,6 @@ import com.example.ui.theme.CardNavy
 import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.NightNavy
 import com.example.ui.theme.ProfitGreen
-import com.example.ui.theme.RodaPurple
 import com.example.ui.theme.RodaPurpleBorder
 import com.example.ui.theme.RodaYellow
 import com.example.ui.theme.TextMuted
@@ -464,121 +460,6 @@ fun RegisterExpenseDialog(
             TextButton(onClick = onDismiss) { Text("Cancelar", color = TextSecondary) }
         }
     )
-}
-
-@Composable
-fun ExpensesHistorySheetContent(
-    expenses: List<ExpenseEntity>,
-    onAddExpenseClick: () -> Unit,
-    onDeleteExpense: (Long) -> Unit
-) {
-    val total = expenses.sumOf { it.amountBrl }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp)
-            .testTag("expenses_history_sheet")
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text("Gastos do Motorista", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                Text(
-                    text = "Total registrado: ${RodaFormatters.brl(total)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = AlertRed
-                )
-            }
-            Button(
-                onClick = onAddExpenseClick,
-                colors = ButtonDefaults.buttonColors(containerColor = RodaYellow, contentColor = MidnightBg),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("+ Novo", fontWeight = FontWeight.Bold)
-            }
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        if (expenses.isEmpty()) {
-            Text(
-                "Nenhum gasto extra lançado ainda. Use o botão acima ou o botão flutuante (+) para registrar café, lanche, pneu ou manutenção.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextMuted,
-                modifier = Modifier.padding(bottom = 28.dp)
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier.height(340.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(expenses, key = { it.id }) { exp ->
-                    val cat = runCatching { ExpenseCategory.valueOf(exp.category) }
-                        .getOrDefault(ExpenseCategory.OUTROS)
-                    RodaNorteCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = AlertRed.copy(alpha = 0.16f),
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = expenseCategoryIcon(cat),
-                                            contentDescription = null,
-                                            tint = Color(0xFFFF7A8A),
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                Column {
-                                    Text(
-                                        text = exp.description.ifBlank { cat.displayName },
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = TextPrimary
-                                    )
-                                    Text(
-                                        text = "${cat.displayName} • ${RodaFormatters.dateTime(exp.timestampMillis)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TextMuted
-                                    )
-                                }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "-${RodaFormatters.brl(exp.amountBrl)}",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = AlertRed
-                                )
-                                IconButton(
-                                    onClick = { onDeleteExpense(exp.id) },
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Delete,
-                                        contentDescription = "Excluir gasto",
-                                        tint = TextMuted,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-    }
 }
 
 fun expenseCategoryIcon(category: ExpenseCategory): ImageVector = when (category) {
