@@ -5,8 +5,29 @@ import com.example.data.local.RideEntity
 data class SmartRideBaseline(
     val sampleSize: Int,
     val avgPerKm: Double,
-    val avgPerHour: Double
-)
+    val avgPerHour: Double,
+    val shortPerKm: Double = avgPerKm,
+    val shortPerHour: Double = avgPerHour,
+    val longPerKm: Double = avgPerKm,
+    val longPerHour: Double = avgPerHour,
+    val shortMaxKm: Double = 6.0,
+    val longMinKm: Double = 12.0
+) {
+    /**
+     * Referência por distância: corrida curta paga mais por km, longa paga
+     * menos. Entre as duas faixas o valor é interpolado, como no RodaPro.
+     */
+    fun referenceFor(totalKm: Double): Pair<Double, Double> {
+        if (totalKm <= shortMaxKm) return shortPerKm to shortPerHour
+        if (totalKm >= longMinKm) return longPerKm to longPerHour
+        val span = (longMinKm - shortMaxKm).coerceAtLeast(0.001)
+        val t = ((totalKm - shortMaxKm) / span).coerceIn(0.0, 1.0)
+        return lerp(shortPerKm, longPerKm, t) to lerp(shortPerHour, longPerHour, t)
+    }
+
+    private fun lerp(from: Double, to: Double, t: Double): Double =
+        from + (to - from) * t
+}
 
 data class SmartRideMetrics(
     val totalKm: Double,
@@ -30,6 +51,10 @@ object SmartRideAdvisor {
 
     private const val DEFAULT_WINDOW = 30
     private const val MIN_BASELINE_SAMPLES = 3
+    private const val DEFAULT_REF_KM = 2.00
+    private const val DEFAULT_REF_HOUR = 50.0
+    private const val SHORT_MAX_KM = 6.0
+    private const val LONG_MIN_KM = 12.0
     private val engine = RideEvaluationEngine()
 
     fun totalKm(ride: RideEntity): Double =
@@ -54,14 +79,43 @@ object SmartRideAdvisor {
             .filter { totalMinutes(it) > 0 }
             .toList()
         if (valid.size < MIN_BASELINE_SAMPLES) return null
-        val avgPerKm = valid.sumOf { it.grossAmount / totalKm(it) } / valid.size
-        val avgPerHour = valid.sumOf {
-            it.grossAmount / (totalMinutes(it) / 60.0)
-        } / valid.size
+        fun perKm(ride: RideEntity): Double = ride.grossAmount / totalKm(ride)
+        fun perHour(ride: RideEntity): Double =
+            ride.grossAmount / (totalMinutes(ride) / 60.0)
+        val avgPerKm = valid.sumOf(::perKm) / valid.size
+        val avgPerHour = valid.sumOf(::perHour) / valid.size
+        val short = valid.filter { totalKm(it) <= SHORT_MAX_KM }
+        val long = valid.filter { totalKm(it) >= LONG_MIN_KM }
+        val shortPerKm = if (short.size >= MIN_BASELINE_SAMPLES) {
+            short.sumOf(::perKm) / short.size
+        } else {
+            avgPerKm
+        }
+        val shortPerHour = if (short.size >= MIN_BASELINE_SAMPLES) {
+            short.sumOf(::perHour) / short.size
+        } else {
+            avgPerHour
+        }
+        val longPerKm = if (long.size >= MIN_BASELINE_SAMPLES) {
+            long.sumOf(::perKm) / long.size
+        } else {
+            avgPerKm
+        }
+        val longPerHour = if (long.size >= MIN_BASELINE_SAMPLES) {
+            long.sumOf(::perHour) / long.size
+        } else {
+            avgPerHour
+        }
         return SmartRideBaseline(
             sampleSize = valid.size,
             avgPerKm = avgPerKm,
-            avgPerHour = avgPerHour
+            avgPerHour = avgPerHour,
+            shortPerKm = shortPerKm,
+            shortPerHour = shortPerHour,
+            longPerKm = longPerKm,
+            longPerHour = longPerHour,
+            shortMaxKm = SHORT_MAX_KM,
+            longMinKm = LONG_MIN_KM
         )
     }
 
@@ -96,9 +150,31 @@ object SmartRideAdvisor {
             ride.pickupDistanceKm > config.robotMaxPickupKm -> SemaphoreGrade.MEDIA
             else -> base
         }
-        val relativeKm = baseline?.takeIf { it.avgPerKm > 0.0 }?.let { perKm / it.avgPerKm }
-        val relativeHour = baseline?.takeIf { it.avgPerHour > 0.0 }?.let {
-            perHour / it.avgPerHour
+
+        // Referência dinâmica: média das últimas 30 corridas, ajustada por
+        // distância (curta paga mais por km, longa paga menos). Sem histórico,
+        // usa a referência fixa de mercado do RodaPro: R$ 2,00/km e R$ 50,00/h.
+        val reference = baseline?.referenceFor(km)
+        val referenceKm = reference?.first?.takeIf { it > 0.0 } ?: DEFAULT_REF_KM
+        val referenceHour = reference?.second?.takeIf { it > 0.0 } ?: DEFAULT_REF_HOUR
+        val relativeKm = if (referenceKm > 0.0) perKm / referenceKm else null
+        val relativeHour = if (referenceHour > 0.0) perHour / referenceHour else null
+        val referenceGrade = when (config.evaluationCriterion) {
+            EvaluationCriterion.PER_KM -> relativeKm?.let(::gradeByRatio) ?: absolute
+            EvaluationCriterion.PER_HOUR -> relativeHour?.let(::gradeByRatio) ?: absolute
+            EvaluationCriterion.NET_PROFIT -> absolute
+            EvaluationCriterion.AUTOMATIC -> {
+                val kmGrade = relativeKm?.let(::gradeByRatio) ?: absolute
+                val hourGrade = relativeHour?.let(::gradeByRatio) ?: absolute
+                worse(kmGrade, hourGrade)
+            }
+        }
+        val finalGrade = when {
+            risk == NeighborhoodRisk.RUIM -> SemaphoreGrade.RUIM
+            ride.pickupDistanceKm > config.robotMaxPickupKm * 2 -> SemaphoreGrade.RUIM
+            ride.pickupDistanceKm > config.robotMaxPickupKm ->
+                worse(referenceGrade, SemaphoreGrade.MEDIA)
+            else -> referenceGrade
         }
         return SmartRideMetrics(
             totalKm = km,
@@ -107,39 +183,26 @@ object SmartRideAdvisor {
             perHour = perHour,
             perMinute = perMinute,
             absoluteGrade = absolute,
-            grade = applyBaseline(absolute, relativeKm, relativeHour, baseline),
+            grade = finalGrade,
             baseline = baseline,
             relativePerKm = relativeKm,
             relativePerHour = relativeHour
         )
     }
 
-    private fun applyBaseline(
-        grade: SemaphoreGrade,
-        relativePerKm: Double?,
-        relativePerHour: Double?,
-        baseline: SmartRideBaseline?
-    ): SemaphoreGrade {
-        if (baseline == null || baseline.sampleSize < MIN_BASELINE_SAMPLES) return grade
-        val relKm = relativePerKm ?: return grade
-        val relHour = relativePerHour ?: return grade
-        val average = (relKm + relHour) / 2.0
-        return when {
-            average >= 1.12 -> better(grade)
-            average >= 1.00 && grade == SemaphoreGrade.CATASTROFE -> SemaphoreGrade.RUIM
-            average >= 1.00 && grade == SemaphoreGrade.RUIM -> SemaphoreGrade.MEDIA
-            average <= 0.82 -> worse(grade)
-            else -> grade
-        }
+    /**
+     * Mesma régua do RodaPro consolidado: 100% da referência já é boa;
+     * 85% ainda é média; abaixo disso é ruim. Acima de 125% vira ótima.
+     */
+    private fun gradeByRatio(ratio: Double): SemaphoreGrade = when {
+        ratio >= 1.25 -> SemaphoreGrade.OTIMA
+        ratio >= 1.00 -> SemaphoreGrade.BOA
+        ratio >= 0.85 -> SemaphoreGrade.MEDIA
+        else -> SemaphoreGrade.RUIM
     }
 
-    private fun better(grade: SemaphoreGrade): SemaphoreGrade = when (grade) {
-        SemaphoreGrade.CATASTROFE -> SemaphoreGrade.RUIM
-        SemaphoreGrade.RUIM -> SemaphoreGrade.MEDIA
-        SemaphoreGrade.MEDIA -> SemaphoreGrade.BOA
-        SemaphoreGrade.BOA -> SemaphoreGrade.OTIMA
-        SemaphoreGrade.OTIMA -> SemaphoreGrade.OTIMA
-    }
+    private fun worse(a: SemaphoreGrade, b: SemaphoreGrade): SemaphoreGrade =
+        if (engine.severity(a) >= engine.severity(b)) a else b
 
     private fun worse(grade: SemaphoreGrade): SemaphoreGrade = when (grade) {
         SemaphoreGrade.OTIMA -> SemaphoreGrade.BOA

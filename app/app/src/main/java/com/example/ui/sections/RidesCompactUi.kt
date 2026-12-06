@@ -520,6 +520,16 @@ internal fun RideDetailsBottomSheet(
                                 fontWeight = FontWeight.Bold,
                                 color = TextPrimary
                             )
+                            val reference = base.referenceFor(metrics.totalKm)
+                            Text(
+                                text = "Ref. ${RodaFormatters.km(metrics.totalKm)}: " +
+                                    "${brlPlain(reference.first)}/km • " +
+                                    "${brlPlain(reference.second)}/h",
+                                fontSize = 9.sp,
+                                color = TextSlate,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
@@ -860,8 +870,8 @@ private fun comparisonLabel(relativeKm: Double?, relativeHour: Double?): String 
     if (relativeKm == null || relativeHour == null) return "Sem base"
     val average = (relativeKm + relativeHour) / 2.0
     return when {
-        average >= 1.12 -> "ACIMA DA MÉDIA"
-        average >= 1.00 -> "NA MÉDIA"
+        average >= 1.25 -> "MUITO ACIMA"
+        average >= 1.00 -> "ACIMA DA MÉDIA"
         average >= 0.85 -> "ABAIXO DA MÉDIA"
         else -> "MUITO ABAIXO"
     }

@@ -836,3 +836,39 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 - APK release: 19.029.426 bytes, SHA-256
   `a049ef0bd9971cdfdcccab76ba34b4cc40a15db8db91461a5e9b2f3fbb34f3b6`.
 - `gradlew test` passou (62 testes), incluindo a severidade do semáforo e a média das últimas 30.
+
+## 27. Engenharia reversa do RodaPro e avaliação por referência (2026-12-06)
+
+### Ferramentas configuradas
+
+- REA clonado em `tools/rea` e registrado como MCP local `rea` em `opencode.json`.
+- JADX 1.5.1 e jadx-headless-mcp 0.8.0 em `tools/rea-targets/tools`.
+- XAPK `com.rodapro.app-75_arm64-v8a.xapk` extraído e decompilado em
+  `tools/rea-targets/rodapro` (ignorado pelo Git).
+
+### O que o RodaPro faz
+
+- `R$/km = valor / km`, `R$/h = valor / (minutos / 60)`, `R$/min = valor / minutos`.
+- Uber/99 usam a média dos últimos 7 dias; os demais usam R$ 2,00/km e R$ 50,00/h.
+- Referências separadas para corrida curta e longa, interpoladas pela distância.
+- Nota por razão: 100% da referência = boa; 85% = média; abaixo = ruim. Vale a pior
+  entre R$/km e R$/h.
+
+### O que foi implementado
+
+- `SmartRideAdvisor` usa a média das **últimas 30 corridas** do RodaNorte.
+- Sem histórico, usa o piso de mercado R$ 2,00/km e R$ 50,00/h.
+- Referência curta (até 6 km) e longa (a partir de 12 km), com interpolação.
+- Nota por razão: ÓTIMA >= 125%, BOA >= 100%, MÉDIA >= 85%, RUIM abaixo; pior critério.
+- O cabeçalho mostra a média 30; o sheet mostra a referência da distância e os
+  percentuais de R$/km e R$/h.
+- O robô mantém os mínimos absolutos configurados para aceitar; a nota visual é
+  relativa ao mercado.
+
+### Build
+
+- `versionCode` 265 / `versionName` 2.8.14.
+- APK release: 19.029.426 bytes, SHA-256
+  `2fa3ac254d1e18fd9e8ac1a4e7493e792fdd84629e645f6bea87594f3bf79ba1`.
+- `gradlew test` passou com os novos testes de referência curta/longa e pior critério.
+- Nenhum código do RodaPro foi copiado; a implementação é independente.

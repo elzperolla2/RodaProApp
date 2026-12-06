@@ -30,6 +30,22 @@
       "cloudflare": {
         "type": "remote",
         "url": "https://mcp.cloudflare.com/mcp"
+      },
+      "rea": {
+        "type": "local",
+        "command": [
+          "npx",
+          "-y",
+          "rea-agents@7.0.0",
+          "--mcp"
+        ],
+        "environment": {
+          "REA_JADX_MCP_JAR": "C:\\Projeto RodaNorte\\tools\\rea-targets\\tools\\jadx-headless-mcp-0.8.0-all.jar"
+        },
+        "timeout": {
+          "startup": 180000,
+          "catalog": 120000
+        }
       }
     }
   }

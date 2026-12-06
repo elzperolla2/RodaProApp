@@ -148,7 +148,25 @@ class RodaNorteDomainUnitTests {
         val metrics = SmartRideAdvisor.metrics(offer, config, baseline)
         assertTrue(metrics.perKm > 1.3)
         assertTrue(metrics.perHour > 18.0)
-        assertEquals(SemaphoreGrade.MEDIA, metrics.grade)
+        // 1,50/km e 25/h contra a média de 1,20/km e 18/h: acima da
+        // referência, então a nota sobe para ótima.
+        assertEquals(SemaphoreGrade.OTIMA, metrics.grade)
+
+        val shortLong = com.example.domain.rides.SmartRideBaseline(
+            sampleSize = 10,
+            avgPerKm = 2.0,
+            avgPerHour = 50.0,
+            shortPerKm = 2.5,
+            shortPerHour = 60.0,
+            longPerKm = 1.8,
+            longPerHour = 40.0,
+            shortMaxKm = 6.0,
+            longMinKm = 12.0
+        )
+        assertEquals(2.5, shortLong.referenceFor(5.0).first, 0.01)
+        assertEquals(1.8, shortLong.referenceFor(13.0).first, 0.01)
+        val middle = shortLong.referenceFor(9.0).first
+        assertTrue(middle in 1.8..2.5)
     }
 
     @Test

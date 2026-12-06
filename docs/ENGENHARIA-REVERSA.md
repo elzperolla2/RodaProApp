@@ -1,0 +1,78 @@
+# Engenharia reversa — RodaPro (com.rodapro.app 2.6.11 / 75)
+
+## Objetivo
+
+Entender o sistema de cálculo e avaliação de corridas do app consolidado RodaPro e
+reimplementar as ideias no RodaNorte, sem copiar código proprietário.
+
+## Ferramentas
+
+- **REA** (`https://github.com/morluto/rea`) clonado em `tools/rea` e registrado como
+  servidor MCP local `rea` em `opencode.json`.
+- **JADX 1.5.1** em `tools/rea-targets/tools/jadx-1.5.1`.
+- **jadx-headless-mcp 0.8.0** em
+  `tools/rea-targets/tools/jadx-headless-mcp-0.8.0-all.jar`
+  (SHA-256 `4b9a01c23845c123c217840182d2b5f2c26a7ca20dec3d08810b310fc80a2372`).
+- XAPK extraído em `tools/rea-targets/rodapro` (`base.apk`, splits, manifest).
+- Fontes decompiladas em `tools/rea-targets/rodapro/jadx` (3.119 classes, 13 erros de
+  decompilação). Esses diretórios são ignorados pelo Git.
+
+O build do REA a partir do fonte exige Node 24.22.1 (`.nvmrc`); o ambiente atual tem
+Node 26.13.1. O CLI publicado `npx -y rea-agents@7.0.0` funciona e foi usado para a
+inspeção. O MCP local usa o mesmo pacote.
+
+## O que o app analisado faz
+
+Classes relevantes:
+
+| Classe | Papel |
+|---|---|
+| `ui.AvaliacaoLogica` | Réguas de nota, referências curta/longa e pior nota |
+| `model.ResultadoCalculo` | R$/km, R$/h, R$/min, valor, km, tempo e avaliação |
+| `model.DadosCorrida` | Dados lidos do card |
+| `service.CorridaAccessibilityService` | Leitura, cálculo local, card e notificação |
+| `overlay.OverlayManager` | Referências, comparação e exibição do semáforo |
+| `ui.CustosLogica` / `model.CustoDetalhado` | Custo por km, combustível, manutenção e fixos |
+
+### Cálculo
+
+- `R$/km = valor / km`
+- `R$/h = valor / (tempoMin / 60)`
+- `R$/min = valor / tempoMin`
+- A referência pode ser uma média histórica ou valores fixos.
+- Uber e 99 usam a média dos últimos **7 dias**; os demais usam referência fixa de
+  **R$ 2,00/km** e **R$ 50,00/h**.
+- Há referências separadas para corrida curta e longa, interpoladas pela distância.
+
+### Nota
+
+- `razão = indicador / referência`
+- `razão >= 1,00` → **Boa**
+- `razão >= 0,85` → **Média**
+- `razão < 0,85` → **Ruim**
+- Quando existem R$/km e R$/h, vale a **pior** nota.
+- O modo “CI” olha só o R$/km.
+
+## O que foi implementado no RodaNorte
+
+- `SmartRideAdvisor` passou a usar a **média das últimas 30 corridas** como referência.
+- Sem histórico, usa a referência de mercado **R$ 2,00/km** e **R$ 50,00/h**.
+- Referências separadas para curta (até 6 km) e longa (a partir de 12 km), com
+  interpolação entre as faixas.
+- Nota por razão: **ÓTIMA** a partir de 125%, **BOA** a partir de 100%, **MÉDIA** a
+  partir de 85% e **RUIM** abaixo disso; vale a pior entre R$/km e R$/h.
+- O sheet mostra a média 30, a referência para a distância da corrida e os percentuais
+  de R$/km e R$/h.
+- O R$/h usa `durationMinutes`, que o parser já preenche com embarque + viagem.
+- O robô continua usando os mínimos absolutos configurados para aceitar; a nota visual
+  é relativa ao mercado.
+
+## Limitações e próximos passos
+
+- As referências curta/longa do RodaPro são configuráveis; no RodaNorte elas são
+  calculadas da média 30. Expor limites e referências na tela de metas é o próximo passo.
+- O app analisado tem 4.536 classes declaradas e 3.119 decompiladas; 13 classes não
+  puderam ser decompiladas. Nenhuma delas foi necessária para o cálculo.
+- O RodaPro usa minSdk 32; o RodaNorte continua minSdk 24.
+- Nenhum código do RodaPro foi copiado. A implementação é independente, baseada no
+  comportamento observado.

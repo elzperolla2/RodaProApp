@@ -39,3 +39,8 @@ desktop.ini
 
 # Artefatos de sessão do OpenCode (capturas, imagens)
 .opencode/
+
+# Engenharia reversa (REA e alvos baixados; nao versionar)
+tools/rea/
+tools/rea-targets/
+*.xapk
