@@ -201,7 +201,7 @@ export function ShellLayout({
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto">{children}</main>
+        <main className="flex-1 p-3 sm:p-4 lg:p-6 max-w-[1440px] w-full mx-auto">{children}</main>
       </div>
     </div>
   );

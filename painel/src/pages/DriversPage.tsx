@@ -320,8 +320,84 @@ export function DriversPage({
         </button>
       </div>
 
+      {/* Cards (mobile) */}
+      <div className="sm:hidden space-y-3">
+        {loading ? (
+          <div className="text-xs text-[#8b93b0] py-8 text-center">Carregando motoristas...</div>
+        ) : items.length === 0 ? (
+          <EmptyState
+            title="Nenhum motorista encontrado"
+            description="Ajuste os filtros ou cadastre uma nova conta."
+          />
+        ) : (
+          items.map((d) => (
+            <div key={d.id} className="bg-[#141a2a] border border-[#232b42] rounded-xl p-4 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-semibold text-[#e6ebff] truncate">{d.full_name}</p>
+                  <p className="text-[11px] text-[#8b93b0] font-mono truncate">
+                    @{d.username} · {d.email}
+                  </p>
+                </div>
+                <StatusLabel
+                  tone={
+                    d.subscription_status === 'Ativo'
+                      ? 'green'
+                      : d.subscription_status === 'Suspenso'
+                      ? 'red'
+                      : 'amber'
+                  }
+                  label={d.subscription_status}
+                />
+              </div>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#8b93b0]">
+                <span>{d.city}</span>
+                <span>{d.subscription_plan}</span>
+                <span>{d.device_count} device(s){d.any_online ? ' · online' : ''}</span>
+                <span>{d.ride_count} corrida(s)</span>
+              </div>
+              <p className="text-[11px] text-[#8b93b0] font-mono">
+                Último acesso: {formatDateTimeRO(d.last_seen_at)}
+              </p>
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => openDetail(d.id)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#232b42] text-[11px] text-[#e6ebff]"
+                >
+                  <Eye className="w-3.5 h-3.5" /> Detalhes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setResetModalDriver(d)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#232b42] text-[11px] text-[#e6ebff]"
+                >
+                  <Key className="w-3.5 h-3.5" /> Senha
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleToggleSuspend(d)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded border text-[11px] ${
+                    d.active
+                      ? 'border-[#ff4757]/40 text-[#ff6b81]'
+                      : 'border-[#25D366]/40 text-[#25D366]'
+                  }`}
+                >
+                  {d.active ? <Ban className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                  {d.active ? 'Suspender' : 'Reativar'}
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="sm:hidden bg-[#141a2a] border border-[#232b42] rounded-xl">
+        <Pagination page={page} pageSize={25} total={total} onPageChange={setPage} />
+      </div>
+
       {/* Table */}
-      <div className="bg-[#141a2a] border border-[#232b42] rounded-xl overflow-hidden">
+      <div className="hidden sm:block bg-[#141a2a] border border-[#232b42] rounded-xl overflow-hidden">
         {loading ? (
           <TableSkeleton rows={6} cols={8} />
         ) : items.length === 0 ? (

@@ -406,8 +406,149 @@ export function LicensesPage({
         </button>
       </div>
 
+      {/* Cards (mobile) */}
+      <div className="sm:hidden space-y-3">
+        {loading ? (
+          <div className="text-xs text-[#8b93b0] py-8 text-center">Carregando licenças...</div>
+        ) : items.length === 0 ? (
+          <EmptyState
+            title="Nenhuma licença encontrada"
+            description="Gere uma nova chave de licença ou ajuste os filtros."
+          />
+        ) : (
+          items.map((lic) => {
+            let boundCount = 0;
+            try {
+              boundCount = (JSON.parse(lic.bound_devices || '[]') as string[]).length;
+            } catch {
+              boundCount = 0;
+            }
+            const planMeta = LICENSE_PLANS.find((p) => p.id === lic.plan);
+            return (
+              <div
+                key={lic.id}
+                className="bg-[#141a2a] border border-[#232b42] rounded-xl p-4 space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-mono font-semibold text-[#ffd23f]">{lic.key_prefix}</p>
+                    <p className="text-[11px] text-[#8b93b0]">
+                      {lic.created_by_name || 'Sistema'}
+                    </p>
+                  </div>
+                  <StatusLabel
+                    tone={
+                      lic.status === 'active'
+                        ? 'green'
+                        : lic.status === 'unused'
+                        ? 'blue'
+                        : lic.status === 'expired'
+                        ? 'amber'
+                        : 'red'
+                    }
+                    label={lic.status}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-[#e6ebff]">{planMeta?.label || lic.plan}</span>
+                  <span className="font-mono text-[#8b93b0]">
+                    {formatBRL(lic.discounted_price_brl ?? lic.price_brl ?? 0)}
+                  </span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                      lic.robot_enabled
+                        ? 'border-[#25D366]/40 text-[#25D366]'
+                        : 'border-[#232b42] text-[#8b93b0]'
+                    }`}
+                  >
+                    Robô {lic.robot_enabled ? 'on' : 'off'}
+                  </span>
+                </div>
+                <div className="text-xs text-[#e6ebff]">
+                  {lic.client_name || 'Sem cliente'}
+                  <span className="block text-[11px] text-[#8b93b0]">
+                    {lic.client_phone || lic.client_email || 'Sem contato'}
+                  </span>
+                </div>
+                <div className="text-[11px] text-[#8b93b0]">
+                  {lic.driver_username ? (
+                    <>
+                      @{lic.driver_username}
+                      {lic.driver_full_name ? ` · ${lic.driver_full_name}` : ''}
+                    </>
+                  ) : (
+                    'Sem conta vinculada — aguardando resgate'
+                  )}
+                  <span className="block mt-0.5">
+                    {lic.expiry_ts
+                      ? `Expira ${formatDateRO(lic.expiry_ts * 1000)}`
+                      : 'Vitalícia / não ativada'}{' '}
+                    · {boundCount}/{lic.seats} aparelho(s)
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExtendTarget(lic);
+                      setExtendDays('30');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#232b42] text-[11px] text-[#e6ebff]"
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5" /> Estender
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConvertTarget(lic);
+                      setConvertPlan(lic.plan);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#232b42] text-[11px] text-[#e6ebff]"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Plano
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRebind(lic)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#232b42] text-[11px] text-[#e6ebff]"
+                  >
+                    <Unlink className="w-3.5 h-3.5" /> Aparelho
+                  </button>
+                  {!lic.revoked ? (
+                    <button
+                      type="button"
+                      onClick={() => setRevokeTarget(lic)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#ff4757]/40 text-[11px] text-[#ff6b81]"
+                    >
+                      <Ban className="w-3.5 h-3.5" /> Revogar
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleRestore(lic)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#25D366]/40 text-[11px] text-[#25D366]"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Reativar
+                    </button>
+                  )}
+                  {canDeleteLicense(role) && (
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(lic)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#232b42] text-[11px] text-[#8b93b0]"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Excluir
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
       {/* Table */}
-      <div className="bg-[#141a2a] border border-[#232b42] rounded-xl overflow-hidden">
+      <div className="hidden sm:block bg-[#141a2a] border border-[#232b42] rounded-xl overflow-hidden">
         {loading ? (
           <TableSkeleton rows={6} cols={8} />
         ) : items.length === 0 ? (
@@ -596,6 +737,23 @@ export function LicensesPage({
         onClose={() => setCreateOpen(false)}
       >
         <form onSubmit={handleGenerateKey} className="space-y-4">
+          <label className="flex items-start gap-3 rounded-xl border border-[#ffd23f]/40 bg-[#ffd23f]/5 px-3 py-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.robotEnabled}
+              onChange={(e) => setForm({ ...form, robotEnabled: e.target.checked })}
+              className="mt-0.5 h-4 w-4 accent-[#ffd23f]"
+            />
+            <span>
+              <span className="block text-xs font-semibold text-[#e6ebff]">
+                Habilitar robô nesta chave
+              </span>
+              <span className="block text-[11px] text-[#8b93b0]">
+                Marcado = o motorista vê Robô & Filtros, auto-aceite e bolha. Desmarcado = só
+                semáforo/registro, sem robô.
+              </span>
+            </span>
+          </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs text-[#8b93b0] mb-1">Nome do Cliente</label>
@@ -726,24 +884,7 @@ export function LicensesPage({
             </div>
           </div>
 
-          <label className="flex items-start gap-3 rounded-lg border border-[#232b42] bg-[#0a0d14] px-3 py-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.robotEnabled}
-              onChange={(e) => setForm({ ...form, robotEnabled: e.target.checked })}
-              className="mt-0.5 accent-[#ffd23f]"
-            />
-            <span>
-              <span className="block text-xs font-semibold text-[#e6ebff]">
-                Habilitar robô nesta chave
-              </span>
-              <span className="block text-[11px] text-[#8b93b0]">
-                Se desmarcado, o app esconde Robô & Filtros, não auto-aceita e não exibe a bolha.
-              </span>
-            </span>
-          </label>
-
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="sticky bottom-0 z-10 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-[#141a2a]/95 backdrop-blur border-t border-[#232b42] flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setCreateOpen(false)}
@@ -821,7 +962,7 @@ export function LicensesPage({
               </span>
             </span>
           </label>
-          <div className="flex justify-end gap-2">
+          <div className="sticky bottom-0 z-10 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-[#141a2a]/95 backdrop-blur border-t border-[#232b42] flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setBulkOpen(false)}

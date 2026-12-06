@@ -559,7 +559,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                 lastMapsForegroundAt = 0L
                                 mainHandler.postDelayed(
                                     { openGoogleMapsNavigation(chosenOutcome.offer.destinationText) },
-                                    1_200L
+                                    3_000L
                                 )
                             }
                         }

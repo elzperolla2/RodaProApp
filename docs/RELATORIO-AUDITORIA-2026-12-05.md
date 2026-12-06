@@ -108,7 +108,7 @@ sideload com ressalvas.
   `rodanorte_updates`; o toque abre `UpdateActivity`, que baixa o APK pelo backend, valida
   SHA-256 e chama o instalador do Android via FileProvider.
 - Deduplicação por versão em SharedPreferences: a mesma versão não notifica duas vezes.
-- `versionCode` 258 / `versionName` 2.8.7.
+- `versionCode` 259 / `versionName` 2.8.8.
 - Teste real no BlueStacks: release temporária 999 publicada, notificação
   “Atualização RodaNorte 999 disponível” confirmada via `dumpsys notification`; release 999
   removida em seguida e dados do app limpos para não envenenar a próxima versão.
@@ -221,8 +221,8 @@ restrita no console.
 - Painel: `npm audit --omit=dev` — 0 vulnerabilidades.
 - App: `.\gradlew.bat test :app:assembleDebug` — passou (Robolectric exigiu Java 21; JDK 21
   instalado e configurado em `~/.gradle/gradle.properties`).
-- APK público: release 258, 19,01 MB (build de produção otimizado), SHA-256
-  `f86600da9522254f95e5cf9d7106ee148674bd35b3b6024f361b8adc4ac92499`.
+- APK público: release 259, 19,01 MB (build de produção otimizado), SHA-256
+  `a3dd5066a257f0dbb72ec10ac8ed3845dbb61f8b3bde978e0a2c637325fca3f9`.
 - BlueStacks 720x1280: conflito de aparelho exibido na validação da chave; botão “Validar
   novamente” liberou o cadastro após o unbind do ADM; WhatsApp abriu `+55 69 99317-7676`.
 - BlueStacks 720x1280 e 540x960: abertura com a foto das torres quase inteira, bolinha verde de
@@ -301,7 +301,7 @@ fluxo de licença e da trava do robô.
 
 ## 10. Próximos passos recomendados
 
-1. Instalar a versão 258 uma vez (o 240 não tem o auto-update); depois a 259 já notifica.
+1. Instalar a versão 259 uma vez (o 240 não tem o auto-update); depois a 260 já notifica.
 2. Testar o APK em celular físico, mesma versão do BlueStacks.
 3. Fechar a auditoria visual de todas as telas com escala de fonte e larguras diferentes.
 4. Revisar os sub-painéis de Configurações com dados reais (bairros, plataformas e parâmetros do robô).
@@ -494,7 +494,7 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   cima. É a maior melhoria de fluidez: menos overhead de debug, recursos otimizados e sem
   `debuggable`. A chave usada é uma cópia local do `debug.keystore` com alias `upload` (mesmo
   certificado); continua **não** sendo uma chave de produção.
-- Publicado como **258 / 2.8.7**. A notificação de atualização foi validada antes (256 → 257).
+- Publicado como **259 / 2.8.8**. A notificação de atualização foi validada antes (256 → 257).
 
 ## 19. Painel Roda Norte, cadastro de plataformas e leitura em viagem (2026-12-05)
 
@@ -502,7 +502,7 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 
 - Marca unificada para **Roda Norte** (título, login, sidebar e metadados), com o logo do app e a
   foto das torres/caixa d'água como wallpaper no login e no fundo do painel.
-- O botão de atualização no topo mostra **Atualização v2.8.7** (versão real + tamanho no tooltip),
+- O botão de atualização no topo mostra **Atualização v2.8.8** (versão real + tamanho no tooltip),
   facilitando identificar o APK antes de baixar.
 - “Parâmetros do cálculo” saiu da aba Ofertas: o painel não edita mais custo/R$/km/R$/h por ali;
   os valores continuam vindo da configuração e o app mantém seus próprios pisos.
@@ -537,11 +537,61 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 
 ### Build
 
-- `versionCode` 258 / `versionName` 2.8.7.
-- APK release: 19.012.982 bytes (19,01 MB), SHA-256
-  `f86600da9522254f95e5cf9d7106ee148674bd35b3b6024f361b8adc4ac92499`.
-- `gradlew test`, `npm test` (13/13), `npm run lint` e `npm run build` passaram; release 258
+- `versionCode` 259 / `versionName` 2.8.8.
+- APK release: 19.013.038 bytes (19,01 MB), SHA-256
+  `a3dd5066a257f0dbb72ec10ac8ed3845dbb61f8b3bde978e0a2c637325fca3f9`.
+- `gradlew test`, `npm test` (13/13), `npm run lint` e `npm run build` passaram; release 259
   instalado no BlueStacks mantendo a sessão e a licença.
+
+## 21. Painel mobile e bateria de teste Android (2026-12-06)
+
+### Painel no celular
+
+- Modal global virou bottom sheet no celular: altura máxima de `100dvh`, cabeçalho e rodapé
+  fixos, corpo rolável. Os botões **Cancelar/Gerar** ficam sempre visíveis.
+- **Gerar Chave** agora mostra o toggle **“Habilitar robô nesta chave” logo no topo**, em destaque;
+  **Gerar Lote** tem o mesmo toggle.
+- Licenças e Motoristas ganharam cartões no mobile, com status, robô on/off, cliente, HWID,
+  validade, ações e paginação; a tabela larga continua no desktop.
+- Shell, paddings, modais e `overflow-x` foram ajustados; dashboard, plataformas, prints e
+  candidatos já eram responsivos.
+
+### Simulador de cards (bateria)
+
+- Novo projeto em `tools/offer-simulator` com 5 APKs/flavors:
+  `com.rodanorte.simulador.alfa|beta|gama|delta|omega`
+  (labels “Plataforma Alfa”, “Beta”, “Gama”, “Delta”, “Omega”).
+- Cada card sorteia:
+  - nome da plataforma (`URBANO NORTE`, `CIDADE MOBILE`, `RÁPIDO LOCAL`, etc.);
+  - valor, embarque, viagem, minutos, endereço de origem/destino e pagamento.
+- Botões: **Recusar**, **Aceitar**, **Sortear nova oferta**, **Oferta boa (teste robô)** e
+  **Bateria automática (oferta ↔ aceite a cada 12s)**.
+- O botão “Oferta boa” gera R$ 30,00 / 0,5 km de embarque / 6 km / 12 min para validar o
+  auto-aceite sem depender do sorteio.
+- Evidências em `docs/evidence/2026-12-06/`.
+
+### Teste real no Android 15 (AVD)
+
+- O serviço de acessibilidade foi habilitado e vinculado no AVD `rn_test_2` (Android 15).
+- Card aleatório **URBANO NORTE** foi lido; o candidato apareceu no painel com package
+  `com.rodanorte.simulador.alfa`, nome **Plataforma Alfa**, texto e print do card.
+- Depois de cadastrar `Plataforma Beta` no painel, o mesmo package passou a `registered=true`;
+  novas ofertas foram registradas como corrida/tocada e o print saiu como `MANUAL_DETECTADA`.
+- Com a plataforma Beta em modo **AUTO**, robô ligado e sem hard-lock, a “Oferta boa” gerou:
+  - `AUTO_ACEITA` no log de capturas;
+  - print `ACEITE_CONFIRMADO` do card pós-aceite;
+  - corrida local `12` com `status=aceita` e `auto_accepted=1`.
+- Prints ficaram agrupados por motorista, com botão **Apagar todos**.
+- **Limitação:** o BlueStacks desabilita serviços de acessibilidade de terceiros
+  (`BstCommandProcessor`), então o teste de leitura real foi feito no AVD Android 15; o
+  BlueStacks serviu para UI, licença e release.
+
+### Estado final
+
+- Dados de teste removidos: **0 plataformas, 0 prints, 0 candidatos**; contas e licença de teste
+  do emulador apagadas.
+- APK 259 publicado e instalado.
+- `gradlew test`, `npm test` (13/13), `npm run lint` e `npm run build` passaram.
 
 ## 20. Detecção de plataformas, prints por motorista e robô por licença (2026-12-05)
 
@@ -561,8 +611,8 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   automatizado cobre o fluxo com `br.com.boraja.driver`.
 - **Limitação do BlueStacks:** o host desativa serviços de acessibilidade de terceiros
   (`BstCommandProcessor` marca o componente como desabilitado), então o card real não pôde ser
-  lido no emulador. O fluxo de candidato foi validado por API/painel e testes JVM; a leitura real
-  fica para o aparelho do motorista.
+  lido no BlueStacks. O fluxo de candidato foi validado por API/painel e, depois, por leitura real
+  no AVD Android 15 (seção 21).
 
 ### Prints para cadastro/validação
 
@@ -589,9 +639,9 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 
 ### Build
 
-- `versionCode` 258 / `versionName` 2.8.7.
-- APK release: 19.012.982 bytes (19,01 MB), SHA-256
-  `f86600da9522254f95e5cf9d7106ee148674bd35b3b6024f361b8adc4ac92499`.
+- `versionCode` 259 / `versionName` 2.8.8.
+- APK release: 19.013.038 bytes (19,01 MB), SHA-256
+  `a3dd5066a257f0dbb72ec10ac8ed3845dbb61f8b3bde978e0a2c637325fca3f9`.
 
 
 

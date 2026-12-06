@@ -126,29 +126,29 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-4 overflow-y-auto"
+      className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-4 overflow-y-auto"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className={`w-full ${maxWidth} bg-[#141a2a] border border-[#232b42] rounded-xl shadow-2xl overflow-hidden my-auto`}
+        className={`w-full ${maxWidth} bg-[#141a2a] border border-[#232b42] rounded-t-2xl sm:rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[100dvh] sm:max-h-[calc(100dvh-2rem)] my-0 sm:my-auto`}
       >
-        <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-[#232b42]">
-          <div>
-            <h2 className="text-base font-semibold text-[#e6ebff] font-display">{title}</h2>
+        <div className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3 sm:py-4 border-b border-[#232b42] shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-[#e6ebff] font-display truncate">{title}</h2>
             {subtitle && <p className="text-xs text-[#8b93b0] mt-0.5">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="text-[#8b93b0] hover:text-[#e6ebff] p-1 rounded-md hover:bg-[#232b42]/50 transition-colors"
+            className="text-[#8b93b0] hover:text-[#e6ebff] p-2 -mr-1 rounded-md hover:bg-[#232b42]/50 transition-colors shrink-0"
             aria-label="Fechar janela"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-6 max-h-[80vh] overflow-y-auto">{children}</div>
+        <div className="p-4 sm:p-6 overflow-y-auto flex-1 min-h-0">{children}</div>
       </div>
     </div>
   );
