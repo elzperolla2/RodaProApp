@@ -858,7 +858,7 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 
 - `SmartRideAdvisor` usa a média das **últimas 30 corridas** do RodaNorte.
 - Sem histórico, usa o piso de mercado R$ 2,00/km e R$ 50,00/h.
-- Referência curta (até 6 km) e longa (a partir de 12 km), com interpolação.
+- Referência curta (até 5 km) e longa (a partir de 15 km), com interpolação.
 - Nota por razão: ÓTIMA >= 125%, BOA >= 100%, MÉDIA >= 85%, RUIM abaixo; pior critério.
 - O cabeçalho mostra a média 30; o sheet mostra a referência da distância e os
   percentuais de R$/km e R$/h.
@@ -899,7 +899,7 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 
 - `versionCode` 266 / `versionName` 2.8.15.
 - APK release: 19.045.810 bytes, SHA-256
-  `d2d59eaaf213263cc4517e52b0cd10b947debd9e34086e5f9f50a80e903cc43c`.
+  `62dacf4a9b715f0d8591ccfe82be2e0da5f30e7e7e4d61ed410f5f397143b754`.
 - `gradlew test` passou; primeiros passos e configurações compilados.
 - Próxima etapa: toggles de métricas do card, vibração, múltiplos overlays e
   silêncio de notificações.

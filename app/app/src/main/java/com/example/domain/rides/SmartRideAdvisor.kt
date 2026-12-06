@@ -10,8 +10,8 @@ data class SmartRideBaseline(
     val shortPerHour: Double = avgPerHour,
     val longPerKm: Double = avgPerKm,
     val longPerHour: Double = avgPerHour,
-    val shortMaxKm: Double = 6.0,
-    val longMinKm: Double = 12.0
+    val shortMaxKm: Double = 5.0,
+    val longMinKm: Double = 15.0
 ) {
     /**
      * Referência por distância: corrida curta paga mais por km, longa paga
@@ -53,8 +53,8 @@ object SmartRideAdvisor {
     private const val MIN_BASELINE_SAMPLES = 3
     private const val DEFAULT_REF_KM = 2.00
     private const val DEFAULT_REF_HOUR = 50.0
-    private const val SHORT_MAX_KM = 6.0
-    private const val LONG_MIN_KM = 12.0
+    private const val SHORT_MAX_KM = 5.0
+    private const val LONG_MIN_KM = 15.0
     private val engine = RideEvaluationEngine()
 
     fun totalKm(ride: RideEntity): Double =

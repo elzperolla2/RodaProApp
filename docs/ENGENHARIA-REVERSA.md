@@ -61,7 +61,7 @@ Classes relevantes:
 
 - `SmartRideAdvisor` passou a usar a **média das últimas 30 corridas** como referência.
 - Sem histórico, usa a referência de mercado **R$ 2,00/km** e **R$ 50,00/h**.
-- Referências separadas para curta (até 6 km) e longa (a partir de 12 km), com
+- Referências separadas para curta (até 5 km) e longa (a partir de 15 km), com
   interpolação entre as faixas.
 - Nota por razão: **ÓTIMA** a partir de 125%, **BOA** a partir de 100%, **MÉDIA** a
   partir de 85% e **RUIM** abaixo disso; vale a pior entre R$/km e R$/h.
