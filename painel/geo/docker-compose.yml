@@ -7,6 +7,29 @@ services:
       - "5000:5000"
     restart: unless-stopped
 
+  # Geocoder local (Nominatim) com o extrato Norte do Brasil.
+  # O primeiro start baixa ~162 MB e importa; os proximos usam o volume.
+  # Nominatim nao tem dump pequeno do Brasil no Photon, entao este e o
+  # caminho local viavel para Ji-Parana/Rondonia.
+  geocoder:
+    image: mediagis/nominatim:5.3
+    environment:
+      PBF_URL: https://download.geofabrik.de/south-america/brazil/norte-latest.osm.pbf
+      IMPORT_STYLE: address
+      THREADS: 4
+      POSTGRES_SHARED_BUFFERS: 512MB
+      POSTGRES_MAINTENANCE_WORK_MEM: 1GB
+      POSTGRES_WORK_MEM: 32MB
+      POSTGRES_EFFECTIVE_CACHE_SIZE: 1GB
+      NOMINATIM_PASSWORD: rodanorte_geo
+      WARMUP_ON_STARTUP: "true"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data/nominatim:/var/lib/postgresql/16/main
+    shm_size: 512mb
+    restart: unless-stopped
+
   # Tunel publico gratuito (Cloudflare quick tunnel, sem conta e sem cartao).
   # A URL aparece em: docker compose logs tunel
   tunel:

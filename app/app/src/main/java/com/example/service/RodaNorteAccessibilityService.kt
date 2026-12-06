@@ -829,47 +829,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     }
 
     /** Resolve a plataforma pelo package ou, se mudou, pelo nome do app. */
-    /** Robo engatilhado: em corrida, aceita a proxima oferta se o servidor disser que cabe no trajeto. */
-    private fun tryEnrouteWhileLocked(
-        spec: PlatformSpec,
-        nodes: List<String>,
-        runtime: RobotRuntimeController,
-        container: AppContainer
-    ) {
-        scope.launch {
-            val config = container.overlayRobotConfigStore.getCurrent()
-            if (!config.enrouteEnabled || true) {
-                runtime.recordCapture(spec.name, 0.0, 0.0, 0, false, "BLOQUEADA_GATE", "Hard-Lock ativo em ${runtime.state.value.lockedPlatformName ?: spec.name}")
-                return@launch
-            }
-            val gated = container.driverRepository.rideTextParser.parseAndValidateAutoOffer(nodes, spec.packageName)
-            if (gated !is OfferGateResult.Allowed) {
-                runtime.recordCapture(spec.name, 0.0, 0.0, 0, false, "BLOQUEADA_GATE", "Engatilhado: leitura incompleta do card")
-                return@launch
-            }
-            val offer = gated.offer
-            if (isDuplicateOrTooSoon(spec.id, offer)) return@launch
-            val state = runtime.state.value
-            val decision = container.driverRepository.planEnroute(
-                currentPickupAddress = state.lockedOriginText,
-                currentDropoffAddress = state.lockedDestinationText,
-                newPickupAddress = offer.originText
-            )
-            val reason = decision?.reason ?: "Engatilhado indisponivel (servidor/mapa)."
-            if (decision?.allowed != true) {
-                runtime.recordCapture(spec.name, offer.fareBrl, offer.pickupDistanceKm + offer.tripDistanceKm, offer.durationMinutes, offer.etaEstimated, "BLOQUEADA_GATE", reason + offerDiagnostics(offer))
-                return@launch
-            }
-            mainHandler.post {
-                val activeRoot = rootInActiveWindow
-                val tapped = activeRoot != null && performAutoAcceptClickOrGesture(activeRoot)
-                runtime.beginRide(spec.id, spec.name, offer.fareBrl, offer.originText, offer.destinationText)
-                runtime.recordCapture(spec.name, offer.fareBrl, offer.pickupDistanceKm + offer.tripDistanceKm, offer.durationMinutes, offer.etaEstimated, "ENGATILHADO", reason + (if (tapped) " (aceite executado)" else "") + offerDiagnostics(offer))
-                startRideEndWatch(spec)
-            }
-        }
-    }
-
     private fun resolvePlatformSpec(pkg: String): PlatformSpec? {
         PlatformCatalog.forPackage(pkg)?.let { return it }
         val label = resolveAppLabel(pkg)

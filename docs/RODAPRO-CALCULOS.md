@@ -51,17 +51,19 @@ O RodaPro tem cinco modos (`Prefs.getCriterioModo()`):
 
 ### O que já temos
 
-- `AUTOMATIC`, `PER_KM`, `PER_HOUR`, `NET_PROFIT` e agora `MINIMUM_PER_KM`.
+- `AUTOMATIC`, `PER_KM`, `PER_HOUR`, `NET_PROFIT`, `MINIMUM_PER_KM` e
+  `PROFIT_REFERENCE`.
+- Automático com média de **7 dias** para Uber/99 e piso fixo 2,00/50 para os
+  demais; régua **90/70** no automático.
 - Referência curta/longa com interpolação e faixas configuráveis (5/15 km por padrão).
 - Margem desejada configurável (30% por padrão).
-- Pior nota entre R$/km e R$/h.
+- Pior nota entre R$/km e R$/h nos modos que usam duas referências.
 
 ### O que falta
 
-- [ ] Média de 7 dias por plataforma (Uber/99) em vez da média global de 30 corridas.
-- [ ] Referências fixas por plataforma (2,00/50) no modo automático.
 - [ ] Tela dedicada "Como avaliar cada corrida" com exemplos e validação de faixas.
 - [ ] Modo "ponto zero" e metas inteligentes (ver seção 5).
+- [ ] Comparar automaticamente por plataforma além de Uber/99 (ex.: 99 Food).
 
 ## 3. Referência curta/longa
 
@@ -115,9 +117,10 @@ se custo_por_km > 0 e amostra suficiente:
 senão: usa os critérios manuais (R$/km e R$/h)
 ```
 
-Isso é o modo `lt` ("Lucro da Corrida"). Ainda não está no RodaNorte; hoje o modo
-`NET_PROFIT` usa a margem diretamente, sem transformar custo em referência de R$/km e
-R$/h. **P1**.
+Isso é o modo `lt` ("Lucro da Corrida"). No RodaNorte agora existe
+`PROFIT_REFERENCE` ("Lucro por referência"), que usa o custo por km e a margem
+para gerar as duas referências. O modo `NET_PROFIT` continua sendo a margem
+direta, para comparação.
 
 ## 5. Metas
 
@@ -194,8 +197,9 @@ RodaNorte já tem:
 - Canais de segundo plano silenciosos.
 - Notificações do painel e de atualização.
 
-Falta: silêncio 22h–7h, categorias por tipo, meta/Manutenção/abastecimento e um
-teste de "não empilhar". **P1/P2**.
+Falta: categorias por tipo e notificações de meta/manutenção/abastecimento. O
+silêncio 22h–7h já existe para a notificação de oferta (configurável em
+Overlay & Semáforo). **P1/P2**.
 
 ## 9. Overlay / cartão
 
@@ -243,9 +247,14 @@ O RodaPro não tem esse hard-lock; o RodaNorte é intencionalmente mais seguro.
 - O app agora tenta primeiro `POST /api/v1/geo/address-route` no painel (2 s de
   timeout), que geocodifica e calcula a rota com cache/OSRM local; se falhar, cai
   nas APIs públicas Nominatim/Photon/OSRM.
-- Para latência praticamente zero: rode `painel/geo` (OSRM) e, opcionalmente, um
-  Photon/Nominatim local com `GEO_PREFER_LOCAL=1`. O primeiro cálculo de um endereço
-  novo ainda depende do geocoder; os seguintes vêm do cache.
+- Para latência praticamente zero: rode `painel/geo` (`docker compose up -d geocoder rotas`).
+  O serviço `geocoder` é um Nominatim local com o extrato Norte do Brasil; o primeiro
+  start importa e os próximos usam o volume. Configure `GEO_PREFER_LOCAL=1`,
+  `GEO_NOMINATIM_URL=http://localhost:8080` e `GEO_OSRM_URL=http://localhost:5000`.
+- Photon é alternativa, mas o menor dump público é o do planeta (63 GB comprimido),
+  então Nominatim local é o caminho viável para Ji-Paraná/Rondônia.
+- O app também guarda cache de rota em memória: a mesma combinação de endereços não
+  consulta o painel de novo na mesma sessão.
 
 ## 12. Outros recursos do RodaPro (não são cálculo, mas afetam a operação)
 
@@ -268,11 +277,12 @@ O RodaPro não tem esse hard-lock; o RodaNorte é intencionalmente mais seguro.
 
 ### P1 — rentabilidade
 
-- [ ] Média de 7 dias para Uber/99 e referência fixa 2,00/50 para os demais.
-- [ ] Modo Lucro com `ReferenciaLucro` (custo ÷ (1 - margem)).
+- [x] Média de 7 dias para Uber/99 e referência fixa 2,00/50 para os demais.
+- [x] Modo Lucro com `ReferenciaLucro` (custo ÷ (1 - margem)).
 - [ ] Metas inteligentes (5 tipos) e tela "Meu ritmo".
 - [ ] Resultado do dia/mês consolidado e cobertura de fixos.
-- [ ] Notificações de meta, manutenção e abastecimento com silêncio 22h–7h.
+- [x] Silêncio de notificação de oferta 22h–7h.
+- [ ] Notificações de meta, manutenção e abastecimento.
 
 ### P2 — operação
 

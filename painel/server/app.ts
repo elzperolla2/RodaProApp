@@ -5716,6 +5716,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       osrmUrl: (typeof cfg.geo_osrm_url === 'string' && cfg.geo_osrm_url) || process.env.GEO_OSRM_URL || 'https://router.project-osrm.org',
       photonUrl: process.env.GEO_PHOTON_URL || 'https://photon.komoot.io',
       nominatimUrl: process.env.GEO_NOMINATIM_URL || 'https://nominatim.openstreetmap.org',
+      geocoderUrl: process.env.GEO_NOMINATIM_URL || 'https://nominatim.openstreetmap.org',
       preferLocal: process.env.GEO_PREFER_LOCAL === '1',
     });
   });

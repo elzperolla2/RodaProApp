@@ -1,58 +1,63 @@
-# Bateria de teste do robô — 2026-12-06
+# Evidências — release 271 / 2.8.20
 
-Rodada no AVD **Android 15** (`rn_test_2`), com o app **263 / 2.8.12** e o simulador
-`tools/offer-simulator` (5 APKs). Os ajustes finais de cálculo, comparação com as últimas 30
-corridas e proteção do bot estão na **264 / 2.8.13**.
+## Build e testes
 
-## Evidências
-
-| Arquivo | O que mostra |
+| Verificação | Resultado |
 |---|---|
-| `simulador-oferta-urbano-norte.png` | Card aleatório **URBANO NORTE** com valor, km, origem, destino e botões |
-| `simulador-aceite.png` | Mesmo card no estado **Corrida aceita**, com Cheguei/Iniciar/Cancelar |
-| `painel-candidato-plataforma.png` | Painel detectou **Plataforma Alfa** sem cadastro, com print do card e botão Cadastrar via Captura |
-| `painel-prints-agrupados.png` | Prints agrupados por motorista, incluindo `AUTO_ACEITA` e `ACEITE_CONFIRMADO` |
-| `painel-corridas-auto-aceite.png` | Corridas aceitas/tocadas/total; a corrida auto-aceita aparece em Aceitas |
-| `painel-licenca-mobile-robo.png` | Modal mobile com “Habilitar robô nesta chave” no topo e botões fixos |
-| `painel-licencas-mobile.png` | Lista de licenças em cartões no celular |
-| `painel-motoristas-mobile.png` | Lista de motoristas em cartões no celular |
-| `painel-motoristas-delete.png` | Ação **Apagar** do motorista no cartão mobile |
-| `painel-motorista-plataformas.png` | Aba **Plataformas** do motorista com monitoramento por plataforma |
-| `corridas-compactas.png` | Lista de corridas em pílulas de 52 dp, com 8–9 itens visíveis |
-| `corridas-detalhes.png` | ModalBottomSheet de detalhes com rota, bairro, Waze e Registrar |
+| `gradlew test` | Sucesso (67 testes JVM) |
+| `gradlew :app:lintDebug` | Sucesso |
+| `gradlew :app:assembleRelease` | Sucesso |
+| `npm run lint` | Sucesso |
+| `npm test` | 14/14 |
+| `npm run build` | Sucesso (Vite) |
+| `docker compose config` | Sucesso |
 
-## Resultados
+Log bruto: `docs/evidence/2026-12-06/testes.txt`.
 
-- Serviço de acessibilidade vinculado no AVD Android 15.
-- Card URBANO NORTE (texto do simulador, package `com.rodanorte.simulador.alfa`) detectado.
-- Package desconhecido virou candidato `com.rodanorte.simulador.alfa` com nome **Plataforma Alfa**,
-  texto e print.
-- `Plataforma Beta` cadastrada no painel: candidato passou a `registered=true`; novas ofertas
-  deixaram de ser candidatas e foram registradas como corrida.
-- Com Beta em modo **AUTO** e auto-aceite ligado:
-  - log `AUTO_ACEITA`;
-  - print pós-aceite `ACEITE_CONFIRMADO`;
-  - corrida `local_id=12`, `status=aceita`, `auto_accepted=1`.
-- Print pós-aceite também foi validado em aceite manual (`ACEITE_CONFIRMADO`).
-- O robô desliga o auto-aceite ao confirmar a corrida; para a próxima ele precisa ser ativado de novo.
-- Mensagem automática removida a pedido do ADM; o envio voltou a ser manual.
+## APK
 
-## Comandos usados
+- Versão: **271 / 2.8.20**
+- Tamanho: **19.067.070 bytes**
+- SHA-256: `8978b306c8fa8f2e0d4cc68633d7d5732d775b2e74668ed0737703738c4380db`
+- Endpoint: `http://127.0.0.1:3100/api/v1/app/latest`
+- Download: `http://127.0.0.1:3100/api/v1/app/latest.apk`
+
+## Rota local
+
+- `docker compose config` validou o serviço `geocoder` (Nominatim 5.3) e o
+  `rotas` (OSRM).
+- O daemon do Docker está parado neste ambiente (`com.docker.service` desabilitado),
+  então o import do Nominatim **não foi executado** nesta máquina.
+- Quando o Docker estiver ativo:
 
 ```powershell
-# build dos 5 APKs do simulador
-& "C:\Projeto RodaNorte\app\gradlew.bat" -p "C:\Projeto RodaNorte\tools\offer-simulator" :app:assembleDebug
-
-# instalação
-adb -s emulator-5556 install -r tools\offer-simulator\app\build\outputs\apk\alfa\debug\app-alfa-debug.apk
-# (repetir para beta/gama/delta/omega)
-
-# habilitar acessibilidade no AVD
-adb -s emulator-5556 shell settings put secure accessibility_enabled 1
-adb -s emulator-5556 shell settings put secure enabled_accessibility_services com.aistudio.rodanorte.jiparana/com.example.service.RodaNorteAccessibilityService
+cd painel/geo
+docker compose up -d geocoder rotas
 ```
 
-## Limpeza
+- O primeiro start baixa ~162 MB do Geofabrik e importa; depois usa o volume.
+- Painel: `GEO_PREFER_LOCAL=1`, `GEO_NOMINATIM_URL=http://localhost:8080`,
+  `GEO_OSRM_URL=http://localhost:5000`.
 
-Ao final da rodada, os dados de teste foram apagados do painel: **0 plataformas, 0 prints,
-0 candidatos** e as contas/licença de teste do emulador foram removidas.
+## Prints
+
+- Painel aberto em **Config do App & OTA**, mostrando a release 271 e o histórico.
+  A captura foi exibida na conversa pelo navegador integrado.
+- O app Android não pôde ser capturado: `adb devices` não lista aparelho e o AVD
+  não está disponível neste ambiente. A validação visual do APK continua pendente
+  no celular físico.
+- O endpoint `/api/v1/geo/health` respondeu:
+  - OSRM: público (`router.project-osrm.org`)
+  - Photon: público
+  - Nominatim: público
+  - `preferLocal`: `false` (Docker parado)
+
+## O que foi validado por teste
+
+- Notificação única da última oferta e limpeza da faixa antiga.
+- Retorno ao Maps sem `removeFlags` (compatível com minSdk 24).
+- Régua automática 90/70 e média de 7 dias.
+- Lucro por referência (custo ÷ (1 - margem)).
+- Silêncio de notificação atravessando a meia-noite.
+- Cache de rota em memória e consulta de corridas recentes.
+- Remoção do fluxo morto de engenharia reversa/engatilhado no app.

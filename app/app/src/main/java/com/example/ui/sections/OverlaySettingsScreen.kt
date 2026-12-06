@@ -478,6 +478,63 @@ private fun OverlayMetricsSection(
         },
         testTag = "settings_overlay_vibrate"
     )
+    OverlayToggleRow(
+        title = "Silenciar notificações",
+        subtitle = "A oferta continua no card; a barra não avisa neste horário",
+        checked = config.notificationQuietEnabled,
+        onCheckedChange = { enabled ->
+            onUpdateOverlayConfig { it.copy(notificationQuietEnabled = enabled) }
+        },
+        testTag = "settings_notification_quiet"
+    )
+    if (config.notificationQuietEnabled) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Início do silêncio", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            Text(
+                "${config.notificationQuietStartHour}h",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = OverlayAccent
+            )
+        }
+        Slider(
+            value = config.notificationQuietStartHour.toFloat(),
+            onValueChange = { value ->
+                onUpdateOverlayConfig {
+                    it.copy(notificationQuietStartHour = value.toInt().coerceIn(0, 23))
+                }
+            },
+            valueRange = 0f..23f,
+            steps = 22,
+            colors = overlaySliderColors(),
+            modifier = Modifier.testTag("settings_notification_quiet_start")
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Fim do silêncio", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            Text(
+                "${config.notificationQuietEndHour}h",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = OverlayAccent
+            )
+        }
+        Slider(
+            value = config.notificationQuietEndHour.toFloat(),
+            onValueChange = { value ->
+                onUpdateOverlayConfig {
+                    it.copy(notificationQuietEndHour = value.toInt().coerceIn(0, 23))
+                }
+            },
+            valueRange = 0f..23f,
+            steps = 22,
+            colors = overlaySliderColors(),
+            modifier = Modifier.testTag("settings_notification_quiet_end")
+        )
+    }
 
     Spacer(modifier = Modifier.height(2.dp))
     Text("Mostrar o lucro como", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)

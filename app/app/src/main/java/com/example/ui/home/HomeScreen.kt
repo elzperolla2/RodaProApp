@@ -825,39 +825,3 @@ private fun QuickMenuGridTile(
         }
     }
 }
-
-@Composable
-private fun QuickMenuRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    tint: Color,
-    onClick: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable { onClick() },
-        shape = RoundedCornerShape(14.dp),
-        color = MidnightBg.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, RodaYellow.copy(alpha = 0.35f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            QuickActionIconBadge(icon = icon, tint = tint, size = 36.dp)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = TextMuted)
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = TextMuted
-            )
-        }
-    }
-}

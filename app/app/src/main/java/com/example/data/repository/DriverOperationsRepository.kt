@@ -3,8 +3,6 @@ package com.example.data.repository
 import com.example.core.network.AiOfferExtractRequestDto
 import com.example.core.network.AiOfferExtractionDto
 import com.example.core.network.CaptureUploadRequestDto
-import com.example.core.network.EnrouteDecisionDto
-import com.example.core.network.EnroutePlanRequestDto
 import com.example.core.network.FuelingSyncDto
 import com.example.core.network.HttpsClientFactory
 import com.example.core.network.JourneySyncDto
@@ -49,6 +47,7 @@ import com.example.domain.journey.JourneyStateMachine
 import com.example.domain.journey.JourneyTransitionResult
 import com.example.domain.journey.OdometerInput
 import com.example.domain.maintenance.MaintenanceEngine
+import com.example.domain.rides.EvaluationCriterion
 import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.OverlayRegistrationMode
 import com.example.domain.rides.ParsedRideOffer
@@ -543,19 +542,24 @@ class DriverOperationsRepository(
             fallbackFuelPricePerL = config.referenceFuelPriceBrl
         )
 
-        // Referência de mercado para o card e para a lista: média das últimas
-        // 30 corridas, ajustada pela distância da oferta.
-        val recentRides = rideDao.getAllRidesOnce(driverId)
+        // Referência de mercado para o card e para a lista. Só as corridas
+        // recentes bastam (30 para a média e 7 dias para Uber/99), evitando
+        // carregar o histórico inteiro a cada oferta.
+        val recentRides = rideDao.getRecentRidesOnce(driverId, limit = 200)
         val smartBaseline = SmartRideAdvisor.baseline(
             rides = recentRides,
             shortMaxKm = config.shortMaxKm,
             longMinKm = config.longMinKm
         )
-        val reference = SmartRideAdvisor.referenceFor(
-            config = config,
-            baseline = smartBaseline,
-            totalKm = offer.tripDistanceKm + offer.pickupDistanceKm
-        )
+        val reference = if (config.evaluationCriterion == EvaluationCriterion.AUTOMATIC) {
+            SmartRideAdvisor.automaticReferenceFor(offer.platform.name, smartBaseline)
+        } else {
+            SmartRideAdvisor.referenceFor(
+                config = config,
+                baseline = smartBaseline,
+                totalKm = offer.tripDistanceKm + offer.pickupDistanceKm
+            )
+        }
 
         val evaluation = rideEvaluationEngine.evaluateOffer(
             offer = offer,
@@ -826,27 +830,6 @@ class DriverOperationsRepository(
         }
         return changed
     }
-    /** Decide se a proxima oferta cabe no trajeto atual (robo engatilhado). */
-    suspend fun planEnroute(
-        currentPickupAddress: String,
-        currentDropoffAddress: String,
-        newPickupAddress: String
-    ): EnrouteDecisionDto? {
-        val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
-        if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) return null
-        if (!networkMonitor.hasActiveInternet()) return null
-        return runCatching {
-            val response = httpsClientFactory.createService(baseUrl).planEnroute(
-                EnroutePlanRequestDto(
-                    currentPickupAddress = currentPickupAddress,
-                    currentDropoffAddress = currentDropoffAddress,
-                    newPickupAddress = newPickupAddress
-                )
-            )
-            if (response.isSuccessful) response.body()?.decision else null
-        }.getOrNull()
-    }
-
     /** Extracao assistida por IA (opcional/fallback). O painel guarda a chave NVIDIA. */
     suspend fun extractOfferWithAi(rawText: String): AiOfferExtractionDto? {
         val text = rawText.trim()

@@ -76,18 +76,32 @@ painel nao responder em 2 s.
 
 ## Enderecos (geocoding)
 
-Para transformar endereco em coordenada, o projeto mais leve e o **addok**
-(https://github.com/addok/addok). Alternativa: Photon
-(https://github.com/komoot/photon). Configure:
+O jeito pratico para Ji-Parana/Rondonia e o **Nominatim local** com o extrato
+Norte do Brasil. O `docker-compose.yml` ja sobe esse servico:
+
+```bash
+docker compose up -d geocoder
+```
+
+O primeiro start baixa ~162 MB do Geofabrik e importa; os proximos usam o
+volume `./data/nominatim`. O import pode levar alguns minutos e consumir ~2 GB
+de RAM.
+
+No painel:
 
 ```
-GEO_PHOTON_URL=https://enderecos.seudominio.com
+GEO_NOMINATIM_URL=http://localhost:8080
+GEO_OSRM_URL=http://localhost:5000
 GEO_PREFER_LOCAL=1
 ```
 
-Com `GEO_PREFER_LOCAL=1`, o painel tenta Photon e depois Nominatim antes do
-ArcGIS/Overpass. Para latencia minima, rode o geocoder na mesma maquina do
-painel e aponte para `http://localhost:...`.
+Photon e uma alternativa, mas o dump publico menor e o do planeta (63 GB
+comprimido); nao existe dump pronto so do Brasil/Rondonia. Se voce montar um
+Photon proprio, configure `GEO_PHOTON_URL=http://localhost:2322`; com
+`GEO_PREFER_LOCAL=1` o painel tenta Photon e depois Nominatim.
+
+Com `GEO_PREFER_LOCAL=1`, o painel usa o geocoder local antes do ArcGIS/Overpass.
+Para latencia minima, rode o geocoder na mesma maquina do painel.
 
 ## Ajuste do recorte
 

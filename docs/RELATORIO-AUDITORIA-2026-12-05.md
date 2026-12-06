@@ -950,3 +950,54 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 - APK release: 19.067.070 bytes, SHA-256
   `28a04f89c46a0af1b251c0a84f1bb4b0db54fca661054b9ec6665a8a106b6999`.
 - `gradlew test` passou; `npm run lint` e `npm test` passaram (14 testes).
+
+## 30. Geocoder local, cálculo automático e limpeza (2026-12-06)
+
+### Geocoder local
+
+- `painel/geo` ganhou o serviço `geocoder` com Nominatim 5.3 e o extrato
+  Norte do Brasil (~162 MB). O primeiro start importa; depois usa o volume
+  `./data/nominatim`.
+- O painel usa `GEO_PREFER_LOCAL=1`, `GEO_NOMINATIM_URL` e `GEO_OSRM_URL`
+  para resolver endereço e rota sem depender do Google.
+- Photon foi avaliado: o menor dump público é o do planeta (63 GB comprimido),
+  então Nominatim local é o caminho viável para Ji-Paraná/Rondônia.
+- O app já chama `POST /api/v1/geo/address-route` e agora mantém cache de rota
+  em memória, além do cache SQLite do painel.
+- O daemon do Docker está parado neste ambiente; o compose foi validado com
+  `docker compose config`, mas o import do Nominatim não foi executado aqui.
+
+### Cálculo
+
+- Modo automático: Uber/99 usam a média dos últimos **7 dias**; os demais usam
+  o piso 2,00/km e 50,00/h. Régua **90/70** no automático.
+- Novo modo **Lucro por referência**: transforma custo por km e margem em
+  referências de R$/km e R$/h, como o `ReferenciaLucro` do RodaPro.
+- O modo manual/curta-longa/CI/Lucro continua com a régua 100/85.
+- Referências curta/longa configuráveis e "Mínimo por km" foram mantidos.
+
+### Notificações
+
+- Silêncio configurável para a notificação de oferta (padrão 22h–7h),
+  atravessando a meia-noite. O card continua aparecendo; só a barra silencia.
+
+### Limpeza e otimização
+
+- Removido o fluxo morto `tryEnrouteWhileLocked`, que estava sempre bloqueado
+  por `|| true`, e a configuração `enrouteEnabled`.
+- Removidos DTOs e a chamada `planEnroute` do app, que não eram usados.
+- `SmartRideBaseline.referenceFor` foi removido; a interpolação ficou em um
+  único lugar (`SmartRideAdvisor.referenceFor`).
+- O repositório passou a buscar apenas as 200 corridas mais recentes para
+  calcular as referências, em vez de carregar o histórico inteiro a cada oferta.
+- Cache de rota em memória (limite de 500 entradas).
+
+### Build
+
+- `versionCode` 271 / `versionName` 2.8.20.
+- APK release: 19.067.070 bytes, SHA-256
+  `8978b306c8fa8f2e0d4cc68633d7d5732d775b2e74668ed0737703738c4380db`.
+- `gradlew test`, `gradlew :app:lintDebug`, `:app:assembleRelease`, `npm run lint`,
+  `npm test`, `npm run build` e `docker compose config` passaram.
+- Painel aberto em Config do App & OTA mostrando a release 271.
+- App não pôde ser capturado: não há aparelho/AVD disponível neste ambiente.

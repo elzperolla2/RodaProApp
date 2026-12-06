@@ -102,6 +102,10 @@ interface RideDao {
     @Query("SELECT * FROM rides WHERE driverId = :driverId")
     suspend fun getAllRidesOnce(driverId: String): List<RideEntity>
 
+    /** Só as corridas mais recentes: evita carregar o histórico inteiro a cada oferta. */
+    @Query("SELECT * FROM rides WHERE driverId = :driverId ORDER BY timestampMillis DESC LIMIT :limit")
+    suspend fun getRecentRidesOnce(driverId: String, limit: Int): List<RideEntity>
+
     @Query("UPDATE rides SET originNeighborhood = :origin, destinationNeighborhood = :destination WHERE id = :rideId")
     suspend fun updateNeighborhoods(rideId: Long, origin: String, destination: String)
 }

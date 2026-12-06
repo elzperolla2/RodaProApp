@@ -83,10 +83,14 @@ export async function searchAddress(
   const preferLocal = process.env.GEO_PREFER_LOCAL === '1';
 
   if (preferLocal) {
-    const viaPhoton = await searchWithPhoton(q, limit).catch(() => [] as GeoPlace[]);
-    if (viaPhoton.length > 0) {
-      cachePut(db, cacheKey, JSON.stringify(viaPhoton));
-      return viaPhoton;
+    // So tenta Photon se ele foi configurado explicitamente. Sem isso, o
+    // default seria o Photon publico, que anula o ganho do Nominatim local.
+    if (process.env.GEO_PHOTON_URL) {
+      const viaPhoton = await searchWithPhoton(q, limit).catch(() => [] as GeoPlace[]);
+      if (viaPhoton.length > 0) {
+        cachePut(db, cacheKey, JSON.stringify(viaPhoton));
+        return viaPhoton;
+      }
     }
     const viaNominatim = await searchWithNominatim(q, limit).catch(() => [] as GeoPlace[]);
     if (viaNominatim.length > 0) {

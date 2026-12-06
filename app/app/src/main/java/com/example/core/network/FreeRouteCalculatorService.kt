@@ -132,9 +132,7 @@ internal data class OsrmRouteResponseDto(
 
 @JsonClass(generateAdapter = true)
 internal data class PanelRoutePlaceDto(
-    @Json(name = "label") val label: String? = null,
-    @Json(name = "lat") val lat: Double = 0.0,
-    @Json(name = "lon") val lon: Double = 0.0
+    @Json(name = "label") val label: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -192,6 +190,7 @@ class FreeRouteCalculatorService(
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     private val cityCenterCache = ConcurrentHashMap<String, GeoPoint>()
+    private val routeCache = ConcurrentHashMap<String, RouteCalculationResult.Success>()
 
     suspend fun reverseGeocode(
         latitude: Double,
@@ -239,11 +238,14 @@ class FreeRouteCalculatorService(
             )
         }
 
+        val routeCacheKey = "${cleanOrigin.lowercase()}|${cleanDest.lowercase()}|${defaultCityBias.lowercase()}"
+        routeCache[routeCacheKey]?.let { return@withContext it }
+
         try {
             // Caminho rápido: painel + OSRM próprio/cache. Se não responder em
             // 2 s, cai nas APIs públicas abaixo sem travar a tela.
             queryPanelAddressRoute(cleanOrigin, cleanDest, defaultCityBias)?.let {
-                return@withContext it
+                return@withContext rememberRoute(routeCacheKey, it)
             }
 
             // Determina centro geográfico da cidade do motorista para priorizar resultados da região
@@ -272,12 +274,15 @@ class FreeRouteCalculatorService(
                 destination = destPoint
             )
             if (osrmPrimary != null) {
-                return@withContext RouteCalculationResult.Success(
-                    originLabel = originPoint.resolvedLabel,
-                    destinationLabel = destPoint.resolvedLabel,
-                    distanceKm = osrmPrimary.first,
-                    durationMinutes = osrmPrimary.second,
-                    providerLabel = "OSRM • OpenStreetMap (Grátis)"
+                return@withContext rememberRoute(
+                    routeCacheKey,
+                    RouteCalculationResult.Success(
+                        originLabel = originPoint.resolvedLabel,
+                        destinationLabel = destPoint.resolvedLabel,
+                        distanceKm = osrmPrimary.first,
+                        durationMinutes = osrmPrimary.second,
+                        providerLabel = "OSRM • OpenStreetMap (Grátis)"
+                    )
                 )
             }
 
@@ -288,23 +293,29 @@ class FreeRouteCalculatorService(
                 destination = destPoint
             )
             if (osrmSecondary != null) {
-                return@withContext RouteCalculationResult.Success(
-                    originLabel = originPoint.resolvedLabel,
-                    destinationLabel = destPoint.resolvedLabel,
-                    distanceKm = osrmSecondary.first,
-                    durationMinutes = osrmSecondary.second,
-                    providerLabel = "OSRM OSM.de (Grátis)"
+                return@withContext rememberRoute(
+                    routeCacheKey,
+                    RouteCalculationResult.Success(
+                        originLabel = originPoint.resolvedLabel,
+                        destinationLabel = destPoint.resolvedLabel,
+                        distanceKm = osrmSecondary.first,
+                        durationMinutes = osrmSecondary.second,
+                        providerLabel = "OSRM OSM.de (Grátis)"
+                    )
                 )
             }
 
             // 3) Fallback local por Haversine + fator viário urbano caso OSRM esteja congestionado
             val estimated = estimateUrbanHaversineRoute(originPoint, destPoint)
-            RouteCalculationResult.Success(
-                originLabel = originPoint.resolvedLabel,
-                destinationLabel = destPoint.resolvedLabel,
-                distanceKm = estimated.first,
-                durationMinutes = estimated.second,
-                providerLabel = "Estimativa viária (OSRM indisponível)"
+            rememberRoute(
+                routeCacheKey,
+                RouteCalculationResult.Success(
+                    originLabel = originPoint.resolvedLabel,
+                    destinationLabel = destPoint.resolvedLabel,
+                    distanceKm = estimated.first,
+                    durationMinutes = estimated.second,
+                    providerLabel = "Estimativa viária (OSRM indisponível)"
+                )
             )
         } catch (_: IOException) {
             RouteCalculationResult.Error(
@@ -315,6 +326,15 @@ class FreeRouteCalculatorService(
                 e.localizedMessage ?: "Erro inesperado ao calcular a rota."
             )
         }
+    }
+
+    private fun rememberRoute(
+        key: String,
+        result: RouteCalculationResult.Success
+    ): RouteCalculationResult.Success {
+        if (routeCache.size > 500) routeCache.clear()
+        routeCache[key] = result
+        return result
     }
 
     private suspend fun queryPanelAddressRoute(

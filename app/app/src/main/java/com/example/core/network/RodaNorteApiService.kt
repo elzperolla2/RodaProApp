@@ -287,24 +287,6 @@ data class PlatformsResponseDto(
 )
 
 @JsonClass(generateAdapter = true)
-data class EnroutePlanRequestDto(
-    @Json(name = "currentPickupAddress") val currentPickupAddress: String,
-    @Json(name = "currentDropoffAddress") val currentDropoffAddress: String,
-    @Json(name = "newPickupAddress") val newPickupAddress: String
-)
-
-@JsonClass(generateAdapter = true)
-data class EnroutePlanResponseDto(
-    @Json(name = "decision") val decision: EnrouteDecisionDto = EnrouteDecisionDto()
-)
-
-@JsonClass(generateAdapter = true)
-data class EnrouteDecisionDto(
-    @Json(name = "allowed") val allowed: Boolean = false,
-    @Json(name = "reason") val reason: String = ""
-)
-
-@JsonClass(generateAdapter = true)
 data class PlatformLogoDto(
     @Json(name = "id") val id: String = "",
     @Json(name = "name") val name: String = "",
@@ -445,10 +427,6 @@ interface RodaNorteApiService {
     /** Logos das plataformas cadastradas no painel. */
     @GET("api/v1/platforms")
     suspend fun getPlatformLogos(): Response<PlatformsResponseDto>
-
-    /** Decide a 2a corrida (engatilhado) por enderecos. */
-    @POST("api/v1/geo/plan")
-    suspend fun planEnroute(@Body request: EnroutePlanRequestDto): Response<EnroutePlanResponseDto>
 
     /** Envia o print da oferta detectada para o painel ADM. */
     @POST("api/v1/captures")

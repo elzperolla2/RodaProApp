@@ -1,0 +1,47 @@
+﻿RodaNorte 271 / 2.8.20 - evidências de teste
+Gerado em 2026-12-06
+
+== App: gradlew test ==
+BUILD SUCCESSFUL
+67 testes JVM executados (RodaNorteDomainUnitTests + exemplos).
+Cobertura nova: régua automática 90/70, média de 7 dias, lucro por referência,
+silêncio de notificação e referências curta/longa.
+
+== App: gradlew :app:lintDebug ==
+BUILD SUCCESSFUL
+Lint sem erros; relatório em app/build/reports/lint-results-debug.html.
+
+== App: gradlew :app:assembleRelease ==
+BUILD SUCCESSFUL
+APK: 19.067.070 bytes
+SHA-256: 8978b306c8fa8f2e0d4cc68633d7d5732d775b2e74668ed0737703738c4380db
+
+== Painel: npm run lint ==
+> tsc --noEmit
+Sem erros.
+
+== Painel: npm test ==
+tests 14
+pass 14
+fail 0
+
+== Painel: npm run build ==
+✓ 1679 modules transformed.
+dist/index.html                   1.57 kB
+dist/assets/index-Bet9lmPZ.css   39.89 kB
+dist/assets/index-_gXxXxpy.js   447.40 kB
+✓ built
+
+== Geo: docker compose config ==
+exit=0
+Serviços validados: geocoder (Nominatim 5.3), rotas (OSRM), tunel.
+
+== Release ==
+GET /api/v1/app/latest
+{"version":271,"fileName":"RodaNorte-271.apk","sizeBytes":19067070,"sha256":"8978b306c8fa8f2e0d4cc68633d7d5732d775b2e74668ed0737703738c4380db","forceUpdate":false,"downloadUrl":"/api/v1/app/latest.apk"}
+
+== Bloqueio de ambiente ==
+Docker daemon parado (com.docker.service desabilitado), então o import do
+Nominatim não foi executado nesta máquina. O compose foi validado por
+`docker compose config`; o primeiro start do geocoder precisa ser feito com o
+Docker ativo.

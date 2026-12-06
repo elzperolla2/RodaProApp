@@ -1,6 +1,7 @@
 package com.example.domain.rides
 
 import com.example.data.local.RideEntity
+import com.example.data.local.RidePlatform
 
 data class SmartRideBaseline(
     val sampleSize: Int,
@@ -11,22 +12,10 @@ data class SmartRideBaseline(
     val longPerKm: Double = avgPerKm,
     val longPerHour: Double = avgPerHour,
     val shortMaxKm: Double = 5.0,
-    val longMinKm: Double = 15.0
+    val longMinKm: Double = 15.0,
+    val last7DayPerKm: Double? = null,
+    val last7DaySamples: Int = 0
 ) {
-    /**
-     * Referência por distância: corrida curta paga mais por km, longa paga
-     * menos. Entre as duas faixas o valor é interpolado, como no RodaPro.
-     */
-    fun referenceFor(totalKm: Double): Pair<Double, Double> {
-        if (totalKm <= shortMaxKm) return shortPerKm to shortPerHour
-        if (totalKm >= longMinKm) return longPerKm to longPerHour
-        val span = (longMinKm - shortMaxKm).coerceAtLeast(0.001)
-        val t = ((totalKm - shortMaxKm) / span).coerceIn(0.0, 1.0)
-        return lerp(shortPerKm, longPerKm, t) to lerp(shortPerHour, longPerHour, t)
-    }
-
-    private fun lerp(from: Double, to: Double, t: Double): Double =
-        from + (to - from) * t
 }
 
 data class SmartRideMetrics(
@@ -71,10 +60,22 @@ object SmartRideAdvisor {
         rides: List<RideEntity>,
         window: Int = DEFAULT_WINDOW,
         shortMaxKm: Double = SHORT_MAX_KM,
-        longMinKm: Double = LONG_MIN_KM
+        longMinKm: Double = LONG_MIN_KM,
+        nowMillis: Long = System.currentTimeMillis()
     ): SmartRideBaseline? {
         val shortLimit = shortMaxKm.coerceIn(0.1, 50.0)
         val longLimit = longMinKm.coerceAtLeast(shortLimit + 0.1)
+        val sevenDayStart = nowMillis - 7L * 24L * 60L * 60L * 1000L
+        val sevenDayValid = rides.asSequence()
+            .filter { it.grossAmount > 0.0 && totalKm(it) > 0.0 }
+            .filter { it.timestampMillis >= sevenDayStart }
+            .filter { totalMinutes(it) > 0 }
+            .toList()
+        val sevenDayPerKm = if (sevenDayValid.isNotEmpty()) {
+            sevenDayValid.sumOf { it.grossAmount / totalKm(it) } / sevenDayValid.size
+        } else {
+            null
+        }
         val valid = rides.asSequence()
             .filter { it.grossAmount > 0.0 }
             .filter { totalKm(it) > 0.0 }
@@ -119,7 +120,9 @@ object SmartRideAdvisor {
             longPerKm = longPerKm,
             longPerHour = longPerHour,
             shortMaxKm = shortLimit,
-            longMinKm = longLimit
+            longMinKm = longLimit,
+            last7DayPerKm = sevenDayPerKm,
+            last7DaySamples = sevenDayValid.size
         )
     }
 
@@ -159,6 +162,35 @@ object SmartRideAdvisor {
         }
     }
 
+    fun isUberOr99(platform: String): Boolean {
+        val normalized = platform.trim().uppercase()
+        return normalized == "UBER" ||
+            normalized == "NINE_NINE" ||
+            normalized == "99" ||
+            normalized.contains("UBER") ||
+            normalized.contains("99")
+    }
+
+    /**
+     * Referência do modo automático: Uber/99 usam a média dos últimos 7 dias;
+     * os demais usam o piso fixo de R$ 2,00/km e R$ 50,00/h.
+     */
+    fun automaticReferenceFor(
+        platform: String,
+        baseline: SmartRideBaseline?
+    ): Pair<Double, Double> {
+        val sevenDay = baseline?.last7DayPerKm
+        if (isUberOr99(platform) &&
+            baseline != null &&
+            baseline.last7DaySamples >= MIN_BASELINE_SAMPLES &&
+            sevenDay != null &&
+            sevenDay > 0.0
+        ) {
+            return sevenDay to DEFAULT_REF_HOUR
+        }
+        return DEFAULT_REF_KM to DEFAULT_REF_HOUR
+    }
+
     fun metrics(
         ride: RideEntity,
         config: RideEvaluationConfig,
@@ -195,7 +227,18 @@ object SmartRideAdvisor {
         // distância (curta paga mais por km, longa paga menos). Valores fixos
         // configurados têm prioridade, como no RodaPro. Sem histórico, usa a
         // referência fixa de mercado: R$ 2,00/km e R$ 50,00/h.
-        val reference = referenceFor(config, baseline, km)
+        val reference = when (config.evaluationCriterion) {
+            EvaluationCriterion.AUTOMATIC ->
+                automaticReferenceFor(ride.platform, baseline)
+            EvaluationCriterion.PROFIT_REFERENCE ->
+                engine.profitReferenceFor(
+                    config = config,
+                    costBrl = ride.estimatedCostBrl,
+                    totalKm = km,
+                    totalMinutes = minutes
+                ) ?: referenceFor(config, baseline, km)
+            else -> referenceFor(config, baseline, km)
+        }
         val referenceKm = reference.first.takeIf { it > 0.0 } ?: DEFAULT_REF_KM
         val referenceHour = reference.second.takeIf { it > 0.0 } ?: DEFAULT_REF_HOUR
         val relativeKm = if (referenceKm > 0.0) perKm / referenceKm else null
@@ -207,13 +250,22 @@ object SmartRideAdvisor {
                 relativeHour?.let(engine::gradeByRatio) ?: absolute
             EvaluationCriterion.NET_PROFIT -> absolute
             EvaluationCriterion.AUTOMATIC ->
-                engine.gradeByReference(perKm, perHour, referenceKm, referenceHour)
+                engine.gradeAutomatic(
+                    perKm = perKm,
+                    perHour = perHour,
+                    referencePerKm = referenceKm,
+                    referencePerHour = referenceHour,
+                    platform = runCatching { RidePlatform.valueOf(ride.platform) }
+                        .getOrDefault(RidePlatform.OUTRA)
+                )
             EvaluationCriterion.MINIMUM_PER_KM ->
                 if (config.robotMinPerKmBrl > 0.0) {
                     engine.gradeByRatio(perKm / config.robotMinPerKmBrl)
                 } else {
                     absolute
                 }
+            EvaluationCriterion.PROFIT_REFERENCE ->
+                engine.gradeByReference(perKm, perHour, referenceKm, referenceHour)
         }
         val finalGrade = when {
             risk == NeighborhoodRisk.RUIM -> SemaphoreGrade.RUIM

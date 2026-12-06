@@ -146,12 +146,22 @@ nas APIs públicas Nominatim/Photon/OSRM.
 Para priorizar um geocoder próprio e evitar rate limit:
 
 ```powershell
+cd painel/geo
+docker compose up -d geocoder rotas
+```
+
+O `geocoder` é um Nominatim local com o extrato Norte do Brasil (~162 MB). O primeiro start
+importa e pode levar alguns minutos; depois fica em volume local. No painel:
+
+```powershell
 $env:GEO_PREFER_LOCAL = '1'
-$env:GEO_PHOTON_URL = 'http://localhost:2322'
 $env:GEO_NOMINATIM_URL = 'http://localhost:8080'
 $env:GEO_OSRM_URL = 'http://localhost:5000'
 npm run dev
 ```
+
+Photon não tem dump pronto só do Brasil; o menor dump público é o do planeta (63 GB comprimido).
+Se você montar um Photon próprio, basta definir `GEO_PHOTON_URL=http://localhost:2322`.
 
 Sem geocoder local, o cache do painel já resolve o segundo cálculo do mesmo endereço. O primeiro
 endereço novo ainda depende do serviço público.

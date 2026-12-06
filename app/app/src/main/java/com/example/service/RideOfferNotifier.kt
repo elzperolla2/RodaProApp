@@ -19,6 +19,7 @@ import com.example.R
 import com.example.core.location.GoogleMapsIntentHelper
 import com.example.core.network.PlatformLogoCache
 import com.example.data.repository.DetectedOfferOutcome
+import com.example.domain.rides.NotificationQuietHours
 import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.SemaphoreGrade
 import com.example.ui.components.RodaFormatters
@@ -54,6 +55,7 @@ object RideOfferNotifier {
             if (!granted) return
         }
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+        if (NotificationQuietHours.isQuietNow(outcome.config)) return
 
         ensureChannel(context)
 

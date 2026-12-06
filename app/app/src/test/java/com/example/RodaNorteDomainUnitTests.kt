@@ -46,6 +46,7 @@ import com.example.domain.journey.OdometerInput
 import com.example.domain.maintenance.MaintenanceAlertStatus
 import com.example.domain.maintenance.MaintenanceEngine
 import com.example.domain.rides.NeighborhoodRisk
+import com.example.domain.rides.NotificationQuietHours
 import com.example.domain.rides.OfferWindowPolicy
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RideEvaluationEngine
@@ -115,6 +116,7 @@ class RodaNorteDomainUnitTests {
             )
         )
 
+        val now = System.currentTimeMillis()
         fun ride(
             id: Long,
             fare: Double,
@@ -131,7 +133,7 @@ class RodaNorteDomainUnitTests {
             distanceKm = tripKm,
             durationMinutes = minutes,
             pickupDistanceKm = pickupKm,
-            timestampMillis = id,
+            timestampMillis = now - id * 60_000L,
             estimatedNetProfitBrl = fare * 0.7,
             destinationRisk = "BOM",
             qualityRating = "RUIM"
@@ -164,10 +166,104 @@ class RodaNorteDomainUnitTests {
             shortMaxKm = 6.0,
             longMinKm = 12.0
         )
-        assertEquals(2.5, shortLong.referenceFor(5.0).first, 0.01)
-        assertEquals(1.8, shortLong.referenceFor(13.0).first, 0.01)
-        val middle = shortLong.referenceFor(9.0).first
+        val shortLongConfig = RideEvaluationConfig(shortMaxKm = 6.0, longMinKm = 12.0)
+        assertEquals(
+            2.5,
+            SmartRideAdvisor.referenceFor(shortLongConfig, shortLong, 5.0).first,
+            0.01
+        )
+        assertEquals(
+            1.8,
+            SmartRideAdvisor.referenceFor(shortLongConfig, shortLong, 13.0).first,
+            0.01
+        )
+        val middle = SmartRideAdvisor.referenceFor(shortLongConfig, shortLong, 9.0).first
         assertTrue(middle in 1.8..2.5)
+    }
+
+    @Test
+    fun `automatico usa media de 7 dias e regua 90 70`() {
+        val now = System.currentTimeMillis()
+        fun ride(id: Long, fare: Double, km: Double, minutes: Int) = RideEntity(
+            id = id,
+            driverId = "driver",
+            platform = "UBER",
+            grossAmount = fare,
+            platformFeeAmount = 0.0,
+            netPlatformAmount = fare,
+            distanceKm = km,
+            durationMinutes = minutes,
+            pickupDistanceKm = 0.0,
+            timestampMillis = now - id * 60_000L,
+            estimatedNetProfitBrl = fare * 0.7,
+            destinationRisk = "BOM",
+            qualityRating = "BOA"
+        )
+        val rides = (1L..4L).map { ride(it, 10.0, 5.0, 20) }
+        val baseline = SmartRideAdvisor.baseline(rides, nowMillis = now)
+        assertTrue(baseline != null)
+        val reference = SmartRideAdvisor.automaticReferenceFor("UBER", baseline)
+        assertEquals(2.0, reference.first, 0.01)
+        assertEquals(50.0, reference.second, 0.01)
+
+        val engine = RideEvaluationEngine()
+        assertEquals(
+            SemaphoreGrade.BOA,
+            engine.gradeAutomatic(1.8, 50.0, 2.0, 50.0, RidePlatform.UBER)
+        )
+        assertEquals(
+            SemaphoreGrade.MEDIA,
+            engine.gradeAutomatic(1.4, 50.0, 2.0, 50.0, RidePlatform.UBER)
+        )
+        assertEquals(
+            SemaphoreGrade.RUIM,
+            engine.gradeAutomatic(1.3, 50.0, 2.0, 50.0, RidePlatform.UBER)
+        )
+        // Fora de Uber/99, o pior entre R$/km e R$/h manda.
+        assertEquals(
+            SemaphoreGrade.RUIM,
+            engine.gradeAutomatic(2.0, 30.0, 2.0, 50.0, RidePlatform.RAPIDOC)
+        )
+    }
+
+    @Test
+    fun `lucro por referencia transforma custo e margem em meta`() {
+        val config = RideEvaluationConfig(
+            evaluationCriterion = EvaluationCriterion.PROFIT_REFERENCE,
+            targetProfitMarginPercent = 30.0
+        )
+        val offer = ParsedRideOffer(
+            platform = RidePlatform.UBER,
+            fareBrl = 20.0,
+            pickupDistanceKm = 0.0,
+            tripDistanceKm = 10.0,
+            durationMinutes = 20,
+            originText = "Centro",
+            destinationText = "Nova Brasília"
+        )
+        val evaluation = RideEvaluationEngine().evaluateOffer(
+            offer = offer,
+            config = config,
+            fuelCostPerKmBrl = 1.0,
+            maintenanceCostPerKmBrl = 0.0,
+            dailyFixedCostPerRideBrl = 0.0,
+            neighborhoodRules = emptyList(),
+            referencePerKm = 2.0,
+            referencePerHour = 50.0
+        )
+        // Custo = R$ 10, líquido = R$ 10; com margem 30%, a referência
+        // de R$/km é 1,428 e a de R$/h é 42,85. A oferta (2,00 e 60)
+        // fica acima das duas.
+        assertEquals(SemaphoreGrade.OTIMA, evaluation.semaphoreGrade)
+    }
+
+    @Test
+    fun `silencio de notificacao atravessa a meia noite`() {
+        assertTrue(NotificationQuietHours.isQuiet(23, 22, 7))
+        assertTrue(NotificationQuietHours.isQuiet(2, 22, 7))
+        assertFalse(NotificationQuietHours.isQuiet(7, 22, 7))
+        assertFalse(NotificationQuietHours.isQuiet(12, 22, 7))
+        assertFalse(NotificationQuietHours.isQuiet(12, 8, 8))
     }
 
     @Test

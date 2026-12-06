@@ -78,7 +78,9 @@ enum class EvaluationCriterion(val label: String) {
     PER_HOUR("Por R$/hora"),
     NET_PROFIT("Lucro líquido"),
     /** Nota só pelo R$/km, comparado ao mínimo do robô (como o "CI" do RodaPro). */
-    MINIMUM_PER_KM("Mínimo por km")
+    MINIMUM_PER_KM("Mínimo por km"),
+    /** Lucro desejado transformado em referência de R$/km e R$/h. */
+    PROFIT_REFERENCE("Lucro por referência")
 }
 
 data class RideEvaluationConfig(
@@ -128,6 +130,10 @@ data class RideEvaluationConfig(
     val autoAcceptEnabled: Boolean = false,
     /** Quando ligado, o card/notificação só aparece para ofertas BOA/ÓTIMA. */
     val onlyGoodOffers: Boolean = false,
+    /** Silencia a notificação de oferta dentro do horário configurado. */
+    val notificationQuietEnabled: Boolean = true,
+    val notificationQuietStartHour: Int = 22,
+    val notificationQuietEndHour: Int = 7,
     /** Margem de lucro desejada no modo Lucro (%). */
     val targetProfitMarginPercent: Double = 30.0,
     val robotMinPerKmBrl: Double = 2.00,
@@ -140,8 +146,6 @@ data class RideEvaluationConfig(
     val robotRequireCompleteOfferData: Boolean = true,
     val floatingBotBubbleEnabled: Boolean = false,
     val adminScreenCaptureAuthorized: Boolean = true,
-    /** Aceitar a proxima oferta durante a corrida se estiver no caminho. */
-    val enrouteEnabled: Boolean = false,
     val referenceFuelPriceBrl: Double = 5.80,
     val targetKmEfficiencyPercent: Double = 80.0,
     val badPassengerRating: Double = 4.30,
@@ -378,12 +382,34 @@ class RideEvaluationEngine {
         val originMatch = matchNeighborhood(offer.originText, neighborhoodRules)
         val destinationMatch = matchNeighborhood(offer.destinationText, neighborhoodRules)
 
-        val baseGrade = if (referencePerKm != null && referencePerHour != null &&
+        val profitReference = profitReferenceFor(
+            config = config,
+            costBrl = cost,
+            totalKm = totalKm,
+            totalMinutes = totalMinutes
+        )
+        val hasReference = referencePerKm != null && referencePerHour != null &&
             referencePerKm > 0.0 && referencePerHour > 0.0
-        ) {
-            gradeByReference(perKm, perHour, referencePerKm, referencePerHour)
-        } else {
-            gradeFor(
+        val baseGrade = when {
+            config.evaluationCriterion == EvaluationCriterion.AUTOMATIC && hasReference ->
+                gradeAutomatic(
+                    perKm = perKm,
+                    perHour = perHour,
+                    referencePerKm = referencePerKm!!,
+                    referencePerHour = referencePerHour!!,
+                    platform = offer.platform
+                )
+            config.evaluationCriterion == EvaluationCriterion.PROFIT_REFERENCE &&
+                profitReference != null ->
+                gradeByReference(
+                    perKm,
+                    perHour,
+                    profitReference.first,
+                    profitReference.second
+                )
+            hasReference ->
+                gradeByReference(perKm, perHour, referencePerKm!!, referencePerHour!!)
+            else -> gradeFor(
                 perKm = perKm,
                 perHour = perHour,
                 totalMinutes = totalMinutes,
@@ -542,7 +568,8 @@ class RideEvaluationEngine {
         return when (config.evaluationCriterion) {
             EvaluationCriterion.PER_KM -> kmGrade
             EvaluationCriterion.PER_HOUR -> hrGrade
-            EvaluationCriterion.NET_PROFIT -> gradeByMargin(marginPct, netProfit, config)
+            EvaluationCriterion.NET_PROFIT,
+            EvaluationCriterion.PROFIT_REFERENCE -> gradeByMargin(marginPct, netProfit, config)
             EvaluationCriterion.AUTOMATIC -> worseGrade(kmGrade, hrGrade)
             EvaluationCriterion.MINIMUM_PER_KM ->
                 if (config.robotMinPerKmBrl > 0.0) {
@@ -562,6 +589,57 @@ class RideEvaluationEngine {
         ratio >= 1.00 -> SemaphoreGrade.BOA
         ratio >= 0.85 -> SemaphoreGrade.MEDIA
         else -> SemaphoreGrade.RUIM
+    }
+
+    /**
+     * Régua do modo automático do RodaPro: 90% da referência já é boa,
+     * 70% ainda é média; abaixo disso é ruim.
+     */
+    fun gradeByAutomaticRatio(ratio: Double): SemaphoreGrade = when {
+        ratio >= 1.25 -> SemaphoreGrade.OTIMA
+        ratio >= 0.90 -> SemaphoreGrade.BOA
+        ratio >= 0.70 -> SemaphoreGrade.MEDIA
+        else -> SemaphoreGrade.RUIM
+    }
+
+    fun isUberOr99(platform: RidePlatform): Boolean =
+        platform == RidePlatform.UBER || platform == RidePlatform.NINE_NINE
+
+    /**
+     * Uber/99 comparam só o R$/km com a média recente; os demais apps usam
+     * a referência fixa de 2,00/km e 50,00/h e valem o pior critério.
+     */
+    fun gradeAutomatic(
+        perKm: Double,
+        perHour: Double,
+        referencePerKm: Double,
+        referencePerHour: Double,
+        platform: RidePlatform
+    ): SemaphoreGrade {
+        val kmGrade = gradeByAutomaticRatio(perKm / referencePerKm)
+        if (isUberOr99(platform) || referencePerHour <= 0.0) return kmGrade
+        val hourGrade = gradeByAutomaticRatio(perHour / referencePerHour)
+        return worseGrade(kmGrade, hourGrade)
+    }
+
+    /**
+     * Modo Lucro do RodaPro: transforma o custo por km e a margem desejada
+     * em referências de R$/km e R$/h.
+     */
+    fun profitReferenceFor(
+        config: RideEvaluationConfig,
+        costBrl: Double,
+        totalKm: Double,
+        totalMinutes: Int
+    ): Pair<Double, Double>? {
+        if (costBrl <= 0.0 || totalKm <= 0.0 || totalMinutes <= 0) return null
+        val margin = (config.targetProfitMarginPercent / 100.0).coerceIn(0.01, 0.90)
+        val costPerKm = costBrl / totalKm
+        val speedKmh = totalKm / (totalMinutes / 60.0)
+        val referenceKm = costPerKm / (1.0 - margin)
+        val referenceHour = costPerKm * speedKmh / (1.0 - margin)
+        if (referenceKm <= 0.0 || referenceHour <= 0.0) return null
+        return referenceKm to referenceHour
     }
 
     fun gradeByReference(

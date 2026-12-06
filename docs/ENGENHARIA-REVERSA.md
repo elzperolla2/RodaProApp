@@ -101,6 +101,13 @@ Classes relevantes:
   (cache + OSRM próprio) por 2 s; se falhar, usa Nominatim/Photon/OSRM públicos.
 - Referências curta/longa configuráveis (padrão 5/15 km) e critério
   "Mínimo por km" (equivalente ao CI do RodaPro).
+- Modo automático com média de 7 dias para Uber/99, piso 2,00/50 para os demais
+  e régua 90/70.
+- Modo "Lucro por referência": custo por km e margem viram referência de R$/km
+  e R$/h.
+- Silêncio de notificação de oferta entre 22h e 7h, configurável.
+- Geocoder local: `painel/geo` ganhou um serviço Nominatim com o extrato Norte
+  do Brasil; Photon não tem dump pequeno do Brasil (o menor é o planeta, 63 GB).
 - O mapa completo de cálculos está em `docs/RODAPRO-CALCULOS.md`.
 
 ## Limitações e próximos passos

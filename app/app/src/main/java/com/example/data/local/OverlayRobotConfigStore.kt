@@ -61,6 +61,9 @@ class OverlayRobotConfigStore(private val context: Context) {
         val USE_GPS_JOURNEY = booleanPreferencesKey("use_gps_journey")
         val AUTO_ACCEPT_ENABLED = booleanPreferencesKey("auto_accept_enabled")
         val ONLY_GOOD_OFFERS = booleanPreferencesKey("only_good_offers")
+        val NOTIFICATION_QUIET_ENABLED = booleanPreferencesKey("notification_quiet_enabled")
+        val NOTIFICATION_QUIET_START = intPreferencesKey("notification_quiet_start")
+        val NOTIFICATION_QUIET_END = intPreferencesKey("notification_quiet_end")
         val TARGET_PROFIT_MARGIN_PCT = doublePreferencesKey("target_profit_margin_pct")
         val ROBOT_MIN_PER_KM = doublePreferencesKey("robot_min_per_km")
         val ROBOT_MIN_PER_HOUR = doublePreferencesKey("robot_min_per_hour")
@@ -69,7 +72,6 @@ class OverlayRobotConfigStore(private val context: Context) {
         val ROBOT_BLOCK_BAD_NEIGHBORHOOD = booleanPreferencesKey("robot_block_bad_neighborhood")
         val FLOATING_BOT_BUBBLE_ENABLED = booleanPreferencesKey("floating_bot_bubble_enabled")
         val ADMIN_SCREEN_CAPTURE_AUTHORIZED = booleanPreferencesKey("admin_screen_capture_authorized")
-        val ENROUTE_ENABLED = booleanPreferencesKey("enroute_enabled")
         val PLATFORM_MODE_OVERRIDES = stringPreferencesKey("platform_mode_overrides")
     }
 
@@ -118,6 +120,9 @@ class OverlayRobotConfigStore(private val context: Context) {
             useGpsJourneyTracking = p[Keys.USE_GPS_JOURNEY] ?: true,
             autoAcceptEnabled = p[Keys.AUTO_ACCEPT_ENABLED] ?: false,
             onlyGoodOffers = p[Keys.ONLY_GOOD_OFFERS] ?: false,
+            notificationQuietEnabled = p[Keys.NOTIFICATION_QUIET_ENABLED] ?: true,
+            notificationQuietStartHour = (p[Keys.NOTIFICATION_QUIET_START] ?: 22).coerceIn(0, 23),
+            notificationQuietEndHour = (p[Keys.NOTIFICATION_QUIET_END] ?: 7).coerceIn(0, 23),
             targetProfitMarginPercent = p[Keys.TARGET_PROFIT_MARGIN_PCT] ?: 30.0,
             robotMinPerKmBrl = p[Keys.ROBOT_MIN_PER_KM] ?: 2.00,
             robotMinPerHourBrl = p[Keys.ROBOT_MIN_PER_HOUR] ?: 50.0,
@@ -126,7 +131,6 @@ class OverlayRobotConfigStore(private val context: Context) {
             robotBlockBadNeighborhood = p[Keys.ROBOT_BLOCK_BAD_NEIGHBORHOOD] ?: true,
             floatingBotBubbleEnabled = p[Keys.FLOATING_BOT_BUBBLE_ENABLED] ?: false,
             adminScreenCaptureAuthorized = p[Keys.ADMIN_SCREEN_CAPTURE_AUTHORIZED] ?: true,
-            enrouteEnabled = p[Keys.ENROUTE_ENABLED] ?: false,
             platformModeOverrides = PlatformCatalog.parseOverrides(p[Keys.PLATFORM_MODE_OVERRIDES])
         )
     }
@@ -172,6 +176,9 @@ class OverlayRobotConfigStore(private val context: Context) {
             p[Keys.USE_GPS_JOURNEY] = next.useGpsJourneyTracking
             p[Keys.AUTO_ACCEPT_ENABLED] = next.autoAcceptEnabled
             p[Keys.ONLY_GOOD_OFFERS] = next.onlyGoodOffers
+            p[Keys.NOTIFICATION_QUIET_ENABLED] = next.notificationQuietEnabled
+            p[Keys.NOTIFICATION_QUIET_START] = next.notificationQuietStartHour.coerceIn(0, 23)
+            p[Keys.NOTIFICATION_QUIET_END] = next.notificationQuietEndHour.coerceIn(0, 23)
             p[Keys.TARGET_PROFIT_MARGIN_PCT] = next.targetProfitMarginPercent
             p[Keys.ROBOT_MIN_PER_KM] = next.robotMinPerKmBrl
             p[Keys.ROBOT_MIN_PER_HOUR] = next.robotMinPerHourBrl
@@ -180,7 +187,6 @@ class OverlayRobotConfigStore(private val context: Context) {
             p[Keys.ROBOT_BLOCK_BAD_NEIGHBORHOOD] = next.robotBlockBadNeighborhood
             p[Keys.FLOATING_BOT_BUBBLE_ENABLED] = next.floatingBotBubbleEnabled
             p[Keys.ADMIN_SCREEN_CAPTURE_AUTHORIZED] = next.adminScreenCaptureAuthorized
-            p[Keys.ENROUTE_ENABLED] = next.enrouteEnabled
             p[Keys.PLATFORM_MODE_OVERRIDES] = PlatformCatalog.serializeOverrides(next.platformModeOverrides)
         }
     }
