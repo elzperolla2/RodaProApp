@@ -3,17 +3,27 @@
 Documento curto do que foi ligado no app para conversar com o painel novo
 (`elzperolla2/Painel-RodaPro`).
 
-## 1. Login: usuário + senha + chave de licença
+## 1. Licença → cadastro ou login com conta existente
 
-- Tela de login (`ui/login/LoginScreen.kt`) agora tem três campos:
-  - **Usuário ou e-mail**
-  - **Senha**
-  - **Chave de licença** (`RA-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`) — exibida no
-    portal do Motorista.
-- O campo de chave é **opcional** no app (contas ADM e contas de teste não usam
-  licença). Quando preenchido, o servidor valida formato/checksum, revogação,
-  expiração e o limite de aparelhos (seats).
-- `LoginRequestDto` passou a enviar:
+- A tela de login (`ui/login/LoginScreen.kt`) começa pela **chave de licença**
+  (`RA-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`), exibida no portal do Motorista.
+- Ao validar, o app chama `POST /api/v1/auth/license-check` e decide o próximo
+  passo:
+  - aparelho ainda sem conta → formulário de cadastro (nome, e-mail, WhatsApp,
+    usuário e senha);
+  - aparelho já vinculado e conta existente → formulário de usuário + senha;
+  - aparelho vinculado a outra conta → aviso de conflito (só o ADM desvincula).
+- No passo de cadastro aparece o botão **JÁ TENHO CONTA — ENTRAR COM USUÁRIO E
+  SENHA**. Ele troca para o login sem perder a chave validada. É o caminho de
+  quem reinstalou o app, trocou de celular com a chave liberada pelo ADM ou
+  recebeu uma chave nova e já tem conta.
+- O login envia `identifier`, `password`, `licenseKey` e `hwid` para
+  `POST /api/v1/auth/login`; o servidor vincula a licença e o aparelho à conta
+  existente. O botão **NÃO TENHO CONTA — CRIAR COM A CHAVE** volta ao cadastro.
+- O campo de chave é **opcional** no app para contas ADM e de teste. Quando
+  preenchido, o servidor valida formato/checksum, revogação, expiração e o
+  limite de aparelhos (seats).
+- `LoginRequestDto` envia:
   - `licenseKey` (quando informada)
   - `hwid` — SHA-256 hex do `ANDROID_ID` (`core/security/DeviceIdentity.kt`),
     usado para vincular a licença ao aparelho.
@@ -66,6 +76,6 @@ APK gerado em `app/build/outputs/apk/debug/app-debug.apk`.
   - consulta `/api/v1/app/latest` e compara com o `versionCode` instalado;
   - baixa o APK por HTTPS, valida SHA-256 e abre o instalador via `FileProvider`;
   - pede a permissão “Instalar apps desconhecidos” quando necessário.
-- Versão atual deste build: `versionCode 205` / `versionName 2.0.5`.
-- A release correspondente (`RodaPro-205.apk`) está publicada no painel.
+- Versão atual deste build: `versionCode 272` / `versionName 2.8.21`.
+- A release correspondente (`RodaNorte-272.apk`) está publicada no painel.
 

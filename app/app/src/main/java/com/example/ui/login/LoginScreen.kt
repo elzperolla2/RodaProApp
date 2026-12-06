@@ -123,6 +123,8 @@ fun LoginScreen(
     onRegistrationUsernameChanged: (String) -> Unit = {},
     onRegistrationPasswordChanged: (String) -> Unit = {},
     onRegistrationPasswordConfirmChanged: (String) -> Unit = {},
+    onSwitchToExistingAccountLogin: () -> Unit = {},
+    onSwitchToRegistration: () -> Unit = {},
     onBiometricSuccess: () -> Unit,
     onBiometricError: (String) -> Unit,
     onBiometricNotReady: () -> Unit,
@@ -151,7 +153,9 @@ fun LoginScreen(
         val tight = maxHeight < 700.dp
         // Formulários altos (cadastro/conflito) usam a faixa mínima. No login
         // normal a foto continua grande; em telas muito baixas ela encolhe.
-        val tallForm = uiState.licenseNeedsRegistration || uiState.deviceConflict
+        val registrationForm = uiState.showsRegistrationForm
+        val credentialForm = uiState.showsCredentialForm
+        val tallForm = registrationForm || uiState.deviceConflict
         val mini = compact && (tallForm || tight)
         // Com o formulário fechado, a foto das torres aparece quase inteira,
         // mantendo a proporção original (3:2) com um corte mínimo.
@@ -167,7 +171,7 @@ fun LoginScreen(
         }
         // Em telas muito baixas, o cadastro completo ocupa quase tudo; o
         // rodapé sai de cena para o botão de criar conta não ficar escondido.
-        val showFooter = !(tight && uiState.licenseNeedsRegistration)
+        val showFooter = !(tight && registrationForm)
 
         // Foto das torres no topo, com o letreiro da marca por cima.
         Box(
@@ -434,6 +438,8 @@ fun LoginScreen(
                                 keyPrefix = uiState.verifiedKeyPrefix,
                                 subtitle = when {
                                     uiState.deviceConflict -> "Aparelho vinculado a outra conta"
+                                    uiState.licenseNeedsRegistration && uiState.isExistingAccountLogin ->
+                                        "Entre com a conta que você já usa"
                                     uiState.licenseNeedsRegistration -> "Agora crie seu usuário e senha"
                                     else -> "Aparelho ativado neste celular"
                                 },
@@ -473,7 +479,7 @@ fun LoginScreen(
                             }
                         }
 
-                        if (uiState.isLicenseVerified && uiState.licenseNeedsRegistration && !uiState.deviceConflict) {
+                        if (registrationForm) {
                             Spacer(modifier = Modifier.height(10.dp))
                             OutlinedTextField(
                                 value = uiState.registrationFullName,
@@ -700,7 +706,7 @@ fun LoginScreen(
                                     color = AlertRed
                                 )
                             }
-                        } else if (uiState.isLicenseVerified && !uiState.deviceConflict) {
+                        } else if (credentialForm) {
                             // 2) Conta já criada: entra com usuário + senha
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
@@ -709,6 +715,15 @@ fun LoginScreen(
                                 color = TextPrimary,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            if (uiState.licenseNeedsRegistration) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Use o usuário e a senha que você já cadastrou. A chave validada será vinculada a este aparelho.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             Spacer(modifier = Modifier.height(8.dp))
 
                             OutlinedTextField(
@@ -814,22 +829,22 @@ fun LoginScreen(
                         Spacer(modifier = Modifier.height(if (compact) 10.dp else 18.dp))
 
                         // Botão principal: muda conforme a etapa do resgate da chave
-                        val primaryLabel = when {
-                            uiState.deviceConflict -> "VALIDAR NOVAMENTE"
-                            !uiState.isLicenseVerified -> "VERIFICAR CHAVE"
-                            uiState.licenseNeedsRegistration -> "CRIAR CONTA E ENTRAR"
-                            else -> "ENTRAR"
+                        val primaryLabel = when (uiState.primaryAction) {
+                            LoginPrimaryAction.REVALIDATE -> "VALIDAR NOVAMENTE"
+                            LoginPrimaryAction.VERIFY_LICENSE -> "VERIFICAR CHAVE"
+                            LoginPrimaryAction.CREATE_ACCOUNT -> "CRIAR CONTA E ENTRAR"
+                            LoginPrimaryAction.LOGIN -> "ENTRAR"
                         }
-                        val primaryLoadingLabel = when {
-                            uiState.deviceConflict -> "VALIDANDO..."
-                            !uiState.isLicenseVerified -> "VERIFICANDO CHAVE..."
-                            uiState.licenseNeedsRegistration -> "CRIANDO CONTA..."
-                            else -> "AUTENTICANDO..."
+                        val primaryLoadingLabel = when (uiState.primaryAction) {
+                            LoginPrimaryAction.REVALIDATE -> "VALIDANDO..."
+                            LoginPrimaryAction.VERIFY_LICENSE -> "VERIFICANDO CHAVE..."
+                            LoginPrimaryAction.CREATE_ACCOUNT -> "CRIANDO CONTA..."
+                            LoginPrimaryAction.LOGIN -> "AUTENTICANDO..."
                         }
                         Button(
                             onClick = {
                                 focusManager.clearFocus()
-                                if (uiState.deviceConflict) {
+                                if (uiState.primaryAction == LoginPrimaryAction.REVALIDATE) {
                                     onRevalidateLicense()
                                 } else {
                                     onSubmitLogin()
@@ -872,10 +887,36 @@ fun LoginScreen(
                             }
                         }
 
+                        // Quem já tem conta não precisa criar outra: entra com
+                        // usuário e senha e a chave validada vincula o aparelho.
+                        if (registrationForm) {
+                            Spacer(modifier = Modifier.height(if (compact) 8.dp else 10.dp))
+                            LoginModeSwitchButton(
+                                text = "JÁ TENHO CONTA — ENTRAR COM USUÁRIO E SENHA",
+                                enabled = !uiState.isLoading && !uiState.isRegistering && !isLockedOut,
+                                testTag = "login_switch_to_login",
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onSwitchToExistingAccountLogin()
+                                }
+                            )
+                        } else if (credentialForm && uiState.licenseNeedsRegistration) {
+                            Spacer(modifier = Modifier.height(if (compact) 8.dp else 10.dp))
+                            LoginModeSwitchButton(
+                                text = "NÃO TENHO CONTA — CRIAR COM A CHAVE",
+                                enabled = !uiState.isLoading && !isLockedOut,
+                                testTag = "login_switch_to_register",
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onSwitchToRegistration()
+                                }
+                            )
+                        }
+
                     }
                 }
 
-                if (!tight && !uiState.licenseNeedsRegistration) {
+                if (!tight && !registrationForm) {
                     Spacer(modifier = Modifier.height(12.dp))
                     WhatsAppSupportLink(
                         onClick = {
@@ -1103,6 +1144,36 @@ private fun VerifiedKeyBanner(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun LoginModeSwitchButton(
+    text: String,
+    enabled: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .testTag(testTag),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, RodaPurpleBorder.copy(alpha = 0.9f)),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = TextPrimary,
+            disabledContentColor = TextMuted
+        )
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            textAlign = TextAlign.Center,
+            maxLines = 2
+        )
     }
 }
 

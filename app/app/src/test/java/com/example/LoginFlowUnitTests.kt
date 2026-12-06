@@ -1,0 +1,89 @@
+package com.example
+
+import com.example.ui.login.LoginPrimaryAction
+import com.example.ui.login.LoginUiState
+import com.example.ui.login.primaryAction
+import com.example.ui.login.showsCredentialForm
+import com.example.ui.login.showsRegistrationForm
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Regras do fluxo chave -> cadastro/login:
+ * - sem chave validada, só existe a verificação;
+ * - aparelho novo pede cadastro;
+ * - aparelho já vinculado abre direto o login;
+ * - "Já tenho conta" troca o cadastro pelo login, sem perder a chave validada.
+ */
+class LoginFlowUnitTests {
+
+    @Test
+    fun `chave ainda nao validada pede verificacao`() {
+        val state = LoginUiState(licenseKey = "RA-AAAAA-BBBBB-CCCCC-DDDDD-EEEEE")
+
+        assertFalse(state.showsRegistrationForm)
+        assertFalse(state.showsCredentialForm)
+        assertEquals(LoginPrimaryAction.VERIFY_LICENSE, state.primaryAction)
+    }
+
+    @Test
+    fun `aparelho novo com chave validada pede cadastro`() {
+        val state = LoginUiState(
+            isLicenseVerified = true,
+            licenseNeedsRegistration = true,
+            verifiedKeyPrefix = "RA-AAAAA"
+        )
+
+        assertTrue(state.showsRegistrationForm)
+        assertFalse(state.showsCredentialForm)
+        assertEquals(LoginPrimaryAction.CREATE_ACCOUNT, state.primaryAction)
+    }
+
+    @Test
+    fun `ja tenho conta troca cadastro por login mantendo a chave`() {
+        val cadastro = LoginUiState(
+            licenseKey = "RA-AAAAA-BBBBB-CCCCC-DDDDD-EEEEE",
+            isLicenseVerified = true,
+            licenseNeedsRegistration = true,
+            verifiedKeyPrefix = "RA-AAAAA"
+        )
+
+        val login = cadastro.copy(isExistingAccountLogin = true)
+
+        assertFalse(login.showsRegistrationForm)
+        assertTrue(login.showsCredentialForm)
+        assertEquals(LoginPrimaryAction.LOGIN, login.primaryAction)
+        assertEquals(cadastro.licenseKey, login.licenseKey)
+        assertTrue(login.isLicenseVerified)
+    }
+
+    @Test
+    fun `aparelho ja vinculado abre o login direto`() {
+        val state = LoginUiState(
+            isLicenseVerified = true,
+            licenseNeedsRegistration = false,
+            verifiedKeyPrefix = "RA-AAAAA"
+        )
+
+        assertFalse(state.showsRegistrationForm)
+        assertTrue(state.showsCredentialForm)
+        assertEquals(LoginPrimaryAction.LOGIN, state.primaryAction)
+    }
+
+    @Test
+    fun `conflito de aparelho so permite validar novamente`() {
+        val state = LoginUiState(
+            isLicenseVerified = true,
+            licenseNeedsRegistration = true,
+            isExistingAccountLogin = true,
+            deviceConflict = true,
+            deviceConflictOwner = "João"
+        )
+
+        assertFalse(state.showsRegistrationForm)
+        assertFalse(state.showsCredentialForm)
+        assertEquals(LoginPrimaryAction.REVALIDATE, state.primaryAction)
+    }
+}

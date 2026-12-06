@@ -46,6 +46,8 @@ data class LoginUiState(
     // Fluxo novo: chave -> valida -> cria usuário/senha -> entra.
     val isLicenseVerified: Boolean = false,
     val licenseNeedsRegistration: Boolean = false,
+    // Quem já tem conta pode entrar com usuário/senha em vez de criar outra.
+    val isExistingAccountLogin: Boolean = false,
     val verifiedKeyPrefix: String = "",
     val verifiedDriverUsername: String = "",
     val verifiedDriverName: String = "",
@@ -66,6 +68,33 @@ data class LoginUiState(
     val resetFeedback: String? = null,
     val resetIsError: Boolean = false
 )
+
+/** Ação principal do botão amarelo da tela de licença. */
+enum class LoginPrimaryAction {
+    VERIFY_LICENSE,
+    CREATE_ACCOUNT,
+    LOGIN,
+    REVALIDATE
+}
+
+/**
+ * O cadastro só aparece quando a chave foi validada e o aparelho ainda não tem
+ * conta. Se o motorista já tem usuário/senha, ele troca para o login.
+ */
+val LoginUiState.showsRegistrationForm: Boolean
+    get() = isLicenseVerified && licenseNeedsRegistration && !deviceConflict && !isExistingAccountLogin
+
+/** Formulário de usuário + senha: aparelho já vinculado ou "já tenho conta". */
+val LoginUiState.showsCredentialForm: Boolean
+    get() = isLicenseVerified && !deviceConflict && (!licenseNeedsRegistration || isExistingAccountLogin)
+
+val LoginUiState.primaryAction: LoginPrimaryAction
+    get() = when {
+        deviceConflict -> LoginPrimaryAction.REVALIDATE
+        !isLicenseVerified -> LoginPrimaryAction.VERIFY_LICENSE
+        showsRegistrationForm -> LoginPrimaryAction.CREATE_ACCOUNT
+        else -> LoginPrimaryAction.LOGIN
+    }
 
 class LoginViewModel(
     private val authRepository: AuthRepository,
@@ -161,6 +190,7 @@ class LoginViewModel(
                 licenseKey = value,
                 isLicenseVerified = false,
                 licenseNeedsRegistration = false,
+                isExistingAccountLogin = false,
                 deviceConflict = false,
                 deviceConflictOwner = "",
                 verifiedKeyPrefix = "",
@@ -189,8 +219,18 @@ class LoginViewModel(
             verifyLicenseKey()
             return
         }
-        if (snapshot.licenseNeedsRegistration) {
+        if (snapshot.licenseNeedsRegistration && !snapshot.isExistingAccountLogin) {
             submitRegistration()
+            return
+        }
+        if (snapshot.licenseNeedsRegistration &&
+            (snapshot.identifier.isBlank() || snapshot.password.isBlank())
+        ) {
+            _localState.update {
+                it.copy(
+                    errorMessage = "Informe o usuário e a senha da conta que você já usa."
+                )
+            }
             return
         }
 
@@ -251,6 +291,28 @@ class LoginViewModel(
         }
     }
 
+    /** "Já tenho conta": troca o cadastro pelo login com usuário + senha. */
+    fun switchToExistingAccountLogin() {
+        _localState.update {
+            it.copy(
+                isExistingAccountLogin = true,
+                registrationError = null,
+                errorMessage = null
+            )
+        }
+    }
+
+    /** Volta para a criação de conta usando a chave que já foi validada. */
+    fun switchToRegistration() {
+        _localState.update {
+            it.copy(
+                isExistingAccountLogin = false,
+                errorMessage = null,
+                infoMessage = null
+            )
+        }
+    }
+
     // ---------------------------------------------------------------------
     // Resgate da chave: valida -> cria usuário + senha (confirmação) -> entra
     // ---------------------------------------------------------------------
@@ -276,6 +338,7 @@ class LoginViewModel(
                     infoMessage = null,
                     isLicenseVerified = false,
                     licenseNeedsRegistration = false,
+                    isExistingAccountLogin = false,
                     registrationError = null
                 )
             }
@@ -289,6 +352,7 @@ class LoginViewModel(
                             isLoading = false,
                             isLicenseVerified = true,
                             licenseNeedsRegistration = result.needsRegistration && !result.deviceConflict,
+                            isExistingAccountLogin = false,
                             deviceConflict = result.deviceConflict,
                             deviceConflictOwner = if (result.deviceConflict) owner else "",
                             verifiedKeyPrefix = result.keyPrefix,
@@ -574,6 +638,7 @@ class LoginViewModel(
                             isResetDialogOpen = false,
                             isLicenseVerified = false,
                             licenseNeedsRegistration = false,
+                            isExistingAccountLogin = false,
                             verifiedKeyPrefix = "",
                             verifiedDriverUsername = "",
                             verifiedDriverName = "",

@@ -1044,3 +1044,39 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 - `docs/evidence/2026-12-06/app/README.md`
 - `docs/evidence/2026-12-06/app/index.html`
 - 22 capturas em `docs/evidence/2026-12-06/app/`.
+
+## 32. Entrada com conta existente após o vínculo — APK 272 (2026-12-06)
+
+### Fluxo
+
+- No passo de cadastro pós-licença, o botão **JÁ TENHO CONTA — ENTRAR COM
+  USUÁRIO E SENHA** troca para o login sem perder a chave validada.
+- O login envia usuário, senha, chave e HWID; o painel vincula a licença e o
+  aparelho à conta existente.
+- O botão **NÃO TENHO CONTA — CRIAR COM A CHAVE** volta ao cadastro.
+- As regras de decisão ficaram em `LoginUiState` (`showsRegistrationForm`,
+  `showsCredentialForm`, `primaryAction`) e são cobertas por 5 testes JVM.
+
+### Validação
+
+- Cenário: ADM desvinculou o aparelho, manteve a licença ligada ao motorista e
+  o app revalidou a chave. A tela mostrou cadastro + botão; o toque abriu o
+  login com `teste.emulador`; a senha existente entrou na Home.
+- Backend: licença voltou a `active`, `bound_devices` recebeu o HWID e
+  `driver_id` permaneceu o do motorista.
+- `gradlew test`: 72 testes JVM, 0 falhas. `gradlew lint` e
+  `:app:assembleRelease` passaram. Painel: 14 testes e `tsc --noEmit` passaram.
+
+### Build
+
+- `versionCode` 272 / `versionName` 2.8.21.
+- APK release: 19.067.070 bytes, SHA-256
+  `464d791db7cce68365dc74e0728a3b89666be92fa91aac33423061ea3ab58d66`.
+- Release publicada no painel e servida por `/api/v1/app/latest.apk`.
+- Assinatura igual à 271, permitindo atualização por cima.
+
+### Evidências
+
+- `docs/evidence/2026-12-06/login-conta-existente/README.md`
+- `docs/evidence/2026-12-06/login-conta-existente/index.html`
+- 3 capturas em `docs/evidence/2026-12-06/login-conta-existente/`.

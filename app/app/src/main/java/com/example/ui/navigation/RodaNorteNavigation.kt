@@ -383,6 +383,8 @@ fun RodaNorteRoot(
                     onRegistrationUsernameChanged = loginViewModel::onRegistrationUsernameChanged,
                     onRegistrationPasswordChanged = loginViewModel::onRegistrationPasswordChanged,
                     onRegistrationPasswordConfirmChanged = loginViewModel::onRegistrationPasswordConfirmChanged,
+                    onSwitchToExistingAccountLogin = loginViewModel::switchToExistingAccountLogin,
+                    onSwitchToRegistration = loginViewModel::switchToRegistration,
                     onOpenResetDialog = loginViewModel::openResetDialog,
                     onCloseResetDialog = loginViewModel::closeResetDialog,
                     onResetLicenseKeyChanged = loginViewModel::onResetLicenseKeyChanged,
