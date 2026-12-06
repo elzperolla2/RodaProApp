@@ -13,6 +13,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -48,6 +49,9 @@ public class MainActivity extends Activity {
             "Av. Canaã, 450 - Primavera"
     };
     private static final String[] PAYMENTS = {"Dinheiro", "Pix", "Cartão", "Saldo"};
+    private static final String[] PASSENGERS = {
+            "João Silva", "Maria Souza", "Carlos Pereira", "Ana Lima", "Pedro Rocha"
+    };
 
     private final Random random = new Random();
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -58,9 +62,13 @@ public class MainActivity extends Activity {
     private TextView tripView;
     private TextView statusView;
     private TextView metaView;
+    private TextView passengerView;
     private LinearLayout offerActions;
     private LinearLayout acceptedActions;
+    private LinearLayout chatActions;
+    private EditText chatInput;
     private CheckBox batteryToggle;
+    private String passengerName;
 
     private String brand;
     private double fare;
@@ -176,6 +184,16 @@ public class MainActivity extends Activity {
         metaLp.topMargin = dp(8);
         card.addView(metaView, metaLp);
 
+        passengerView = new TextView(this);
+        passengerView.setTextColor(Color.rgb(245, 184, 0));
+        passengerView.setTextSize(15);
+        passengerView.setTypeface(Typeface.DEFAULT_BOLD);
+        passengerView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams passengerLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        passengerLp.topMargin = dp(6);
+        card.addView(passengerView, passengerLp);
+
         pickupView = new TextView(this);
         pickupView.setTextColor(Color.WHITE);
         pickupView.setTextSize(17);
@@ -233,6 +251,48 @@ public class MainActivity extends Activity {
             showOffer();
         });
         acceptedActions.addView(cancel, matchWrapTop());
+        Button chat = actionButton("Chat", Color.rgb(59, 130, 246), Color.WHITE);
+        chat.setOnClickListener(v -> {
+            acceptedActions.setVisibility(View.GONE);
+            chatActions.setVisibility(View.VISIBLE);
+        });
+        acceptedActions.addView(chat, matchWrapTop());
+
+        chatActions = new LinearLayout(this);
+        chatActions.setOrientation(LinearLayout.VERTICAL);
+        chatActions.setVisibility(View.GONE);
+        LinearLayout.LayoutParams chatLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        chatLp.topMargin = dp(18);
+        card.addView(chatActions, chatLp);
+
+        TextView chatTitle = new TextView(this);
+        chatTitle.setText("Chat com o passageiro");
+        chatTitle.setTextColor(Color.WHITE);
+        chatTitle.setTextSize(15);
+        chatTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        chatActions.addView(chatTitle, matchWrap());
+
+        chatInput = new EditText(this);
+        chatInput.setHint("Escreva uma mensagem");
+        chatInput.setTextColor(Color.WHITE);
+        chatInput.setHintTextColor(Color.rgb(139, 147, 176));
+        chatInput.setBackgroundColor(Color.rgb(30, 41, 59));
+        chatInput.setPadding(dp(10), dp(8), dp(10), dp(8));
+        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        inputLp.topMargin = dp(8);
+        chatActions.addView(chatInput, inputLp);
+
+        Button send = actionButton("Enviar", Color.rgb(34, 197, 94), Color.rgb(7, 19, 11));
+        send.setOnClickListener(v -> {
+            String text = chatInput.getText().toString().trim();
+            statusView.setText(text.isEmpty() ? "Mensagem vazia" : "Mensagem enviada: " + text);
+            chatInput.setText("");
+            chatActions.setVisibility(View.GONE);
+            acceptedActions.setVisibility(View.VISIBLE);
+        });
+        chatActions.addView(send, matchWrapTop());
 
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.VERTICAL);
@@ -301,6 +361,7 @@ public class MainActivity extends Activity {
         origin = ORIGINS[random.nextInt(ORIGINS.length)];
         destination = DESTINATIONS[random.nextInt(DESTINATIONS.length)];
         payment = PAYMENTS[random.nextInt(PAYMENTS.length)];
+        passengerName = PASSENGERS[random.nextInt(PASSENGERS.length)];
         accepted = false;
     }
 
@@ -317,6 +378,8 @@ public class MainActivity extends Activity {
                 "%d min (%.1f km) %s", minutes, tripKm, destination));
         offerActions.setVisibility(View.VISIBLE);
         acceptedActions.setVisibility(View.GONE);
+        passengerView.setVisibility(View.GONE);
+        chatActions.setVisibility(View.GONE);
     }
 
     private void showAccepted() {
@@ -329,8 +392,11 @@ public class MainActivity extends Activity {
                 "%d min (%.1f km) até o passageiro • %s", Math.max(1, Math.round(pickupKm * 4)), pickupKm, origin));
         tripView.setText(String.format(Locale.forLanguageTag("pt-BR"),
                 "Destino: %s", destination));
+        passengerView.setText("Passageiro: " + passengerName);
+        passengerView.setVisibility(View.VISIBLE);
         offerActions.setVisibility(View.GONE);
         acceptedActions.setVisibility(View.VISIBLE);
+        chatActions.setVisibility(View.GONE);
     }
 
     private Button actionButton(String text, int bg, int fg) {

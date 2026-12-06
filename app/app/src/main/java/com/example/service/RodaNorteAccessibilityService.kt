@@ -5,8 +5,8 @@ import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.graphics.Path
 import android.graphics.Rect
-import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
@@ -21,6 +21,7 @@ import com.example.domain.rides.ParsedRideOffer
 import com.example.domain.rides.PlatformBotMode
 import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.PlatformSpec
+import com.example.domain.rides.RideAutoMessageBuilder
 import com.example.domain.rides.RideRecordState
 import com.example.domain.rides.RobotRuntimeController
 import com.example.domain.rides.TextNormalizer
@@ -48,7 +49,11 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     private var rideWatchRunnable: Runnable? = null
     /** Recusa automática de oferta durante a navegação, uma por plataforma. */
     private val duringRideRejectRunnables = mutableMapOf<String, Runnable>()
-    private var lastNavigationLaunchedRideId: Long = -1L
+    /** Evita mandar a mesma mensagem duas vezes para a mesma corrida. */
+    private val autoMessageSentRideIds =
+        java.util.Collections.newSetFromMap(
+            java.util.concurrent.ConcurrentHashMap<Long, Boolean>()
+        )
 
     /** Ultimo instante em que o Google Maps esteve em primeiro plano. */
     @Volatile
@@ -574,18 +579,19 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                 chosenOutcome.offer.destinationText
                             )
                             startRideEndWatch(chosenSpec, chosenOutcome.rideId)
-                            // Corrida aceita e registrada: abre o Google Maps
-                            // no destino para o motorista já sair navegando.
-                            if (lastNavigationLaunchedRideId != chosenOutcome.rideId &&
-                                chosenOutcome.offer.destinationText.isNotBlank()
-                            ) {
-                                lastNavigationLaunchedRideId = chosenOutcome.rideId
-                                lastMapsForegroundAt = 0L
-                                mainHandler.postDelayed(
-                                    { openGoogleMapsNavigation(chosenOutcome.offer.destinationText) },
-                                    3_000L
-                                )
+                            // Corrida confirmada: desliga o auto-aceite. O bot
+                            // só volta a aceitar quando o motorista ativar de
+                            // novo — nunca sozinho (risco de banimento).
+                            container.overlayRobotConfigStore.update {
+                                it.copy(autoAcceptEnabled = false)
                             }
+                            scheduleAutoMessage(
+                                spec = chosenSpec,
+                                rideId = chosenOutcome.rideId,
+                                offer = chosenOutcome.offer,
+                                confirmationNodes = nodes,
+                                container = container
+                            )
                         }
                         return
                     } else if (parser.isHomeOrWalletScreen(nodes)) {
@@ -1200,32 +1206,236 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** Abre a navegação do Google Maps para o destino da corrida aceita. */
-    private fun openGoogleMapsNavigation(destination: String) {
-        val dest = destination.trim()
-        if (dest.isBlank()) return
-        val navigationIntent = Intent(
-            Intent.ACTION_VIEW,
-            Uri.parse("google.navigation:q=${Uri.encode(dest)}")
-        ).apply {
-            setPackage(MAPS_PACKAGE)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    /**
+     * Envia a mensagem Opção B ao passageiro depois que a plataforma confirma
+     * o aceite. Roda uma única vez por corrida; qualquer falha fica registrada
+     * no Log de Capturas e NUNCA bloqueia a corrida.
+     */
+    private fun scheduleAutoMessage(
+        spec: PlatformSpec,
+        rideId: Long,
+        offer: ParsedRideOffer,
+        confirmationNodes: List<String>,
+        container: AppContainer
+    ) {
+        if (rideId <= 0L || !autoMessageSentRideIds.add(rideId)) return
+        scope.launch {
+            val config = container.overlayRobotConfigStore.getCurrent()
+            if (!config.autoMessageEnabled) {
+                autoMessageSentRideIds.remove(rideId)
+                return@launch
+            }
+            val name = RideAutoMessageBuilder.passengerName(confirmationNodes)
+            val message = RideAutoMessageBuilder.build(
+                passengerName = name,
+                pickupDistanceKm = offer.pickupDistanceKm
+            )
+            mainHandler.postDelayed(
+                { openChatAndSend(spec, message, container, attempt = 0, chatOpened = false) },
+                900L
+            )
         }
-        val launched = runCatching {
-            startActivity(navigationIntent)
-            true
-        }.getOrDefault(false)
-        if (launched) {
-            lastMapsForegroundAt = System.currentTimeMillis()
+    }
+
+    private fun openChatAndSend(
+        spec: PlatformSpec,
+        message: String,
+        container: AppContainer,
+        attempt: Int,
+        chatOpened: Boolean
+    ) {
+        val root = rootInActiveWindow
+        val pkg = root?.packageName?.toString().orEmpty()
+        if (root == null || !spec.ownsPackage(pkg)) {
+            retryAutoMessage(spec, message, container, attempt, "Tela da plataforma não estava ativa")
             return
         }
-        val webIntent = Intent(
-            Intent.ACTION_VIEW,
-            Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(dest)}")
-        ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-        if (runCatching { startActivity(webIntent); true }.getOrDefault(false)) {
-            lastMapsForegroundAt = System.currentTimeMillis()
+        if (chatOpened) {
+            typeAndSendAutoMessage(spec, message, container, attempt = 0)
+            return
         }
+        // Algumas plataformas já abrem a conversa junto com o card aceito.
+        if (findEditableNode(root) != null) {
+            typeAndSendAutoMessage(spec, message, container, attempt = 0)
+            return
+        }
+        val chatNode = findClickableNode(root, CHAT_KEYWORDS)
+        if (chatNode == null) {
+            retryAutoMessage(spec, message, container, attempt, "Botão de chat não encontrado")
+            return
+        }
+        if (!clickNode(chatNode)) {
+            retryAutoMessage(spec, message, container, attempt, "Botão de chat não respondeu")
+            return
+        }
+        mainHandler.postDelayed(
+            { openChatAndSend(spec, message, container, attempt, chatOpened = true) },
+            1_200L
+        )
+    }
+
+    private fun typeAndSendAutoMessage(
+        spec: PlatformSpec,
+        message: String,
+        container: AppContainer,
+        attempt: Int
+    ) {
+        val root = rootInActiveWindow
+        val pkg = root?.packageName?.toString().orEmpty()
+        if (root == null || !spec.ownsPackage(pkg)) {
+            retryAutoMessage(spec, message, container, attempt, "Conversa não abriu na plataforma")
+            return
+        }
+        val input = findEditableNode(root)
+        if (input == null) {
+            retryAutoMessage(spec, message, container, attempt, "Campo de mensagem não encontrado")
+            return
+        }
+        runCatching { input.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
+        runCatching { input.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, message)
+        }
+        val filled = runCatching {
+            input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        }.getOrDefault(false)
+        if (!filled) {
+            recordAutoMessage(spec, "MENSAGEM_FALHOU", "Campo de mensagem não aceitou o texto")
+            return
+        }
+        mainHandler.postDelayed({
+            val currentRoot = rootInActiveWindow
+            val sendNode = currentRoot?.let { findClickableNode(it, SEND_KEYWORDS) }
+            var sent = sendNode != null && clickNode(sendNode)
+            if (!sent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                sent = runCatching {
+                    input.performAction(
+                        AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
+                    )
+                }.getOrDefault(false)
+            }
+            if (sent) {
+                recordAutoMessage(spec, "MENSAGEM_ENVIADA", "Mensagem automática entregue ao chat")
+                RodaNorteOverlayService.showBotStateNotice(
+                    this,
+                    "MENSAGEM ENVIADA\nAo passageiro",
+                    positive = true
+                )
+                mainHandler.postDelayed(
+                    { performGlobalAction(GLOBAL_ACTION_BACK) },
+                    1_300L
+                )
+            } else {
+                recordAutoMessage(
+                    spec,
+                    "MENSAGEM_FALHOU",
+                    "Mensagem preenchida, mas o botão Enviar não foi encontrado"
+                )
+                RodaNorteOverlayService.showBotStateNotice(
+                    this,
+                    "MENSAGEM NÃO ENVIADA\nEnvie manualmente",
+                    positive = false
+                )
+            }
+        }, 700L)
+    }
+
+    private fun retryAutoMessage(
+        spec: PlatformSpec,
+        message: String,
+        container: AppContainer,
+        attempt: Int,
+        reason: String
+    ) {
+        if (attempt < AUTO_MESSAGE_RETRIES) {
+            mainHandler.postDelayed(
+                {
+                    openChatAndSend(
+                        spec,
+                        message,
+                        container,
+                        attempt + 1,
+                        chatOpened = false
+                    )
+                },
+                1_200L
+            )
+        } else {
+            recordAutoMessage(spec, "MENSAGEM_FALHOU", reason)
+            RodaNorteOverlayService.showBotStateNotice(
+                this,
+                "MENSAGEM NÃO ENVIADA\nEnvie manualmente",
+                positive = false
+            )
+        }
+    }
+
+    private fun recordAutoMessage(spec: PlatformSpec, action: String, reason: String) {
+        (application as? RodaNorteApp)?.container?.robotRuntimeController?.recordCapture(
+            platformName = spec.name,
+            fareBrl = 0.0,
+            totalKm = 0.0,
+            durationMinutes = 0,
+            etaEstimated = false,
+            action = action,
+            reason = reason
+        )
+    }
+
+    private fun findClickableNode(
+        root: AccessibilityNodeInfo,
+        keywords: List<String>
+    ): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            val label = "${node.text?.toString().orEmpty()} " +
+                node.contentDescription?.toString().orEmpty()
+            if (keywords.any { label.contains(it, ignoreCase = true) }) {
+                var target: AccessibilityNodeInfo? = node
+                var depth = 0
+                while (target != null && depth < 5) {
+                    if (target.isClickable) return target
+                    target = target.parent
+                    depth++
+                }
+            }
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.add(it) }
+            }
+        }
+        return null
+    }
+
+    private fun findEditableNode(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            val className = node.className?.toString().orEmpty()
+            if (node.isEditable || className.contains("EditText", ignoreCase = true)) {
+                return node
+            }
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.add(it) }
+            }
+        }
+        return null
+    }
+
+    private fun clickNode(node: AccessibilityNodeInfo): Boolean {
+        if (runCatching { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)) {
+            return true
+        }
+        val bounds = Rect()
+        node.getBoundsInScreen(bounds)
+        if (bounds.isEmpty) return false
+        val path = Path().apply { moveTo(bounds.exactCenterX(), bounds.exactCenterY()) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 45L))
+            .build()
+        return dispatchGesture(gesture, null, null)
     }
 
     private fun performAutoAcceptClickOrGesture(root: AccessibilityNodeInfo): Boolean {        val queue = ArrayDeque<AccessibilityNodeInfo>()
@@ -1323,6 +1533,11 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         const val MAPS_PACKAGE = "com.google.android.apps.maps"
         const val CANDIDATE_PREFIX = "candidate:"
         const val CANDIDATE_THROTTLE_MS = 60_000L
+        const val AUTO_MESSAGE_RETRIES = 2
+        private val CHAT_KEYWORDS = listOf(
+            "chat", "mensagem", "conversar", "falar com", "message", "contato"
+        )
+        private val SEND_KEYWORDS = listOf("enviar", "send", "mandar", "➤", "arrow")
         private val RATING_ANCHORS = listOf(
             "avalie o passageiro", "avaliar passageiro", "avaliacao do passageiro",
             "como foi a viagem", "como foi sua viagem", "enviar avaliacao", "enviar avaliação",

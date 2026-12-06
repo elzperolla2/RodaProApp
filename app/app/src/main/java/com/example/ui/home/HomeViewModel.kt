@@ -612,9 +612,9 @@ class HomeViewModel(
     fun unlockRobot() {
         val unlocked = robotRuntimeController.forceUnlock("Destravado manualmente na tela inicial")
         _feedback.value = if (unlocked) {
-            "Bot destravado! Pronto para novas corridas." to false
+            "Bot destravado. Ative o bot para aceitar novas corridas." to false
         } else {
-            "O robô já está livre para operar." to false
+            "O robô já está livre. Ative o bot para aceitar novas corridas." to false
         }
     }
 

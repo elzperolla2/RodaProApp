@@ -1,6 +1,6 @@
 # Bateria de teste do robô — 2026-12-06
 
-Rodada no AVD **Android 15** (`rn_test_2`), com o app **261 / 2.8.10** e o simulador
+Rodada no AVD **Android 15** (`rn_test_2`), com o app **262 / 2.8.11** e o simulador
 `tools/offer-simulator` (5 APKs).
 
 ## Evidências
@@ -17,6 +17,7 @@ Rodada no AVD **Android 15** (`rn_test_2`), com o app **261 / 2.8.10** e o simul
 | `painel-motoristas-mobile.png` | Lista de motoristas em cartões no celular |
 | `painel-motoristas-delete.png` | Ação **Apagar** do motorista no cartão mobile |
 | `painel-motorista-plataformas.png` | Aba **Plataformas** do motorista com monitoramento por plataforma |
+| `simulador-mensagem-automatica.png` | Card pós-aceite com a mensagem Opção B enviada automaticamente ao chat |
 
 ## Resultados
 
@@ -31,6 +32,9 @@ Rodada no AVD **Android 15** (`rn_test_2`), com o app **261 / 2.8.10** e o simul
   - print pós-aceite `ACEITE_CONFIRMADO`;
   - corrida `local_id=12`, `status=aceita`, `auto_accepted=1`.
 - Print pós-aceite também foi validado em aceite manual (`ACEITE_CONFIRMADO`).
+- Mensagem automática Opção B validada no simulador: o app abriu o Chat, preencheu
+  “Boa noite, Pedro Rocha! Já estou a caminho. Previsão de chegada: 10 min…” e tocou em Enviar.
+- O robô desliga o auto-aceite ao confirmar a corrida; para a próxima ele precisa ser ativado de novo.
 
 ## Comandos usados
 

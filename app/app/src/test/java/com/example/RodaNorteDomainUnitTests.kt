@@ -65,6 +65,43 @@ import org.junit.Test
 class RodaNorteDomainUnitTests {
 
     @Test
+    fun `mensagem automatica usa opcao B com saudacao nome e eta`() {
+        assertEquals("Bom dia", com.example.domain.rides.RideAutoMessageBuilder.greeting(6))
+        assertEquals("Boa tarde", com.example.domain.rides.RideAutoMessageBuilder.greeting(14))
+        assertEquals("Boa noite", com.example.domain.rides.RideAutoMessageBuilder.greeting(21))
+
+        val name = com.example.domain.rides.RideAutoMessageBuilder.passengerName(
+            listOf("Corrida aceita", "Passageiro: João Silva", "A caminho do embarque")
+        )
+        assertEquals("João Silva", name)
+
+        val message = com.example.domain.rides.RideAutoMessageBuilder.build(
+            passengerName = name,
+            pickupDistanceKm = 2.0,
+            hourOfDay = 20
+        )
+        assertTrue(message.startsWith("Boa noite, João Silva!"))
+        assertTrue(message.contains("Previsão de chegada: 4 min."))
+        assertTrue(message.contains("GPS do aplicativo"))
+
+        val withoutName = com.example.domain.rides.RideAutoMessageBuilder.build(
+            passengerName = null,
+            pickupDistanceKm = 0.0,
+            hourOfDay = 20
+        )
+        assertTrue(withoutName.startsWith("Boa noite!"))
+        assertTrue(withoutName.contains("alguns minutos"))
+    }
+
+    @Test
+    fun `mensagem automatica nao confunde botoes ou valores com nome`() {
+        val name = com.example.domain.rides.RideAutoMessageBuilder.passengerName(
+            listOf("Aceitar", "Recusar", "R$ 18,50", "3 min (1,2 km)", "Centro")
+        )
+        assertEquals(null, name)
+    }
+
+    @Test
     fun `registro por licenca carrega os dados exigidos pelo painel`() {
         val request = RegisterRequestDto(
             licenseKey = "RA-EXAMPLE",

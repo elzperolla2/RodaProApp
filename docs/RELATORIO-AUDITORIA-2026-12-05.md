@@ -700,3 +700,42 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 - `versionCode` 261 / `versionName` 2.8.10.
 - APK release: 19.013.042 bytes (19,01 MB), SHA-256
   `de739855cb5509b93c046469ff7c78c240bc23759a1e18ca98ee8d8a8ae2849d`.
+
+## 24. Mensagem automática, Maps e bot sem auto-ativação (2026-12-06)
+
+### Mensagem automática (Opção B)
+
+- Ao confirmar a corrida (card pós-aceite), o app monta a mensagem:
+  “{Bom dia|Boa tarde|Boa noite}, {nome}! Já estou a caminho. Previsão de chegada: {N} min.
+  Acompanhe minha localização em tempo real pelo GPS do aplicativo. Qualquer coisa, me chame por aqui.”
+- Saudação pelo horário local; ETA de embarque estimado a 30 km/h.
+- O nome só é usado quando aparece de forma explícita na tela (“Passageiro: João” ou nome composto);
+  sem certeza, a mensagem sai sem nome.
+- O app procura o botão **Chat**, abre a conversa, localiza o campo de texto, preenche e toca em
+  **Enviar**. Funciona uma vez por corrida; falhas viram `MENSAGEM_FALHOU` no Log de Capturas e
+  nunca bloqueiam a corrida.
+- Validado no simulador: chat aberto, mensagem preenchida e enviada para “Pedro Rocha”, com
+  retorno automático ao card da corrida.
+- O envio é automático (sem os 3 s de confirmação), conforme a opção mais rápida escolhida.
+
+### Bot nunca liga sozinho
+
+- O auto-aceite é desligado ao confirmar qualquer corrida e também quando o processo do app inicia;
+  o motorista precisa ativar de novo com ação explícita.
+- Ativar/desativar mostra um aviso na tela: **BOT ATIVADO** ou **BOT DESATIVADO**.
+- Ao destravar, o aviso passa a ser **BOT DESTRAVADO — ative o bot para novas corridas**.
+- A abertura automática do Google Maps depois do aceite foi removida; o app permanece no card da
+  plataforma para enviar a mensagem e o motorista abre o Maps quando quiser.
+
+### Google Maps
+
+- Maps em primeiro plano (ou usado há menos de 5 min): qualquer oferta é lida por 5 s, recusada de
+  propósito e o app volta ao Google Maps.
+- A bolha do robô mostra o selo azul de mapa enquanto o Maps está ativo.
+
+### Build
+
+- `versionCode` 262 / `versionName` 2.8.11.
+- APK release: 19.013.042 bytes (19,01 MB), SHA-256
+  `06faec9da60b99a9dd6f8a97f0bb60f13b9618f32573ae1a540ce6a248dbb889`.
+- `gradlew test` e `gradlew :app:assembleRelease` passaram; painel com 14/14 testes.

@@ -73,12 +73,16 @@ class RodaNorteOverlayService : Service() {
     private var unlockCountdownProgress: ProgressBar? = null
     private var unlockWarningReason: String = ""
     private var unlockWarningAnimator: ObjectAnimator? = null
+    private var botNoticeRoot: View? = null
+    private var botNoticeRunnable: Runnable? = null
+    private var lastAutoAcceptEnabled: Boolean? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        instance = this
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         ensureChannel()
         startBubbleStateObserver()
@@ -194,6 +198,15 @@ class RodaNorteOverlayService : Service() {
                 Triple(config, runtime, session?.driver?.robotEnabled ?: true)
             }.collect { (config, runtime, robotEnabled) ->
                 mainHandler.post {
+                    val previousAuto = lastAutoAcceptEnabled
+                    lastAutoAcceptEnabled = config.autoAcceptEnabled
+                    if (previousAuto != null && previousAuto != config.autoAcceptEnabled) {
+                        if (config.autoAcceptEnabled) {
+                            showBotNotice("BOT ATIVADO\nSeguindo as regras", positive = true)
+                        } else if (!runtime.isHardLocked) {
+                            showBotNotice("BOT DESATIVADO\nApenas leitura", positive = false)
+                        }
+                    }
                     if (!Settings.canDrawOverlays(this@RodaNorteOverlayService)) return@post
                     if (config.floatingBotBubbleEnabled && robotEnabled) {
                         val visualState = when {
@@ -253,13 +266,11 @@ class RodaNorteOverlayService : Service() {
                             scope.launch {
                                 container.overlayRobotConfigStore.update { it.copy(autoAcceptEnabled = false) }
                             }
-                            Toast.makeText(this, "Robô pausado", Toast.LENGTH_SHORT).show()
                         }
                         BotBubbleColorState.GRAY -> {
                             scope.launch {
                                 container.overlayRobotConfigStore.update { it.copy(autoAcceptEnabled = true) }
                             }
-                            Toast.makeText(this, "Robô ligado", Toast.LENGTH_SHORT).show()
                         }
                     }
                 },
@@ -292,6 +303,11 @@ class RodaNorteOverlayService : Service() {
         if (!runtime.isBlockedByHardLock()) return
         if (!Settings.canDrawOverlays(this)) {
             runtime.forceUnlock(reason.ifBlank { "Destravado (sem permissão de overlay)" })
+            Toast.makeText(
+                this,
+                "BOT DESTRAVADO — ative o bot para novas corridas",
+                Toast.LENGTH_LONG
+            ).show()
             return
         }
         val wm = windowManager ?: return
@@ -390,6 +406,11 @@ class RodaNorteOverlayService : Service() {
         }.onFailure { err ->
             Log.e(TAG, "Falha ao exibir aviso de destravamento", err)
             runtime.forceUnlock(unlockWarningReason)
+            Toast.makeText(
+                this,
+                "BOT DESTRAVADO — ative o bot para novas corridas",
+                Toast.LENGTH_LONG
+            ).show()
             return
         }
 
@@ -410,6 +431,7 @@ class RodaNorteOverlayService : Service() {
                 unlockCountdownProgress?.progress = (remaining.coerceAtLeast(0) * 1000)
                 if (remaining <= 0) {
                     runtime.forceUnlock(unlockWarningReason)
+                    showBotNotice("BOT DESTRAVADO\nAtive o bot para novas corridas", positive = false)
                     playBeep(ToneGenerator.TONE_PROP_ACK)
                     mainHandler.postDelayed({ removeUnlockWarning() }, 350L)
                 } else {
@@ -668,12 +690,80 @@ class RodaNorteOverlayService : Service() {
         overlayRoot = null
     }
 
+    /**
+     * Aviso rápido de ativação/desativação. Nunca ativa o robô: só informa o
+     * que o motorista acabou de fazer.
+     */
+    private fun showBotNotice(text: String, positive: Boolean) {
+        val wm = windowManager ?: return
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, text.replace('\n', ' '), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val accent = if (positive) {
+            Color.parseColor("#22C55E")
+        } else {
+            Color.parseColor("#F59E0B")
+        }
+        val background = GradientDrawable().apply {
+            cornerRadius = dp(14).toFloat()
+            setColor(Color.parseColor("#F20B1220"))
+            setStroke(dp(1), accent)
+        }
+        val view = TextView(this).apply {
+            this.text = text
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(accent)
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            this.background = background
+            elevation = dp(6).toFloat()
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(72)
+        }
+        removeBotNotice()
+        runCatching {
+            wm.addView(view, params)
+            botNoticeRoot = view
+        }.onFailure {
+            Toast.makeText(this, text.replace('\n', ' '), Toast.LENGTH_SHORT).show()
+            return
+        }
+        view.alpha = 0f
+        view.translationY = -dp(12).toFloat()
+        view.animate().alpha(1f).translationY(0f).setDuration(180L).start()
+        val runnable = Runnable { removeBotNotice() }
+        botNoticeRunnable = runnable
+        mainHandler.postDelayed(runnable, 2_300L)
+    }
+
+    private fun removeBotNotice() {
+        botNoticeRunnable?.let { mainHandler.removeCallbacks(it) }
+        botNoticeRunnable = null
+        val view = botNoticeRoot ?: return
+        botNoticeRoot = null
+        runCatching { windowManager?.removeViewImmediate(view) }
+    }
+
     override fun onDestroy() {
         isRunning = false
+        instance = null
         bubbleObserverJob?.cancel()
         detachFloatingBotBubble()
         removeCurrentOverlay()
         removeUnlockWarning()
+        removeBotNotice()
         scope.cancel()
         super.onDestroy()
     }
@@ -885,6 +975,11 @@ class RodaNorteOverlayService : Service() {
                 ?.robotRuntimeController
             if (!Settings.canDrawOverlays(context)) {
                 runtime?.forceUnlock(reason)
+                Toast.makeText(
+                    context,
+                    "BOT DESTRAVADO — ative o bot para novas corridas",
+                    Toast.LENGTH_LONG
+                ).show()
                 return
             }
             val intent = Intent(context, RodaNorteOverlayService::class.java).apply {
@@ -893,12 +988,30 @@ class RodaNorteOverlayService : Service() {
             }
             if (!startCompat(context, intent)) {
                 runtime?.forceUnlock(reason)
+                Toast.makeText(
+                    context,
+                    "BOT DESTRAVADO — ative o bot para novas corridas",
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
 
         @Volatile
         var isRunning: Boolean = false
             private set
+
+        @Volatile
+        private var instance: RodaNorteOverlayService? = null
+
+        /** Mostra o aviso de estado do robô na instância viva do overlay. */
+        fun showBotStateNotice(context: Context, text: String, positive: Boolean) {
+            val live = instance
+            if (live != null) {
+                live.mainHandler.post { live.showBotNotice(text, positive) }
+            } else {
+                Toast.makeText(context, text.replace('\n', ' '), Toast.LENGTH_SHORT).show()
+            }
+        }
 
         private fun startCompat(context: Context, intent: Intent): Boolean {
             return try {

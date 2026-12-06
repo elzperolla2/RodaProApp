@@ -107,6 +107,8 @@ data class RideEvaluationConfig(
     val enableGoalCarryover: Boolean = true,
     val useGpsJourneyTracking: Boolean = true,
     val autoAcceptEnabled: Boolean = false,
+    /** Envia a mensagem Option B ao passageiro assim que a corrida é confirmada. */
+    val autoMessageEnabled: Boolean = true,
     val robotMinPerKmBrl: Double = 2.00,
     val robotMinPerHourBrl: Double = 50.0,
     val robotMinFareBrl: Double = 10.0,

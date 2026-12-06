@@ -97,6 +97,19 @@ class RodaNorteApp : Application() {
         // Restaura a trava antes de qualquer oferta ser processada e mantém o
         // arquivo sincronizado com o estado real do robô.
         RobotRuntimeController.restoreLock(container.robotLockStore.load())
+        // Segurança contra banimento: o auto-aceite nunca nasce ligado. Mesmo
+        // que o processo seja recriado pelo Android, o motorista precisa
+        // ativar o bot de novo com uma ação explícita.
+        appScope.launch {
+            container.overlayRobotConfigStore.update { it.copy(autoAcceptEnabled = false) }
+            // Só aquece o overlay depois que o auto-aceite está desligado,
+            // para a bolha não nascer verde por um estado antigo.
+            runCatching {
+                if (Settings.canDrawOverlays(this@RodaNorteApp)) {
+                    RodaNorteOverlayService.warmUp(this@RodaNorteApp)
+                }
+            }
+        }
         appScope.launch {
             RobotRuntimeController.state.collect {
                 container.robotLockStore.save(RobotRuntimeController.snapshotLock())
@@ -117,13 +130,6 @@ class RodaNorteApp : Application() {
                         }
                     }
                 delay(15 * 60_000L)
-            }
-        }
-        // Aquece o servico do overlay em background: o primeiro card da
-        // plataforma aparece sem pagar a criacao do servico na hora.
-        runCatching {
-            if (Settings.canDrawOverlays(this)) {
-                RodaNorteOverlayService.warmUp(this)
             }
         }
     }

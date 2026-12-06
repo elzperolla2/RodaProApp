@@ -777,6 +777,17 @@ test('Resgate da chave: verificar, criar usuario/senha, painel mostra HWID e res
     assert.equal(registerData.driver.username, 'resgate.teste');
     // client_name da licenca vira o nome do motorista
     assert.equal(registerData.driver.fullName, 'Motorista Resgate');
+    // Conta nova nasce com os vínculos do catálogo ativo (plataformas futuras
+    // ficam de fora até o ADM liberar em Motoristas -> Plataformas).
+    const linkedPlatforms = (
+      db
+        .prepare('SELECT COUNT(*) as c FROM driver_platforms WHERE driver_id = ?')
+        .get(registerData.driver.id) as { c: number }
+    ).c;
+    const activePlatforms = (
+      db.prepare('SELECT COUNT(*) as c FROM platforms WHERE active = 1').get() as { c: number }
+    ).c;
+    assert.equal(linkedPlatforms, activePlatforms);
 
     // 3) Painel mostra o aparelho (HWID) vinculado a chave
     const listLic = await fetch(`${baseUrl}/api/admin/licenses?page=1&pageSize=10`, {

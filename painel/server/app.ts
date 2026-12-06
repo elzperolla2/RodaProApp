@@ -4752,6 +4752,16 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       return res.status(500).json({ error: 'Falha ao criar a conta do motorista.' });
     }
 
+    // Conta nova pelo app nasce com o catálogo ativo daquele momento. Uma
+    // plataforma cadastrada depois só chega quando o ADM liberar em
+    // Motoristas -> Plataformas.
+    if (!linked) {
+      db.prepare(
+        `INSERT INTO driver_platforms (driver_id, platform_id, enabled, updated_at)
+         SELECT ?, id, 1, ? FROM platforms WHERE active = 1`
+      ).run(driverId, nowIso);
+    }
+
     const nextBound = alreadyBound ? bound : [...bound, hwidHash];
     db.prepare(
       `UPDATE licenses

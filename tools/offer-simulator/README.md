@@ -7,7 +7,9 @@ App Android minúsculo (Java) que simula cards de plataformas de corrida. Serve 
 - leitura de oferta;
 - aceite manual;
 - auto-aceite do robô;
-- print do card aceito (`ACEITE_CONFIRMADO`).
+- print do card aceito (`ACEITE_CONFIRMADO`);
+- mensagem automática Opção B: o card pós-aceite mostra `Passageiro: <nome>` e o botão
+  **Chat**, com campo de texto e **Enviar**.
 
 ## Packages
 
@@ -27,6 +29,7 @@ Cada flavor tem um package próprio, então o painel consegue cadastrar vários 
 - valor entre R$ 8 e R$ 36;
 - embarque, viagem, minutos, origem, destino e pagamento;
 - botões `Recusar`, `Aceitar`, `Sortear nova oferta`;
+- nome do passageiro (`João Silva`, `Maria Souza`, etc.) e chat pós-aceite;
 - `Oferta boa (teste robô)` com R$ 30,00 / 0,5 km / 6 km / 12 min;
 - `Bateria automática`: alterna oferta ↔ aceite a cada 12 s.
 

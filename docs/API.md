@@ -17,7 +17,7 @@ chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `h
 | POST | `/auth/login` | Login com `user`/`password`, `licenseKey` (opcional) e `hwid` |
 | POST | `/auth/refresh` | Renova tokens Ed25519 |
 | POST | `/auth/logout` | Encerra a sessão |
-| POST | `/auth/register` | Cadastro de motorista a partir de `licenseKey`, `hwid`, `fullName`, `email`, `phone` (WhatsApp com DDD, obrigatório), `username` (único) e `password`; ao concluir, vincula licença + aparelho + motorista e devolve a sessão |
+| POST | `/auth/register` | Cadastro de motorista a partir de `licenseKey`, `hwid`, `fullName`, `email`, `phone` (WhatsApp com DDD, obrigatório), `username` (único) e `password`; ao concluir, vincula licença + aparelho + motorista, cria os vínculos com o catálogo ativo de plataformas e devolve a sessão |
 | POST | `/auth/password-recovery` | Recuperação de senha |
 | POST | `/auth/reset-access` | Desativado (403): o desvínculo do aparelho é exclusivo do ADM no painel |
 | POST | `/auth/license-check` | Valida licença sem autenticar; devolve `deviceConflict` e `deviceOwner` se o HWID já pertence a outra conta |

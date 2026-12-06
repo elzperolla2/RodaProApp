@@ -1106,9 +1106,9 @@ class AppSectionsViewModel(
     fun unlockRobot(reason: String = "Destravado manualmente no painel") {
         val unlocked = robotRuntimeController.forceUnlock(reason)
         _feedback.value = if (unlocked) {
-            "Bot destravado! Pronto para novas ofertas." to false
+            "Bot destravado. Ative o bot para aceitar novas ofertas." to false
         } else {
-            "O robô já está livre para operar." to false
+            "O robô já está livre. Ative o bot para aceitar novas ofertas." to false
         }
     }
 
@@ -1319,6 +1319,7 @@ class AppSectionsViewModel(
                     _latestDetectedOutcome.value = outcome
                     if (allowAuto && outcome.evaluation.autoAcceptApproved && spec != null) {
                         robotRuntimeController.beginRide(spec.id, spec.name, parsed.fareBrl)
+                        updateOverlayConfig { it.copy(autoAcceptEnabled = false) }
                         robotRuntimeController.recordCapture(
                             platformName = spec.name,
                             fareBrl = parsed.fareBrl,
