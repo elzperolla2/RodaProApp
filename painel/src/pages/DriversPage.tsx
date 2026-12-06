@@ -5,6 +5,7 @@ import {
   Eye,
   Key,
   Plus,
+  Radar,
   Search,
   Trash2,
 } from 'lucide-react';
@@ -42,6 +43,17 @@ interface DriverRow {
   ride_count: number;
   total_net_brl: number;
 }
+
+interface DriverPlatformRow {
+  id: string;
+  name: string;
+  package_name: string;
+  mode: 'auto' | 'manual';
+  active: number;
+  enabled: number;
+}
+
+type DetailTab = 'perfil' | 'licenca' | 'devices' | 'corridas' | 'ganhos' | 'prints' | 'plataformas';
 
 interface DriverDetailResponse {
   driver: DriverRow;
@@ -126,9 +138,10 @@ export function DriversPage({
   });
 
   const [detail, setDetail] = useState<DriverDetailResponse | null>(null);
-  const [detailTab, setDetailTab] = useState<
-    'perfil' | 'licenca' | 'devices' | 'corridas' | 'ganhos' | 'prints'
-  >('perfil');
+  const [detailTab, setDetailTab] = useState<DetailTab>('perfil');
+  const [driverPlatforms, setDriverPlatforms] = useState<DriverPlatformRow[]>([]);
+  const [driverPlatformsLoading, setDriverPlatformsLoading] = useState(false);
+  const [driverPlatformsSaving, setDriverPlatformsSaving] = useState(false);
 
   const [resetModalDriver, setResetModalDriver] = useState<DriverRow | null>(null);
   const [newPassword, setNewPassword] = useState('');
@@ -163,13 +176,60 @@ export function DriversPage({
     loadDrivers(page);
   }, [page, statusFilter, cityFilter, planFilter]);
 
-  async function openDetail(id: string) {
+  async function loadDriverPlatforms(driverId: string) {
+    setDriverPlatformsLoading(true);
+    try {
+      const res = await apiFetch<{ items: DriverPlatformRow[] }>(
+        `/api/admin/drivers/${driverId}/platforms`
+      );
+      setDriverPlatforms(res.items);
+    } catch (err) {
+      onToast(
+        'error',
+        err instanceof Error ? err.message : 'Erro ao carregar plataformas do motorista.'
+      );
+    } finally {
+      setDriverPlatformsLoading(false);
+    }
+  }
+
+  async function openDetail(id: string, tab: DetailTab = 'perfil') {
     try {
       const res = await apiFetch<DriverDetailResponse>(`/api/admin/drivers/${id}`);
       setDetail(res);
-      setDetailTab('perfil');
+      setDetailTab(tab);
+      setDriverPlatforms([]);
+      if (tab === 'plataformas') await loadDriverPlatforms(id);
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Erro ao abrir detalhe.');
+    }
+  }
+
+  async function handleSaveDriverPlatforms() {
+    if (!detail) return;
+    setDriverPlatformsSaving(true);
+    try {
+      const res = await apiFetch<{ items: DriverPlatformRow[] }>(
+        `/api/admin/drivers/${detail.driver.id}/platforms`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            platformIds: driverPlatforms.filter((p) => p.enabled).map((p) => p.id),
+          }),
+        }
+      );
+      setDriverPlatforms(res.items);
+      onToast(
+        'success',
+        'Plataformas do motorista atualizadas. O app recarrega o catálogo no próximo heartbeat.'
+      );
+    } catch (err) {
+      onToast(
+        'error',
+        err instanceof Error ? err.message : 'Erro ao salvar plataformas do motorista.'
+      );
+    } finally {
+      setDriverPlatformsSaving(false);
     }
   }
 
@@ -390,6 +450,13 @@ export function DriversPage({
                 </button>
                 <button
                   type="button"
+                  onClick={() => openDetail(d.id, 'plataformas')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#4a9eff]/40 text-[11px] text-[#4a9eff]"
+                >
+                  <Radar className="w-3.5 h-3.5" /> Plataformas
+                </button>
+                <button
+                  type="button"
                   onClick={() => setResetModalDriver(d)}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#232b42] text-[11px] text-[#e6ebff]"
                 >
@@ -493,6 +560,14 @@ export function DriversPage({
                           className="p-1.5 rounded border border-[#232b42] hover:border-[#4a9eff] text-[#8b93b0] hover:text-[#4a9eff] cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openDetail(d.id, 'plataformas')}
+                          title="Plataformas monitoradas"
+                          className="p-1.5 rounded border border-[#232b42] hover:border-[#4a9eff] text-[#8b93b0] hover:text-[#4a9eff] cursor-pointer"
+                        >
+                          <Radar className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
@@ -696,12 +771,16 @@ export function DriversPage({
                   ['corridas', 'Corridas'],
                   ['ganhos', 'Ganhos'],
                   ['prints', 'Prints'],
+                  ['plataformas', 'Plataformas'],
                 ] as const
               ).map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setDetailTab(key)}
+                  onClick={() => {
+                    setDetailTab(key);
+                    if (key === 'plataformas' && detail) loadDriverPlatforms(detail.driver.id);
+                  }}
                   className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                     detailTab === key
                       ? 'bg-[#141a2a] text-[#ffd23f]'
@@ -909,6 +988,78 @@ export function DriversPage({
                     );
                   })
                 )}
+              </div>
+            )}
+
+            {detailTab === 'plataformas' && (
+              <div className="space-y-3 text-xs">
+                <p className="text-[#8b93b0]">
+                  Marque as plataformas que este motorista deve monitorar. Plataformas novas
+                  chegam desmarcadas e só aparecem no app depois que você salvar. O app
+                  recarrega o catálogo no próximo heartbeat.
+                </p>
+                {driverPlatformsLoading ? (
+                  <p className="text-[#8b93b0]">Carregando plataformas…</p>
+                ) : driverPlatforms.length === 0 ? (
+                  <p className="text-[#8b93b0]">
+                    Nenhuma plataforma cadastrada. Cadastre em Plataformas → Cadastramento via
+                    Captura.
+                  </p>
+                ) : (
+                  driverPlatforms.map((p) => (
+                    <label
+                      key={p.id}
+                      className="flex items-center justify-between gap-3 p-3 bg-[#0a0d14] border border-[#232b42] rounded-lg cursor-pointer hover:border-[#4a9eff]/60"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#e6ebff]">{p.name}</p>
+                        <p className="font-mono text-[11px] text-[#8b93b0] truncate">
+                          {p.package_name}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span
+                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                            p.mode === 'auto'
+                              ? 'bg-[#25D366]/15 text-[#25D366]'
+                              : 'bg-[#ffd23f]/15 text-[#ffd23f]'
+                          }`}
+                        >
+                          {p.mode === 'auto' ? 'Robô Auto' : 'Manual'}
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(p.enabled)}
+                          onChange={() =>
+                            setDriverPlatforms((prev) =>
+                              prev.map((item) =>
+                                item.id === p.id ? { ...item, enabled: item.enabled ? 0 : 1 } : item
+                              )
+                            )
+                          }
+                          className="w-4 h-4 accent-[#ffd23f] cursor-pointer"
+                        />
+                      </div>
+                    </label>
+                  ))
+                )}
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => detail && loadDriverPlatforms(detail.driver.id)}
+                    className="px-4 py-2 rounded-lg border border-[#232b42] text-xs text-[#8b93b0] hover:text-[#e6ebff]"
+                  >
+                    Recarregar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={driverPlatformsSaving || driverPlatformsLoading}
+                    onClick={handleSaveDriverPlatforms}
+                    className="px-4 py-2 rounded-lg bg-[#ffd23f] text-[#0a0d14] text-xs font-semibold disabled:opacity-50"
+                  >
+                    {driverPlatformsSaving ? 'Salvando…' : 'Salvar plataformas'}
+                  </button>
+                </div>
               </div>
             )}
           </div>

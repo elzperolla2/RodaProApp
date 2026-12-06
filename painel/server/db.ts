@@ -160,6 +160,17 @@ export function createDatabase(dbPath?: string): RodaDb {
       updated_by    TEXT REFERENCES admins(id)
     );
 
+    -- Quais plataformas cada motorista pode monitorar. Plataformas novas
+    -- entram desligadas e só aparecem no app depois que o ADM habilita o
+    -- motorista em Motoristas -> Plataformas.
+    CREATE TABLE IF NOT EXISTS driver_platforms (
+      driver_id   TEXT NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,
+      platform_id TEXT NOT NULL REFERENCES platforms(id) ON DELETE CASCADE,
+      enabled     INTEGER NOT NULL DEFAULT 0,
+      updated_at  TEXT NOT NULL,
+      PRIMARY KEY (driver_id, platform_id)
+    );
+
     CREATE TABLE IF NOT EXISTS platform_candidates (
       id            TEXT PRIMARY KEY,
       driver_id     TEXT REFERENCES drivers(id) ON DELETE CASCADE,
@@ -283,6 +294,13 @@ export function createDatabase(dbPath?: string): RodaDb {
       updated_by TEXT REFERENCES admins(id)
     );
 
+    -- Marcadores de migração que NÃO contam como configuração do painel
+    -- (não podem tornar uma base nova "não vazia" para o seed).
+    CREATE TABLE IF NOT EXISTS app_migrations (
+      key        TEXT PRIMARY KEY,
+      applied_at TEXT NOT NULL
+    );
+
     -- Segredos que precisam sobreviver a restart/deploy (o processo pode ser
     -- recriado e, sem isso, todo token de app era invalidado a cada boot).
     CREATE TABLE IF NOT EXISTS server_secrets (
@@ -404,7 +422,159 @@ export function createDatabase(dbPath?: string): RodaDb {
   // Logo enviada pelo painel (base64 curto) exibida no app.
   ensureColumn('platforms', 'logo_b64', 'TEXT');
 
+  restoreDefaultPlatforms(db);
+  deactivateDuplicatePlatforms(db);
+
   return db;
+}
+
+/**
+ * Mantém só uma plataforma ativa por package. As capturas antigas criaram
+ * ids alternativos para o mesmo app (ex.: lamove/lamover, urbano-norte/
+ * urbanonorte); sem isso o motorista veria a mesma plataforma duas vezes.
+ * Não apaga nada: apenas desativa o duplicado e registra o motivo.
+ */
+function deactivateDuplicatePlatforms(db: RodaDb): void {
+  const canonical = db
+    .prepare(
+      `SELECT id, package_name FROM platforms
+        WHERE active = 1
+          AND id IN ('uber', '99', 'indrive', 'lamove', 'rapidocar', 'urban66', 'urbano-norte')
+          AND TRIM(package_name) != ''`
+    )
+    .all() as Array<{ id: string; package_name: string }>;
+  const now = new Date().toISOString();
+  const deactivate = db.prepare(
+    `UPDATE platforms
+        SET active = 0,
+            notes = COALESCE(notes || ' | ', '') || ?,
+            updated_at = ?
+      WHERE active = 1 AND id != ? AND lower(TRIM(package_name)) = lower(TRIM(?))`
+  );
+  for (const platform of canonical) {
+    deactivate.run(
+      `Duplicado de ${platform.id}; package ${platform.package_name} já monitorado`,
+      now,
+      platform.id,
+      platform.package_name
+    );
+  }
+}
+
+/**
+ * Restaura uma única vez o catálogo que já funcionava no app (Uber, 99,
+ * inDrive, La Move, RápidoCar, Urban66 e Urbano Norte). Depois disso o
+ * catálogo é 100% administrado pelo painel: plataformas novas chegam
+ * desligadas para os motoristas e só são liberadas em Motoristas ->
+ * Plataformas. O marcador evita que uma plataforma apagada pelo ADM volte
+ * no próximo restart do painel.
+ */
+function restoreDefaultPlatforms(db: RodaDb): void {
+  const marker = db
+    .prepare("SELECT 1 FROM app_migrations WHERE key = 'platforms_restored_2026_12'")
+    .get();
+  if (marker) return;
+
+  const defaults: Array<{
+    id: string;
+    name: string;
+    packageName: string;
+    keywords: string;
+    mode: 'auto' | 'manual';
+  }> = [
+    {
+      id: 'uber',
+      name: 'Uber',
+      packageName: 'com.ubercab.driver',
+      keywords: 'uber|ubercab',
+      mode: 'manual',
+    },
+    {
+      id: '99',
+      name: '99 Motorista',
+      packageName: 'com.taxis99',
+      keywords: 'taxis99|didi|didiglobal|99pop|99app',
+      mode: 'manual',
+    },
+    {
+      id: 'indrive',
+      name: 'inDrive',
+      packageName: 'sinet.startup.inDriver',
+      keywords: 'indrive|indriver',
+      mode: 'manual',
+    },
+    {
+      id: 'lamove',
+      name: 'La Move',
+      packageName: 'br.com.lamover.taxi.drivermachine',
+      keywords: 'la move|lamove|lamover',
+      mode: 'manual',
+    },
+    {
+      id: 'rapidocar',
+      name: 'RápidoCar',
+      packageName: 'br.com.devbase.rapidocar.prestador',
+      keywords: 'rapidocar|rapido car|rapidoc',
+      mode: 'auto',
+    },
+    {
+      id: 'urban66',
+      name: 'Urban66',
+      packageName: 'br.com.urban66.taxi.drivermachine',
+      keywords: 'urban66|urban 66',
+      mode: 'manual',
+    },
+    {
+      id: 'urbano-norte',
+      name: 'Urbano Norte',
+      packageName: 'br.com.urbanonorte.taxi.drivermachine',
+      keywords: 'urbano norte|urbanonorte|urbano.norte|urbano_norte|urbanonortedriver',
+      mode: 'manual',
+    },
+  ];
+
+  const now = new Date().toISOString();
+  const insertPlatform = db.prepare(
+    `INSERT INTO platforms
+       (id, name, package_name, keywords, logo, mode, min_fare_brl, max_fare_brl,
+        active, notes, updated_at, updated_by)
+     VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 1, ?, ?, NULL)
+     ON CONFLICT(id) DO NOTHING`
+  );
+  const enableForAllDrivers = db.prepare(
+    `INSERT INTO driver_platforms (driver_id, platform_id, enabled, updated_at)
+     SELECT id, ?, 1, ? FROM drivers WHERE 1 = 1
+     ON CONFLICT(driver_id, platform_id) DO NOTHING`
+  );
+
+  db.exec('BEGIN');
+  try {
+    for (const p of defaults) {
+      insertPlatform.run(
+        p.id,
+        p.name,
+        p.packageName,
+        p.keywords,
+        `ic_logo_${p.id}`,
+        p.mode,
+        'Catálogo restaurado do app original',
+        now
+      );
+      enableForAllDrivers.run(p.id, now);
+    }
+    db.prepare(
+      `INSERT INTO app_migrations (key, applied_at)
+       VALUES ('platforms_restored_2026_12', ?)
+       ON CONFLICT(key) DO UPDATE SET applied_at = excluded.applied_at`
+    ).run(now);
+    // Remove o marcador antigo que ficava em app_config e invalidava o seed
+    // de uma base realmente nova.
+    db.prepare("DELETE FROM app_config WHERE key = 'platforms_restored_2026_12'").run();
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }
 
 /**

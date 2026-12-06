@@ -1255,6 +1255,105 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     }
   );
 
+  /** Plataformas monitoradas por um motorista (liga/desliga por conta). */
+  app.get(
+    '/api/admin/drivers/:id/platforms',
+    requireAdmin,
+    requireAdminPermission((r) => canAccessSection(r, 'drivers')),
+    (req, res) => {
+      const driverId = req.params.id;
+      const driver = db.prepare('SELECT id FROM drivers WHERE id = ?').get(driverId);
+      if (!driver) return res.status(404).json({ error: 'Motorista não encontrado.' });
+
+      const hasLinks = db
+        .prepare(
+          `SELECT 1
+             FROM driver_platforms dp
+             JOIN platforms p ON p.id = dp.platform_id
+            WHERE dp.driver_id = ? AND p.active = 1
+            LIMIT 1`
+        )
+        .get(driverId);
+      const items = db
+        .prepare(
+          `SELECT p.id, p.name, p.package_name, p.mode, p.active,
+                  CASE WHEN ? = 0 THEN 1 ELSE COALESCE(dp.enabled, 0) END AS enabled
+             FROM platforms p
+             LEFT JOIN driver_platforms dp
+               ON dp.platform_id = p.id AND dp.driver_id = ?
+            WHERE p.active = 1
+            ORDER BY p.name COLLATE NOCASE ASC`
+        )
+        .all(hasLinks ? 1 : 0, driverId);
+      res.json({ items });
+    }
+  );
+
+  app.put(
+    '/api/admin/drivers/:id/platforms',
+    requireAdmin,
+    verifyCsrf,
+    requireAdminPermission(canEditDrivers),
+    (req: AdminRequest, res) => {
+      const driverId = req.params.id;
+      const driver = db
+        .prepare('SELECT id, full_name, username FROM drivers WHERE id = ?')
+        .get(driverId) as { id: string; full_name: string; username: string } | undefined;
+      if (!driver) return res.status(404).json({ error: 'Motorista não encontrado.' });
+
+      const requested = Array.isArray(req.body?.platformIds)
+        ? new Set(req.body.platformIds.map((value: unknown) => String(value)))
+        : new Set<string>();
+      const platforms = db
+        .prepare('SELECT id, name FROM platforms WHERE active = 1')
+        .all() as Array<{ id: string; name: string }>;
+      const nowIso = new Date().toISOString();
+
+      const upsert = db.prepare(
+        `INSERT INTO driver_platforms (driver_id, platform_id, enabled, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(driver_id, platform_id) DO UPDATE SET
+           enabled = excluded.enabled,
+           updated_at = excluded.updated_at`
+      );
+      db.exec('BEGIN');
+      try {
+        for (const platform of platforms) {
+          upsert.run(driverId, platform.id, requested.has(platform.id) ? 1 : 0, nowIso);
+        }
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+
+      logAuditEvent(db, {
+        actorId: req.admin!.sub,
+        actorName: req.admin!.username,
+        actorRole: req.admin!.role,
+        action: 'driver.platforms.update',
+        meta: {
+          driverId,
+          username: driver.username,
+          enabled: platforms.filter((p) => requested.has(p.id)).map((p) => p.id),
+        },
+      });
+
+      const items = db
+        .prepare(
+          `SELECT p.id, p.name, p.package_name, p.mode, p.active,
+                  COALESCE(dp.enabled, 0) AS enabled
+             FROM platforms p
+             LEFT JOIN driver_platforms dp
+               ON dp.platform_id = p.id AND dp.driver_id = ?
+            WHERE p.active = 1
+            ORDER BY p.name COLLATE NOCASE ASC`
+        )
+        .all(driverId);
+      return res.json({ items });
+    }
+  );
+
   app.post(
     '/api/admin/drivers',
     requireAdmin,
@@ -1308,6 +1407,14 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         }
         return res.status(500).json({ error: 'Erro ao cadastrar motorista.' });
       }
+
+      // O motorista novo já nasce monitorando o catálogo existente. Uma
+      // plataforma cadastrada depois disso só chega a ele quando o ADM
+      // habilitar em Motoristas -> Plataformas.
+      db.prepare(
+        `INSERT INTO driver_platforms (driver_id, platform_id, enabled, updated_at)
+         SELECT ?, id, 1, ? FROM platforms WHERE active = 1`
+      ).run(id, nowIso);
 
       logAuditEvent(db, {
         actorId: req.admin!.sub,
@@ -5207,9 +5314,56 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     });
   });
 
-  app.get('/api/v1/platforms', v1Limiter, (_req, res) => {
-    const items = db.prepare('SELECT * FROM platforms WHERE active = 1 ORDER BY name ASC').all();
-    res.json({ items });
+  /**
+   * Catálogo visto pelo app. Com token de motorista, devolve somente as
+   * plataformas habilitadas para ele em Motoristas -> Plataformas. Plataformas
+   * novas chegam desligadas: o ADM libera caso a caso. Sem token (telas
+   * públicas/logo cache) devolve o catálogo ativo inteiro.
+   */
+  app.get('/api/v1/platforms', v1Limiter, (req: AppRequest, res) => {
+    let driverId: string | null = null;
+    const authHeader = req.headers.authorization;
+    if (authHeader?.startsWith('Bearer ')) {
+      const payload = verifyAppTokenEd25519(authHeader.slice(7).trim());
+      if (payload?.portalType === 'DRIVER') driverId = payload.sub;
+    }
+
+    if (!driverId) {
+      const items = db
+        .prepare('SELECT * FROM platforms WHERE active = 1 ORDER BY name ASC')
+        .all();
+      return res.json({ items });
+    }
+
+    const hasLinks = db
+      .prepare(
+        `SELECT 1
+           FROM driver_platforms dp
+           JOIN platforms p ON p.id = dp.platform_id
+          WHERE dp.driver_id = ? AND p.active = 1
+          LIMIT 1`
+      )
+      .get(driverId);
+    if (!hasLinks) {
+      // Motorista antigo, criado antes do controle por motorista: mantém o
+      // catálogo inteiro até o ADM abrir a tela e salvar a seleção.
+      const items = db
+        .prepare('SELECT * FROM platforms WHERE active = 1 ORDER BY name ASC')
+        .all();
+      return res.json({ items });
+    }
+
+    const items = db
+      .prepare(
+        `SELECT p.*
+           FROM platforms p
+           JOIN driver_platforms dp
+             ON dp.platform_id = p.id AND dp.driver_id = ?
+          WHERE p.active = 1 AND dp.enabled = 1
+          ORDER BY p.name ASC`
+      )
+      .all(driverId);
+    return res.json({ items });
   });
 
   // Sync idempotente de corridas, jornadas e abastecimentos (driver_id sempre vem do token!)

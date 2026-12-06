@@ -28,6 +28,8 @@ data class RobotRuntimeState(
     val pendingOfferRideId: Long? = null,
     val pendingOfferSummary: String? = null,
     val floatingBubbleAttached: Boolean = false,
+    /** Google Maps em primeiro plano (ou usado há pouco) = motorista em trânsito. */
+    val mapsForeground: Boolean = false,
     val totalOffersSeenToday: Int = 0,
     val totalAutoAcceptedToday: Int = 0,
     val totalBlockedByGatesToday: Int = 0,
@@ -181,6 +183,13 @@ object RobotRuntimeController {
 
     fun setFloatingBubbleAttached(attached: Boolean) {
         _state.update { it.copy(floatingBubbleAttached = attached) }
+    }
+
+    /** Atualiza o indicador de navegação exibido na bolha do robô. */
+    fun setMapsForeground(active: Boolean) {
+        _state.update { curr ->
+            if (curr.mapsForeground == active) curr else curr.copy(mapsForeground = active)
+        }
     }
 
     fun setPendingOffer(rideId: Long?, summary: String?) {

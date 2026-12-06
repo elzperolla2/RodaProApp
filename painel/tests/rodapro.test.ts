@@ -1096,6 +1096,58 @@ test('Boot idempotente: base restaurada com release existente e sem motoristas n
   assert.equal(new Set(releases.map((r) => r.version)).size, releases.length);
 });
 
+test('Plataformas por motorista: nova plataforma so aparece depois de habilitada', async () => {
+  const db = createDatabase(':memory:');
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO drivers (id, full_name, username, email, password_hash, created_at)
+     VALUES ('drv-test', 'Motorista Teste', 'motorista.teste', 'teste@example.com', 'hash', ?)`
+  ).run(now);
+  db.prepare(
+    `INSERT INTO driver_platforms (driver_id, platform_id, enabled, updated_at)
+     VALUES ('drv-test', 'uber', 1, ?)`
+  ).run(now);
+  db.prepare(
+    `INSERT INTO platforms (id, name, package_name, keywords, mode, active, updated_at)
+     VALUES ('nova', 'Nova Plataforma', 'br.com.nova.plataforma', 'nova', 'manual', 1, ?)`
+  ).run(now);
+
+  const token = signAppTokenEd25519({
+    sub: 'drv-test',
+    hwid: 'hwid-test',
+    portalType: 'DRIVER',
+  });
+  const server = http.createServer(createApp(db));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const auth = { headers: { Authorization: `Bearer ${token}` } };
+    const before = (await (await fetch(`${baseUrl}/api/v1/platforms`, auth)).json()) as {
+      items: Array<{ id: string }>;
+    };
+    assert.ok(before.items.some((p) => p.id === 'uber'));
+    assert.ok(!before.items.some((p) => p.id === 'nova'));
+
+    db.prepare(
+      `INSERT INTO driver_platforms (driver_id, platform_id, enabled, updated_at)
+       VALUES ('drv-test', 'nova', 1, ?)`
+    ).run(now);
+    const after = (await (await fetch(`${baseUrl}/api/v1/platforms`, auth)).json()) as {
+      items: Array<{ id: string }>;
+    };
+    assert.ok(after.items.some((p) => p.id === 'nova'));
+
+    const publicList = (await (await fetch(`${baseUrl}/api/v1/platforms`)).json()) as {
+      items: Array<{ id: string }>;
+    };
+    assert.ok(publicList.items.some((p) => p.id === 'nova'));
+  } finally {
+    server.close();
+  }
+});
+
 test('Segredos de sessao/token sobrevivem a reinicio (deploy nao desloga os apps)', () => {
   const db = createDatabase(':memory:');
   const prevSession = process.env.SESSION_SECRET;

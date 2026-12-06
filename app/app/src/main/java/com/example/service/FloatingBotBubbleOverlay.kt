@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -40,17 +41,19 @@ class FloatingBotBubbleOverlay(
     private var dropTarget: DropTargetView? = null
     private var dropParams: WindowManager.LayoutParams? = null
     private var currentState: BotBubbleColorState = BotBubbleColorState.GRAY
+    private var currentMapsActive: Boolean = false
 
     private var savedBubbleX: Int = -1
     private var savedBubbleY: Int = -1
 
     fun isAttached(): Boolean = bubbleView != null
 
-    fun attachOrUpdate(state: BotBubbleColorState) {
+    fun attachOrUpdate(state: BotBubbleColorState, mapsActive: Boolean = false) {
         currentState = state
+        currentMapsActive = mapsActive
         val existing = bubbleView
         if (existing != null) {
-            existing.setBubbleState(state)
+            existing.setBubbleState(state, mapsActive)
             return
         }
 
@@ -59,7 +62,7 @@ class FloatingBotBubbleOverlay(
         if (savedBubbleX < 0) savedBubbleX = (dm.widthPixels - bubblePx - dp(12)).coerceAtLeast(0)
         if (savedBubbleY < 0) savedBubbleY = (dm.heightPixels * 0.38f).toInt()
 
-        val view = BubbleCanvasView(context).apply { setBubbleState(state) }
+        val view = BubbleCanvasView(context).apply { setBubbleState(state, mapsActive) }
         val params = baseParams(bubblePx, bubblePx).apply {
             x = savedBubbleX
             y = savedBubbleY
@@ -211,6 +214,7 @@ class FloatingBotBubbleOverlay(
 private class BubbleCanvasView(context: Context) : View(context) {
 
     private var colorState: BotBubbleColorState = BotBubbleColorState.GRAY
+    private var mapsActive: Boolean = false
 
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(115, 6, 8, 22)
@@ -223,9 +227,13 @@ private class BubbleCanvasView(context: Context) : View(context) {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
     }
+    private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val badgeRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val pinPath = Path()
 
-    fun setBubbleState(state: BotBubbleColorState) {
+    fun setBubbleState(state: BotBubbleColorState, mapsActive: Boolean) {
         colorState = state
+        this.mapsActive = mapsActive
         invalidate()
     }
 
@@ -259,6 +267,30 @@ private class BubbleCanvasView(context: Context) : View(context) {
         glyphPaint.textSize = (if (colorState == BotBubbleColorState.RED) 10.5f else 11.5f) * density
         val textY = cy - ((glyphPaint.descent() + glyphPaint.ascent()) / 2f)
         canvas.drawText(label, cx, textY, glyphPaint)
+
+        if (mapsActive) {
+            // Selo do Google Maps: o robô está acompanhando o deslocamento.
+            val badgeRadius = 7.5f * density
+            val bx = cx + coreRadius * 0.66f
+            val by = cy + coreRadius * 0.60f
+            badgeRingPaint.strokeWidth = 1.6f * density
+            badgeRingPaint.color = Color.WHITE
+            canvas.drawCircle(bx, by, badgeRadius + 1.2f * density, badgeRingPaint)
+            badgePaint.color = Color.parseColor("#1A73E8")
+            canvas.drawCircle(bx, by, badgeRadius, badgePaint)
+
+            val pinRadius = 3.1f * density
+            badgePaint.color = Color.WHITE
+            canvas.drawCircle(bx, by - (1.2f * density), pinRadius, badgePaint)
+            pinPath.reset()
+            pinPath.moveTo(bx - (pinRadius * 0.95f), by - (0.4f * density))
+            pinPath.lineTo(bx + (pinRadius * 0.95f), by - (0.4f * density))
+            pinPath.lineTo(bx, by + (pinRadius * 1.55f))
+            pinPath.close()
+            canvas.drawPath(pinPath, badgePaint)
+            badgePaint.color = Color.parseColor("#1A73E8")
+            canvas.drawCircle(bx, by - (1.2f * density), pinRadius * 0.40f, badgePaint)
+        }
     }
 }
 

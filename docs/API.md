@@ -37,7 +37,7 @@ chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `h
 | POST | `/platform-candidates` | Envia um card de package ainda não cadastrado (`packageName`, `appLabel`, texto, valores e print opcional). O app não mostra overlay nem registra corrida nesse caso: apenas envia o candidato para o ADM cadastrar a plataforma |
 | GET | `/mural` | Mural de recados |
 | GET | `/notifications` | Notificações |
-| GET | `/platforms` | Catálogo dinâmico de plataformas cadastradas no painel; começa vazio (nenhuma plataforma embutida) |
+| GET | `/platforms` | Catálogo dinâmico de plataformas. Com token de motorista, devolve só as habilitadas para ele em **Motoristas → Plataformas**; sem token devolve o catálogo ativo inteiro |
 | POST | `/ai/offer-extract` | Extração assistida por IA (NVIDIA NIM) do texto da oferta; retorna somente `extraction` + `injecao`, nunca decisão de aceite; limite de 40/hora/motorista |
 | GET | `/health` | Health check (sem autenticação) |
 | GET | `/public-key` | Chave pública Ed25519 |
@@ -78,6 +78,13 @@ pelas demais rotas de `/api/admin/*` implementadas em `painel/server/app.ts`. De
 - `DELETE /api/admin/drivers/:id` apaga a conta (somente Super Admin/Admin): remove corridas,
   ofertas, dispositivos e tokens em cascata e devolve a licença para `unused`.
 - `GET /api/admin/drivers/options` retorna `id`, `full_name` e `username` para o seletor de prints.
+- `GET /api/admin/drivers/:id/platforms` lista o catálogo ativo com `enabled` por motorista;
+  `PUT /api/admin/drivers/:id/platforms` recebe `{ platformIds: [...] }` e salva a seleção.
+  Plataforma nova nasce desligada para todos: só aparece no app do motorista depois que o ADM
+  marca e salva em **Motoristas → Plataformas**. O app recarrega no próximo heartbeat (~1 min).
+- O catálogo restaurado (Uber, 99, inDrive, La Move, RápidoCar, Urban66 e Urbano Norte) é
+  habilitado uma única vez para os motoristas existentes; packages duplicados são desativados
+  sem apagar o histórico.
 - `GET /api/admin/captures?driverId=...` só devolve os prints do cliente escolhido no painel;
   sem `driverId` (ou `all`) a UI agrupa por motorista.
 - `DELETE /api/admin/captures` apaga todos os prints e candidatos de plataforma (botão

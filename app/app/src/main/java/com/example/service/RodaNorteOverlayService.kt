@@ -201,7 +201,7 @@ class RodaNorteOverlayService : Service() {
                             config.autoAcceptEnabled -> BotBubbleColorState.GREEN
                             else -> BotBubbleColorState.GRAY
                         }
-                        attachOrUpdateFloatingBot(visualState)
+                        attachOrUpdateFloatingBot(visualState, runtime.mapsForeground)
                     } else {
                         detachFloatingBotBubble()
                     }
@@ -224,7 +224,7 @@ class RodaNorteOverlayService : Service() {
                         config.autoAcceptEnabled -> BotBubbleColorState.GREEN
                         else -> BotBubbleColorState.GRAY
                     }
-                    attachOrUpdateFloatingBot(visualState)
+                    attachOrUpdateFloatingBot(visualState, runtime.mapsForeground)
                 } else {
                     detachFloatingBotBubble()
                 }
@@ -232,7 +232,7 @@ class RodaNorteOverlayService : Service() {
         }
     }
 
-    private fun attachOrUpdateFloatingBot(visualState: BotBubbleColorState) {
+    private fun attachOrUpdateFloatingBot(visualState: BotBubbleColorState, mapsActive: Boolean) {
         val wm = windowManager ?: return
         val app = application as? RodaNorteApp ?: return
         val container = app.container
@@ -278,7 +278,7 @@ class RodaNorteOverlayService : Service() {
                 }
             )
         }
-        floatingBotOverlay?.attachOrUpdate(visualState)
+        floatingBotOverlay?.attachOrUpdate(visualState, mapsActive)
         container.robotRuntimeController.setFloatingBubbleAttached(floatingBotOverlay?.isAttached() == true)
     }
 

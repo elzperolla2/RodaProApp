@@ -662,3 +662,41 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 - O motorista pode apagar ofertas TOCADA que entraram por engano no historico local.
 - Build 260 / 2.8.9 publicado e instalado; APK de 19.013.038 bytes, SHA-256
   d5e4795d6dec110c07d40aa7d626faae83c592ae3628cf366b23c616b7ce682b.
+
+## 23. Plataformas restauradas, monitoramento por motorista e Maps (2026-12-06)
+
+### Catálogo restaurado
+
+- O painel restaura uma única vez Uber, 99 Motorista, inDrive, La Move, RápidoCar, Urban66 e
+  Urbano Norte, com os mesmos packages do app original. O marcador fica em
+  `app_config.platforms_restored_2026_12`, então uma plataforma apagada pelo ADM não volta
+  sozinha no restart.
+- Packages duplicados criados por capturas antigas (`lamover` e `urbanonorte`) são desativados
+  sem apagar histórico; o app recebe apenas um registro por package.
+- A detecção/cadastro por captura continua ligada: apps desconhecidos viram candidatos no painel,
+  sem overlay e sem corrida local.
+
+### Monitoramento por motorista
+
+- Nova tabela `driver_platforms` (`driver_id`, `platform_id`, `enabled`).
+- **Motoristas → ícone Radar / aba Plataformas** mostra o catálogo com checkboxes e o modo
+  (Robô Auto ou Manual). Salvar grava a seleção daquele motorista.
+- `GET /api/v1/platforms` com token de motorista devolve somente as plataformas habilitadas.
+  Plataforma cadastrada depois do motorista nasce desmarcada; o ADM libera caso a caso.
+- Motorista novo nasce com o catálogo ativo daquele momento. Motorista antigo sem vínculos recebe
+  o catálogo inteiro até o ADM salvar a primeira seleção.
+
+### Google Maps
+
+- Com o Maps em primeiro plano (ou usado há menos de 5 min), a bolha do robô mostra um selo azul
+  do Google Maps, indicando que o motorista está em trânsito.
+- Qualquer oferta que cair nesse estado é lida por 5 s e recusada automaticamente; depois o app
+  volta ao Google Maps. Vale mesmo sem hard-lock ativo.
+- A recusa só ocorre se o card ainda estiver na tela; se o motorista aceitar/recusar antes, o app
+  respeita a ação dele.
+
+### Build
+
+- `versionCode` 261 / `versionName` 2.8.10.
+- APK release: 19.013.042 bytes (19,01 MB), SHA-256
+  `de739855cb5509b93c046469ff7c78c240bc23759a1e18ca98ee8d8a8ae2849d`.

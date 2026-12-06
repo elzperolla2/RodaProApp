@@ -57,9 +57,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     /** Throttle do envio de candidatos (por package, 60s). */
     private val lastCandidateSentAtByPackage = mutableMapOf<String, Long>()
 
-    /** Janela anterior, usada para saber quando o Maps foi fechado/trocado. */
-    private var lastRootPackage: String = ""
-
     /** Settle por pacote: ofertas de plataformas diferentes nao se cancelam. */
     private val pendingSettleRunnables = mutableMapOf<String, Runnable>()
     /** Ultimo texto lido por pacote (caso a tela mude antes do settle). */
@@ -112,16 +109,20 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (rootPkg == MAPS_PACKAGE) {
             lastMapsForegroundAt = now
-        } else if (lastRootPackage == MAPS_PACKAGE &&
+        } else if (
             rootPkg.isNotBlank() &&
             rootPkg != packageName &&
-            rootSpec == null
+            rootSpec == null &&
+            !rootPkg.startsWith("com.android.systemui") &&
+            !rootPkg.contains("permissioncontroller")
         ) {
-            // Maps saiu de primeiro plano para outro app qualquer (não é uma
-            // oferta de plataforma): encerra o modo "voltando ao mapa".
+            // Maps saiu de primeiro plano para outro app que não é plataforma
+            // (nem uma janela do sistema): encerra o modo "voltando ao mapa".
+            // O card de oferta é de plataforma, então não apaga o indicador.
             lastMapsForegroundAt = 0L
         }
-        lastRootPackage = rootPkg
+        (application as? RodaNorteApp)?.container?.robotRuntimeController
+            ?.setMapsForeground(lastMapsForegroundAt > 0L)
         val isNotificationEvent =
             event?.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
         val eventPkg = event?.packageName?.toString().orEmpty()
@@ -306,7 +307,10 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     // volta. Sem Maps recente (motorista fechou o app), nada
                     // é tocado: o comportamento não interfere na navegação
                     // manual do motorista.
-                    if (runtime.isBlockedByHardLock() && isNavigationActiveRecently()) {
+                    // Google Maps aberto = motorista em trânsito. A oferta é
+                    // lida, fica 5s na tela e é recusada, independentemente de
+                    // hard-lock (o motorista pode estar indo para o embarque).
+                    if (isNavigationActiveRecently()) {
                         captureAndUpload(
                             platformName = spec.name,
                             fareBrl = offer.fareBrl,
@@ -1047,6 +1051,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         stopRideEndWatch()
         duringRideRejectRunnables.values.forEach { mainHandler.removeCallbacks(it) }
         duringRideRejectRunnables.clear()
+        lastMapsForegroundAt = 0L
+        (application as? RodaNorteApp)?.container?.robotRuntimeController
+            ?.setMapsForeground(false)
         scope.cancel()
         super.onDestroy()
     }
@@ -1070,8 +1077,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     /**
      * Oferta caiu durante a navegação no Google Maps: espera 5s (tempo de
      * perceber a oferta) e toca em Recusar. Depois devolve o motorista ao mapa.
-     * Só age se o Maps esteve em primeiro plano recentemente e a corrida atual
-     * continua travada — se o motorista fechou o Maps, nada acontece.
+     * Só age se o Maps esteve em primeiro plano recentemente — se o motorista
+     * fechou o Maps, nada acontece.
      */
     private fun scheduleDuringRideReject(
         spec: PlatformSpec,
@@ -1082,7 +1089,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         duringRideRejectRunnables.remove(spec.id)?.let { mainHandler.removeCallbacks(it) }
         val runnable = Runnable {
             duringRideRejectRunnables.remove(spec.id)
-            if (!runtime.isBlockedByHardLock() || !isNavigationActiveRecently()) return@Runnable
+            if (!isNavigationActiveRecently()) return@Runnable
             val root = rootInActiveWindow ?: return@Runnable
             val pkg = root.packageName?.toString().orEmpty()
             if (!spec.ownsPackage(pkg)) return@Runnable
