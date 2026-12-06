@@ -25,7 +25,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,7 +35,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -372,92 +372,96 @@ fun HomeScreen(
         )
     )
 
-    LazyColumn(
+    val needsScroll = !firstStepsDismissed ||
+        uiState.shouldOfferBiometricPrompt ||
+        (uiState.robotRuntime.isHardLocked && uiState.driver?.robotEnabled != false)
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MidnightBg)
-            .testTag("home_lazy_column"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 92.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .then(if (needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 88.dp)
+            .testTag("home_column"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // 1. Cabeçalho limpo sem "RodaNorte" e sem "Pronto"
-        item {
-            HomeHeader(
-                driverName = uiState.driver?.fullName ?: "Motorista",
-                cityLabel = uiState.driver?.city?.takeIf { it.isNotBlank() } ?: radarState.activeCity,
-                journeyStatus = uiState.journeyStatus,
-                unreadNotifications = uiState.unreadNotificationsCount,
-                onSettingsClick = onNavigateToSettings,
-                onNotificationsClick = {
-                    showNotificationsSheet = true
-                    onMarkNotificationsRead()
-                },
-                onQuickMenuClick = { showQuickMenuSheet = true }
+        HomeHeader(
+            driverName = uiState.driver?.fullName ?: "Motorista",
+            cityLabel = buildString {
+                append(uiState.driver?.city?.takeIf { it.isNotBlank() } ?: radarState.activeCity)
+                radarState.weather?.let { weather ->
+                    append(" • ")
+                    append(weather.currentTempC.toInt())
+                    append("°C")
+                }
+            },
+            journeyStatus = uiState.journeyStatus,
+            unreadNotifications = uiState.unreadNotificationsCount,
+            onSettingsClick = onNavigateToSettings,
+            onNotificationsClick = {
+                showNotificationsSheet = true
+                onMarkNotificationsRead()
+            },
+            onQuickMenuClick = { showQuickMenuSheet = true }
+        )
+
+        if (uiState.robotRuntime.isHardLocked && uiState.driver?.robotEnabled != false) {
+            com.example.ui.components.RobotHardLockBanner(
+                runtime = uiState.robotRuntime,
+                onUnlockClick = onUnlockRobot
             )
         }
 
-        if (uiState.robotRuntime.isHardLocked && uiState.driver?.robotEnabled != false) {
-            item {
-                com.example.ui.components.RobotHardLockBanner(
-                    runtime = uiState.robotRuntime,
-                    onUnlockClick = onUnlockRobot
-                )
-            }
-        }
-
         if (!firstStepsDismissed) {
-            item {
-                HomeFirstStepsCard(
-                    steps = firstSteps,
-                    onDismiss = {
-                        firstStepsDismissed = true
-                        firstStepsPrefs.edit().putBoolean("first_steps_dismissed", true).apply()
-                    }
-                )
-            }
+            HomeFirstStepsCard(
+                steps = firstSteps,
+                onDismiss = {
+                    firstStepsDismissed = true
+                    firstStepsPrefs.edit().putBoolean("first_steps_dismissed", true).apply()
+                }
+            )
         }
 
         // Enrollment biométrico opcional
         if (uiState.shouldOfferBiometricPrompt) {
-            item {
-                AnimatedVisibility(
-                    visible = uiState.shouldOfferBiometricPrompt,
-                    enter = fadeIn(),
-                    exit = fadeOut()
+            AnimatedVisibility(
+                visible = uiState.shouldOfferBiometricPrompt,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                RodaNorteCard(
+                    containerColor = CardNavyElevated,
+                    borderColor = RodaPurpleBorder
                 ) {
-                    RodaNorteCard(
-                        containerColor = CardNavyElevated,
-                        borderColor = RodaPurpleBorder
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            QuickActionIconBadge(
-                                icon = Icons.Filled.Fingerprint,
-                                tint = RodaYellow,
-                                size = 40.dp
+                        QuickActionIconBadge(
+                            icon = Icons.Filled.Fingerprint,
+                            tint = RodaYellow,
+                            size = 40.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Ativar biometria?", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                            Text(
+                                "Desbloqueie próximos acessos com digital ou face.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
                             )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Ativar biometria?", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                                Text(
-                                    "Desbloqueie próximos acessos com digital ou face.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary
-                                )
-                            }
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = onDismissBiometricOffer) { Text("Depois", color = TextMuted) }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = onEnableBiometrics,
-                                colors = ButtonDefaults.buttonColors(containerColor = RodaYellow, contentColor = MidnightBg),
-                                modifier = Modifier.testTag("home_enable_biometrics_button")
-                            ) {
-                                Text("Ativar")
-                            }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = onDismissBiometricOffer) { Text("Depois", color = TextMuted) }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = onEnableBiometrics,
+                            colors = ButtonDefaults.buttonColors(containerColor = RodaYellow, contentColor = MidnightBg),
+                            modifier = Modifier.testTag("home_enable_biometrics_button")
+                        ) {
+                            Text("Ativar")
                         }
                     }
                 }
@@ -465,121 +469,88 @@ fun HomeScreen(
         }
 
         // 2. Painel Financeiro Hero com Estatísticas Extras e Gráfico de Meta Aprimorado
-        item {
-            HeroTodayPanelCard(
-                uiState = uiState,
-                totalTodayWorkedMs = totalTodayWorkedMs,
-                onOpenMetrics = onNavigateToMetrics,
-                onEditGoalClick = { showEditGoalDialog = true }
-            )
-        }
-
-        // 2.5 Widget Compacto de Clima & Chuva integrado ao Radar
-        item {
-            HomeWeatherMiniCard(
-                radarState = radarState,
-                onOpenRadar = onNavigateToRadar
-            )
-        }
+        HeroTodayPanelCard(
+            uiState = uiState,
+            totalTodayWorkedMs = totalTodayWorkedMs,
+            onOpenMetrics = onNavigateToMetrics,
+            onEditGoalClick = { showEditGoalDialog = true }
+        )
 
         // 3. Controle de Turno, Timer ao Vivo & Monitor Dual de KM
-        item {
-            JourneyControlCard(
-                status = uiState.journeyStatus,
-                openJourney = uiState.currentOpenJourney,
-                activeElapsedMillis = openJourneyActiveMs,
-                gpsTrackingEnabled = uiState.useGpsJourneyTracking,
-                gpsPermissionGranted = hasLocationPermission,
-                isLocationProviderEnabled = isLocationProviderEnabled,
-                liveGpsTelemetry = uiState.liveGpsTelemetry,
-                onRequestGpsPermission = ::requestLocationPermissionsSafely,
-                onOpenLocationSettings = { SystemPermissionsHelper.openLocationSettings(context) },
-                onStartClick = { showStartJourneyDialog = true },
-                onPauseClick = {
-                    RodaNorteLocationService.stop(context, resetCounters = false)
-                    onPauseJourney()
-                },
-                onResumeClick = {
-                    onResumeJourney()
-                    if (uiState.useGpsJourneyTracking && hasLocationPermission && isLocationProviderEnabled) {
-                        RodaNorteLocationService.start(context)
-                    }
-                },
-                onFinishClick = { showFinishJourneyDialog = true },
-                onUpdateManualKmClick = { showManualOdoDialog = true },
-                onHistoryClick = { showJourneyHistorySheet = true }
-            )
-        }
+        JourneyControlCard(
+            status = uiState.journeyStatus,
+            openJourney = uiState.currentOpenJourney,
+            activeElapsedMillis = openJourneyActiveMs,
+            gpsTrackingEnabled = uiState.useGpsJourneyTracking,
+            gpsPermissionGranted = hasLocationPermission,
+            isLocationProviderEnabled = isLocationProviderEnabled,
+            liveGpsTelemetry = uiState.liveGpsTelemetry,
+            onRequestGpsPermission = ::requestLocationPermissionsSafely,
+            onOpenLocationSettings = { SystemPermissionsHelper.openLocationSettings(context) },
+            onStartClick = { showStartJourneyDialog = true },
+            onPauseClick = {
+                RodaNorteLocationService.stop(context, resetCounters = false)
+                onPauseJourney()
+            },
+            onResumeClick = {
+                onResumeJourney()
+                if (uiState.useGpsJourneyTracking && hasLocationPermission && isLocationProviderEnabled) {
+                    RodaNorteLocationService.start(context)
+                }
+            },
+            onFinishClick = { showFinishJourneyDialog = true },
+            onUpdateManualKmClick = { showManualOdoDialog = true },
+            onHistoryClick = { showJourneyHistorySheet = true }
+        )
 
-        // 4. Ações Rápidas (Abastecer | Gastos | Corridas | Métricas)
-        item {
-            QuickActionsStrip(
-                isEv = uiState.vehicleProfile?.propulsionType == VehiclePropulsionType.ELECTRIC.name,
-                onFuelClick = { showFuelingDialog = true },
-                onExpenseClick = { showExpenseDialog = true },
-                onRidesClick = onNavigateToRides,
-                onMetricsClick = onNavigateToMetrics
-            )
-        }
+        // 4. Ações Rápidas (Gastos | Corridas | Métricas)
+        QuickActionsStrip(
+            isEv = uiState.vehicleProfile?.propulsionType == VehiclePropulsionType.ELECTRIC.name,
+            onFuelClick = { showFuelingDialog = true },
+            onExpenseClick = { showExpenseDialog = true },
+            onRidesClick = onNavigateToRides,
+            onMetricsClick = onNavigateToMetrics
+        )
 
-        // 4.5 Card de Gastos Extras de Hoje (Café, Lanche, Pneus, Manutenção...)
-        item {
-            DailyExpensesSummaryCard(
-                todayExpensesCount = uiState.todayExpenses.size,
-                todayExpensesTotalBrl = uiState.financialSummary.todayExpensesBrl,
-                latestExpenseDescription = uiState.todayExpenses.firstOrNull()?.description,
-                onAddExpenseClick = { showExpenseDialog = true },
-                onViewAllClick = { showExpensesHistorySheet = true }
-            )
-        }
-
-        // 5. Resumo sutil da última energia/abastecimento
+        // 5. Último abastecimento/recarga em uma linha compacta (toque abre o histórico)
         uiState.latestFueling?.let { latest ->
-            item {
-                val unitSuffix = if (latest.isElectricCharge) "/kWh" else "/L"
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { showFuelingHistorySheet = true }
-                        .testTag("home_latest_fueling_pill"),
-                    shape = RoundedCornerShape(14.dp),
-                    color = CardNavy.copy(alpha = 0.72f),
-                    border = BorderStroke(1.dp, BorderNavy)
+            val unitSuffix = if (latest.isElectricCharge) "/kWh" else "/L"
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { showFuelingHistorySheet = true }
+                    .testTag("home_latest_fueling_pill"),
+                shape = RoundedCornerShape(14.dp),
+                color = CardNavy.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, BorderNavy)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = if (latest.isElectricCharge) Icons.Filled.EvStation else Icons.Filled.LocalGasStation,
-                                contentDescription = null,
-                                tint = if (latest.isElectricCharge) ProfitGreen else RodaYellow,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = "Último: ${latest.fuelType} • ${RodaFormatters.brl(latest.totalPaid)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${RodaFormatters.energyAmount(latest.liters, latest.isElectricCharge)} (${RodaFormatters.brl(latest.pricePerLiter)}$unitSuffix)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextMuted
-                                )
-                            }
-                        }
-                        Text("Histórico", style = MaterialTheme.typography.labelSmall, color = RodaPurple)
+                        Icon(
+                            imageVector = if (latest.isElectricCharge) Icons.Filled.EvStation else Icons.Filled.LocalGasStation,
+                            contentDescription = null,
+                            tint = if (latest.isElectricCharge) ProfitGreen else RodaYellow,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Último: ${latest.fuelType} • ${RodaFormatters.brl(latest.totalPaid)} • " +
+                                RodaFormatters.energyAmount(latest.liters, latest.isElectricCharge),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
+                    Text("Histórico", style = MaterialTheme.typography.labelSmall, color = RodaPurple)
                 }
             }
         }

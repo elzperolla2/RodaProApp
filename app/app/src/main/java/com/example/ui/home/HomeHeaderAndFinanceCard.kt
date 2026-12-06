@@ -271,8 +271,8 @@ internal fun HeroTodayPanelCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Brush.linearGradient(colors = listOf(Color(0xFF191E48), CardNavy)))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -332,8 +332,8 @@ internal fun HeroTodayPanelCard(
                 border = BorderStroke(1.dp, BorderNavy.copy(alpha = 0.8f))
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CockpitMetricInline("Corridas", fin.todayRidesCount.toString(), TextPrimary, Alignment.Start, Modifier.weight(1f))
@@ -367,7 +367,7 @@ internal fun HeroTodayPanelCard(
                 color = MidnightBg.copy(alpha = 0.72f),
                 border = BorderStroke(1.dp, if (rawProgress >= 1f) ProfitGreen.copy(alpha = 0.55f) else BorderNavy)
             ) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

@@ -718,6 +718,7 @@ class RodaNorteOverlayService : Service() {
             runCatching { windowManager?.removeViewImmediate(view) }
         }
         overlayRoot = null
+        RideOfferNotifier.cancel(this)
     }
 
     /**

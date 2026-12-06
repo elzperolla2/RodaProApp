@@ -108,16 +108,18 @@ fun AnimatedHourlyEarningsCurveCard(
     RodaNorteCard(modifier = Modifier.testTag("animated_hourly_curve_card")) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Filled.ShowChart, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(18.dp))
-                Column {
-                    Text(title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
-                    Text(subtitle, style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                }
-            }
+            Icon(Icons.Filled.ShowChart, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(18.dp))
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
             val peak = points.maxByOrNull { it.amountBrl }
             if (peak != null && peak.amountBrl > 0.0) {
                 Surface(shape = RoundedCornerShape(8.dp), color = ProfitGreenContainer) {
@@ -125,11 +127,20 @@ fun AnimatedHourlyEarningsCurveCard(
                         text = "Pico ${peak.hourLabel}",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = ProfitGreen,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
         }
+        Text(
+            subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
 
         Spacer(modifier = Modifier.height(12.dp))
 

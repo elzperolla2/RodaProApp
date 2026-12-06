@@ -604,7 +604,10 @@ class RodaNorteDomainUnitTests {
         )
         assertEquals(NeighborhoodRisk.BOM, badEval.originNeighborhood.risk)
         assertEquals(NeighborhoodRisk.RUIM, badEval.destinationNeighborhood.risk)
-        assertEquals(SemaphoreGrade.RUIM, badEval.semaphoreGrade)
+        // A nota segue o R$/km e o R$/h (como no RodaPro); o bairro RUIM
+        // continua no alerta e barra o robô.
+        assertEquals(SemaphoreGrade.OTIMA, badEval.semaphoreGrade)
+        assertTrue(badEval.smartAlertMessage?.contains("risco", ignoreCase = true) == true)
         assertFalse(badEval.autoAcceptApproved)
 
         // Good neighborhood + high R$/km & R$/h -> approved by robot!
@@ -1755,6 +1758,42 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
+    fun `post-accept card with leftover accept label is still rejected`() {
+        val parser = RideTextAndRouteParser()
+        val nodes = listOf(
+            "RápidoCar",
+            "R$ 24,22",
+            "2,9 km (6 min)",
+            "7,4 km (12 min)",
+            "Cheguei ao local",
+            "Detalhes da rota",
+            "Passageiro novo",
+            "Aceitar"
+        )
+
+        assertTrue(parser.isPostAcceptScreen(nodes))
+        val gated = parser.parseAndValidateAutoOffer(nodes, "com.rapidocar.driver")
+        assertTrue(gated is com.example.domain.rides.OfferGateResult.Rejected)
+    }
+
+    @Test
+    fun `offer with route details but accept anchor remains an offer`() {
+        val parser = RideTextAndRouteParser()
+        val nodes = listOf(
+            "RápidoCar",
+            "R$ 24,22",
+            "2,9 km (6 min)",
+            "7,4 km (12 min)",
+            "Detalhes da rota",
+            "ACEITAR"
+        )
+
+        assertFalse(parser.isPostAcceptScreen(nodes))
+        val gated = parser.parseAndValidateAutoOffer(nodes, "com.rapidocar.driver")
+        assertTrue(gated is com.example.domain.rides.OfferGateResult.Allowed)
+    }
+
+    @Test
     fun `robot runtime controller enforces hard-lock invariant where endRide is no-op until forceUnlock`() {
         val controller = com.example.domain.rides.RobotRuntimeController
         controller.forceUnlock("limpeza do teste")
@@ -2415,5 +2454,69 @@ class RodaNorteDomainUnitTests {
             endOdometerKm = 193166.0
         )
         assertTrue(stillAbsurd is JourneyTransitionResult.InvalidTransition)
+    }
+
+    @Test
+    fun `avaliacao automatica nao rebaixa oferta boa por embarque acima do limite`() {
+        val engine = RideEvaluationEngine()
+        val config = RideEvaluationConfig(
+            evaluationCriterion = EvaluationCriterion.AUTOMATIC,
+            autoAcceptEnabled = true,
+            robotMaxPickupKm = 2.0,
+            includeFuelCost = false,
+            includeMaintenanceCost = false
+        )
+        val offer = ParsedRideOffer(
+            platform = RidePlatform.RAPIDOC,
+            fareBrl = 24.22,
+            pickupDistanceKm = 2.9,
+            tripDistanceKm = 7.4,
+            durationMinutes = 19,
+            originText = "Tv. da Paz, 952 - Primavera",
+            destinationText = "Rua Neumayer Pereira de Souza Junior, 83"
+        )
+        val result = engine.evaluateOffer(
+            offer = offer,
+            config = config,
+            fuelCostPerKmBrl = 0.0,
+            maintenanceCostPerKmBrl = 0.0,
+            dailyFixedCostPerRideBrl = 0.0,
+            neighborhoodRules = emptyList(),
+            referencePerKm = 2.0,
+            referencePerHour = 50.0
+        )
+
+        // R$ 2,35/km e R$ 76,48/h: mesma nota "Boa" que o RodaPro mostra.
+        // O embarque de 2,9 km continua barrando o robô, mas não a nota.
+        assertEquals(SemaphoreGrade.BOA, result.semaphoreGrade)
+        assertFalse(result.autoAcceptApproved)
+    }
+
+    @Test
+    fun `nota da lista acompanha o card sem rebaixar por embarque`() {
+        val config = RideEvaluationConfig(
+            evaluationCriterion = EvaluationCriterion.AUTOMATIC,
+            robotMaxPickupKm = 2.0
+        )
+        val ride = RideEntity(
+            id = 1,
+            driverId = "driver",
+            platform = RidePlatform.RAPIDOC.name,
+            grossAmount = 24.22,
+            platformFeeAmount = 0.0,
+            netPlatformAmount = 24.22,
+            distanceKm = 7.4,
+            durationMinutes = 19,
+            pickupDistanceKm = 2.9,
+            timestampMillis = System.currentTimeMillis(),
+            estimatedNetProfitBrl = 14.31,
+            destinationRisk = NeighborhoodRisk.BOM.name,
+            qualityRating = SemaphoreGrade.BOA.name
+        )
+
+        val metrics = SmartRideAdvisor.metrics(ride, config, baseline = null)
+        assertEquals(SemaphoreGrade.BOA, metrics.grade)
+        assertEquals(2.35, metrics.perKm, 0.01)
+        assertEquals(76.48, metrics.perHour, 0.01)
     }
 }

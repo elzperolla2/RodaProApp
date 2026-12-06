@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsCar
@@ -568,14 +569,12 @@ internal fun RideDetailsBottomSheet(
                     RouteLine(
                         dotColor = ProfitGreen,
                         label = "Embarque:",
-                        address = origin,
-                        onMapClick = { openMap(context, origin) }
+                        address = origin
                     )
                     RouteLine(
                         dotColor = AlertRed,
                         label = "Destino:",
-                        address = destination,
-                        onMapClick = { openMap(context, destination) }
+                        address = destination
                     )
                     HorizontalDivider(color = CompactDivider)
                     Row(
@@ -624,21 +623,21 @@ internal fun RideDetailsBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
-                    onClick = { openWaze(context, destination) },
+                    onClick = { openFullRoute(context, origin, destination) },
                     modifier = Modifier
-                        .weight(0.9f)
+                        .weight(1f)
                         .fillMaxHeight(),
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, CompactDivider),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Navigation,
+                        imageVector = Icons.Filled.AltRoute,
                         contentDescription = null,
                         modifier = Modifier.size(17.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Waze", fontSize = 13.sp)
+                    Text("Rota completa", fontSize = 12.sp, maxLines = 1)
                 }
                 Button(
                     onClick = if (touched) onAccept else onDismiss,
@@ -741,8 +740,7 @@ private fun MetricCell(
 private fun RouteLine(
     dotColor: Color,
     label: String,
-    address: String,
-    onMapClick: () -> Unit
+    address: String
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -765,17 +763,6 @@ private fun RouteLine(
                 text = address,
                 fontSize = 12.sp,
                 color = TextPrimary
-            )
-        }
-        IconButton(
-            onClick = onMapClick,
-            modifier = Modifier.size(32.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Navigation,
-                contentDescription = "Abrir endereço no mapa",
-                tint = RodaYellow,
-                modifier = Modifier.size(16.dp)
             )
         }
     }
@@ -896,31 +883,26 @@ private fun perKmLabel(perKm: Double?): String =
 private fun brlPlain(value: Double): String =
     String.format(Locale("pt", "BR"), "R$ %.2f", value).replace('.', ',')
 
-private fun openMap(context: Context, address: String) {
-    val query = address.trim().ifBlank { return }
-    val navigation = Intent(
-        Intent.ACTION_VIEW,
-        Uri.parse("google.navigation:q=${Uri.encode(query)}")
-    ).apply {
+private fun openFullRoute(context: Context, origin: String, destination: String) {
+    val dest = destination.trim()
+    if (dest.isBlank()) return
+    val pickup = origin.trim()
+    val url = buildString {
+        append("https://www.google.com/maps/dir/?api=1")
+        append("&destination=").append(Uri.encode(dest))
+        if (pickup.isNotBlank()) {
+            append("&waypoints=").append(Uri.encode(pickup))
+        }
+        append("&travelmode=driving")
+    }
+    val uri = Uri.parse(url)
+    val maps = Intent(Intent.ACTION_VIEW, uri).apply {
         setPackage("com.google.android.apps.maps")
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    if (runCatching { context.startActivity(navigation); true }.getOrDefault(false)) return
-    val web = Intent(
-        Intent.ACTION_VIEW,
-        Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(query)}")
-    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-    runCatching { context.startActivity(web) }
-}
-
-private fun openWaze(context: Context, address: String) {
-    val query = address.trim().ifBlank { return }
-    val uri = Uri.parse("https://waze.com/ul?q=${Uri.encode(query)}&navigate=yes")
-    runCatching {
-        context.startActivity(
-            Intent(Intent.ACTION_VIEW, uri).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        )
+    if (runCatching { context.startActivity(maps); true }.getOrDefault(false)) return
+    val web = Intent(Intent.ACTION_VIEW, uri).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+    runCatching { context.startActivity(web) }
 }

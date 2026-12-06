@@ -640,12 +640,11 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                 }) + offerDiagnostics(chosenOutcome.offer)
                             )
                             mainHandler.post {
-                                showCardOrRecord(
-                                    chosenOutcome,
-                                    chosenOutcome.offer,
-                                    chosenSpec,
-                                    runtime
-                                )
+                                // Corrida já aceita: o card de oferta não deve
+                                // reaparecer nem gerar nova notificação. Fecha
+                                // o card atual e limpa a notificação da oferta.
+                                RodaNorteOverlayService.dismissIfShowing(this@RodaNorteAccessibilityService)
+                                RideOfferNotifier.cancel(this@RodaNorteAccessibilityService)
                             }
                             container.driverRepository.rememberBairrosAsync(
                                 chosenOutcome.offer.originText,

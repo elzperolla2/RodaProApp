@@ -160,6 +160,29 @@ class RideTextAndRouteParser {
             "navegar até"
         )
 
+        /**
+         * Âncoras que NÃO existem em card de oferta: são botões/estados da
+         * corrida já aceita. Elas vencem qualquer "Aceitar" que tenha sobrado
+         * na árvore de acessibilidade (o botão antigo pode continuar invisível).
+         */
+        private val HARD_POST_ACCEPT_ANCHORS = listOf(
+            "cheguei ao local",
+            "cheguei no local",
+            "iniciar viagem",
+            "iniciar corrida",
+            "finalizar viagem",
+            "finalizar corrida",
+            "a caminho do embarque",
+            "a caminho do passageiro",
+            "aguardando passageiro",
+            "avaliar passageiro",
+            "corrida aceita",
+            "viagem aceita",
+            "ir para embarque",
+            "navegar ate",
+            "navegar até"
+        )
+
         private val HOME_ANCHORS = listOf(
             "carteira",
             "saldo disponivel",
@@ -286,8 +309,12 @@ class RideTextAndRouteParser {
     }
 
     fun isPostAcceptScreen(nodes: List<String>): Boolean {
-        if (hasAcceptAnchors(nodes)) return false
         val normalized = nodes.map { TextNormalizer.normalize(it) }
+        val hardMatch = normalized.any { line ->
+            HARD_POST_ACCEPT_ANCHORS.any { anchor -> line.contains(TextNormalizer.normalize(anchor)) }
+        }
+        if (hardMatch) return true
+        if (hasAcceptAnchors(nodes)) return false
         return normalized.any { line ->
             POST_ACCEPT_ANCHORS.any { anchor -> line.contains(TextNormalizer.normalize(anchor)) }
         }

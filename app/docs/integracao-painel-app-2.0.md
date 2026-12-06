@@ -80,6 +80,6 @@ APK gerado em `app/build/outputs/apk/debug/app-debug.apk`.
   - consulta `/api/v1/app/latest` e compara com o `versionCode` instalado;
   - baixa o APK por HTTPS, valida SHA-256 e abre o instalador via `FileProvider`;
   - pede a permissão “Instalar apps desconhecidos” quando necessário.
-- Versão atual deste build: `versionCode 273` / `versionName 2.8.22`.
-- A release correspondente (`RodaNorte-273.apk`) está publicada no painel.
+- Versão atual deste build: `versionCode 274` / `versionName 2.8.23`.
+- A release correspondente (`RodaNorte-274.apk`) está publicada no painel.
 

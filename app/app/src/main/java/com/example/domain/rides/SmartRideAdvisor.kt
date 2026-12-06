@@ -267,13 +267,9 @@ object SmartRideAdvisor {
             EvaluationCriterion.PROFIT_REFERENCE ->
                 engine.gradeByReference(perKm, perHour, referenceKm, referenceHour)
         }
-        val finalGrade = when {
-            risk == NeighborhoodRisk.RUIM -> SemaphoreGrade.RUIM
-            ride.pickupDistanceKm > config.robotMaxPickupKm * 2 -> SemaphoreGrade.RUIM
-            ride.pickupDistanceKm > config.robotMaxPickupKm ->
-                worse(referenceGrade, SemaphoreGrade.MEDIA)
-            else -> referenceGrade
-        }
+        // Bairro/embarque são alertas e gates do robô; a nota da lista
+        // precisa ser a mesma do card (sem rebaixamento extra).
+        val finalGrade = referenceGrade
         return SmartRideMetrics(
             totalKm = km,
             totalMinutes = minutes,
@@ -287,7 +283,4 @@ object SmartRideAdvisor {
             relativePerHour = relativeHour
         )
     }
-
-    private fun worse(a: SemaphoreGrade, b: SemaphoreGrade): SemaphoreGrade =
-        if (engine.severity(a) >= engine.severity(b)) a else b
 }

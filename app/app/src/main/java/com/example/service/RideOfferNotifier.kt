@@ -148,6 +148,11 @@ object RideOfferNotifier {
         manager.notify(NOTIFICATION_ID, builder.build())
     }
 
+    /** Remove a notificação da oferta atual (aceite, recusa, expiração ou card fechado). */
+    fun cancel(context: Context) {
+        runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
+    }
+
     private fun bindHeader(
         context: Context,
         views: RemoteViews,

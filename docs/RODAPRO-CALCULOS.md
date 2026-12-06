@@ -49,6 +49,15 @@ O RodaPro tem cinco modos (`Prefs.getCriterioModo()`):
 - Acima de `125%` o RodaNorte mostra **Ótima**; o RodaPro trata como "Boa" na régua
   principal, mas usa cores/destaques de "ótima" no cartão.
 
+### Nota no RodaNorte (APK 274)
+
+A nota do card e da lista segue apenas o critério escolhido (automático, manual,
+curta/longa, lucro etc.). Bairro de risco e embarque acima do limite continuam
+como alerta e como gate do robô, mas não rebaixam a nota — o RodaPro também não
+muda a nota pelo bairro/embarque. Isso corrigiu o caso R$ 24,22 / 10,3 km /
+19 min, que aparecia como **Média** e agora aparece **Boa**, com o robô ainda
+bloqueando o aceite pelo embarque de 2,9 km.
+
 ### O que já temos
 
 - `AUTOMATIC`, `PER_KM`, `PER_HOUR`, `NET_PROFIT`, `MINIMUM_PER_KM` e

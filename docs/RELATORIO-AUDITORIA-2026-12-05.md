@@ -1118,3 +1118,61 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 - `docs/evidence/2026-12-06/login-sem-chave/README.md`
 - `docs/evidence/2026-12-06/login-sem-chave/index.html`
 - 4 capturas em `docs/evidence/2026-12-06/login-sem-chave/`.
+
+## 34. Aceite, overlay, rota, avaliação e Home — APK 274 (2026-12-06)
+
+### Correções
+
+- **Pós-aceite:** `Cheguei ao local`, `Iniciar viagem`, `Detalhes da rota` e
+  `A caminho do passageiro` são âncoras fortes. Elas vencem um “Aceitar” que
+  tenha sobrado na árvore de acessibilidade, então o card aceito não é salvo
+  como nova oferta.
+- Quando o probe confirma o aceite, a corrida vai para **Aceitas** e o overlay
+  e a notificação da oferta são fechados. Antes o app chamava o card de novo
+  depois do aceite.
+- **Notificação:** ID fixo da última oferta; a notificação é cancelada no
+  aceite, na recusa, na expiração ou ao fechar o card. O aviso do serviço em
+  segundo plano continua sendo a notificação obrigatória do Android, silenciosa
+  e de importância mínima.
+- **Rota completa:** o botão Waze foi trocado por **Rota completa**, que abre o
+  Google Maps com localização atual → embarque → destino. Os ícones individuais
+  de mapa ao lado dos endereços foram removidos.
+- **Avaliação:** a nota segue apenas o critério escolhido. Bairro de risco e
+  embarque acima do limite continuam como alerta e gate do robô, mas não
+  rebaixam a nota. O caso R$ 24,22 / 10,3 km / 19 min / RápidoCar passou de
+  **Média/ATENÇÃO** para **Boa**, igual ao RodaPro; o robô continua recusando
+  pelo embarque de 2,9 km.
+- **Gráfico:** o selo “Pico Xh” ficou em linha única e o subtítulo usa a largura
+  inteira do card; o texto não é mais esmagado na vertical.
+- **Home:** coluna compacta sem `LazyColumn` no estado normal. O clima virou
+  parte da linha da cidade no cabeçalho; os cards de clima e gastos saíram da
+  Home (continuam em Radar e Gastos). A rolagem só aparece em estados especiais
+  (primeiros passos, biometria ou Hard-Lock).
+
+### Validação
+
+- `gradlew test`: **77 testes JVM**, 0 falhas. Novos testes cobrem pós-aceite
+  com “Aceitar” residual, oferta com “Detalhes da rota” e a nota BOA com
+  embarque acima do limite.
+- `gradlew lint` e `:app:assembleRelease` passaram. Painel: 14 testes e
+  `tsc --noEmit` passaram.
+- Emulador: Home sem rolagem; “Pico 16h” horizontal; oferta R$ 24,22 avaliada
+  como **BOA**; detalhe com **Rota completa**; registro movido de Tocadas para
+  Aceitas.
+- Falta validar o aceite real em RápidoCar/99/Uber no celular: confirmar que a
+  corrida sai de Tocadas, entra em Aceitas e o overlay não volta na tela
+  “Cheguei ao local”.
+
+### Build
+
+- `versionCode` 274 / `versionName` 2.8.23.
+- APK release: 19.067.070 bytes, SHA-256
+  `cab51bbf43a604d1ad7e3068e895817c264e9e064b2953cc84cd348c97302e41`.
+- Release publicada no painel e servida por `/api/v1/app/latest.apk`.
+- Assinatura igual à 271/272/273, permitindo atualização por cima.
+
+### Evidências
+
+- `docs/evidence/2026-12-06/ajustes-274/README.md`
+- `docs/evidence/2026-12-06/ajustes-274/index.html`
+- 3 capturas em `docs/evidence/2026-12-06/ajustes-274/`.

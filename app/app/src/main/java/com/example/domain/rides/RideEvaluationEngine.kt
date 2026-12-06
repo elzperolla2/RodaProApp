@@ -419,13 +419,12 @@ class RideEvaluationEngine {
             )
         }
 
-        val maxPickupForGrade = config.robotMaxPickupKm
-        val finalGrade = when {
-            destinationMatch.risk == NeighborhoodRisk.RUIM -> SemaphoreGrade.RUIM
-            offer.pickupDistanceKm > maxPickupForGrade * 2 -> SemaphoreGrade.RUIM
-            offer.pickupDistanceKm > maxPickupForGrade -> SemaphoreGrade.MEDIA
-            else -> baseGrade
-        }
+        // A nota principal segue o critério escolhido (automático, manual,
+        // curta/longa, lucro...). Bairro de risco e embarque longo continuam
+        // valendo como alerta e como gate do robô, mas não rebaixam a nota:
+        // era isso que fazia a mesma oferta aparecer como "Média" aqui e
+        // "Boa/Ótima" no RodaPro.
+        val finalGrade = baseGrade
 
         val (approved, reason) = evaluateAutoAccept(
             offer = offer,
