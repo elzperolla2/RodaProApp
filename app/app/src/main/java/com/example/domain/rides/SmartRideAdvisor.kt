@@ -160,14 +160,13 @@ object SmartRideAdvisor {
         val relativeKm = if (referenceKm > 0.0) perKm / referenceKm else null
         val relativeHour = if (referenceHour > 0.0) perHour / referenceHour else null
         val referenceGrade = when (config.evaluationCriterion) {
-            EvaluationCriterion.PER_KM -> relativeKm?.let(::gradeByRatio) ?: absolute
-            EvaluationCriterion.PER_HOUR -> relativeHour?.let(::gradeByRatio) ?: absolute
+            EvaluationCriterion.PER_KM ->
+                relativeKm?.let(engine::gradeByRatio) ?: absolute
+            EvaluationCriterion.PER_HOUR ->
+                relativeHour?.let(engine::gradeByRatio) ?: absolute
             EvaluationCriterion.NET_PROFIT -> absolute
-            EvaluationCriterion.AUTOMATIC -> {
-                val kmGrade = relativeKm?.let(::gradeByRatio) ?: absolute
-                val hourGrade = relativeHour?.let(::gradeByRatio) ?: absolute
-                worse(kmGrade, hourGrade)
-            }
+            EvaluationCriterion.AUTOMATIC ->
+                engine.gradeByReference(perKm, perHour, referenceKm, referenceHour)
         }
         val finalGrade = when {
             risk == NeighborhoodRisk.RUIM -> SemaphoreGrade.RUIM
@@ -190,25 +189,6 @@ object SmartRideAdvisor {
         )
     }
 
-    /**
-     * Mesma régua do RodaPro consolidado: 100% da referência já é boa;
-     * 85% ainda é média; abaixo disso é ruim. Acima de 125% vira ótima.
-     */
-    private fun gradeByRatio(ratio: Double): SemaphoreGrade = when {
-        ratio >= 1.25 -> SemaphoreGrade.OTIMA
-        ratio >= 1.00 -> SemaphoreGrade.BOA
-        ratio >= 0.85 -> SemaphoreGrade.MEDIA
-        else -> SemaphoreGrade.RUIM
-    }
-
     private fun worse(a: SemaphoreGrade, b: SemaphoreGrade): SemaphoreGrade =
         if (engine.severity(a) >= engine.severity(b)) a else b
-
-    private fun worse(grade: SemaphoreGrade): SemaphoreGrade = when (grade) {
-        SemaphoreGrade.OTIMA -> SemaphoreGrade.BOA
-        SemaphoreGrade.BOA -> SemaphoreGrade.MEDIA
-        SemaphoreGrade.MEDIA -> SemaphoreGrade.RUIM
-        SemaphoreGrade.RUIM -> SemaphoreGrade.CATASTROFE
-        SemaphoreGrade.CATASTROFE -> SemaphoreGrade.CATASTROFE
-    }
 }

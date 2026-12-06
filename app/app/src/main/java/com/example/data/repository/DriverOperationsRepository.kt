@@ -61,6 +61,7 @@ import com.example.domain.rides.RideEvaluationResult
 import com.example.domain.rides.RideRecordState
 import com.example.domain.rides.RideTextAndRouteParser
 import com.example.domain.rides.SemaphoreGrade
+import com.example.domain.rides.SmartRideAdvisor
 import com.example.domain.rides.TextNormalizer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -542,6 +543,14 @@ class DriverOperationsRepository(
             fallbackFuelPricePerL = config.referenceFuelPriceBrl
         )
 
+        // Referência de mercado para o card e para a lista: média das últimas
+        // 30 corridas, ajustada pela distância da oferta.
+        val recentRides = rideDao.getAllRidesOnce(driverId)
+        val smartBaseline = SmartRideAdvisor.baseline(recentRides)
+        val reference = smartBaseline?.referenceFor(
+            offer.tripDistanceKm + offer.pickupDistanceKm
+        )
+
         val evaluation = rideEvaluationEngine.evaluateOffer(
             offer = offer,
             config = config,
@@ -550,7 +559,9 @@ class DriverOperationsRepository(
                 indicators.tireCostPerKmBrl +
                 indicators.depreciationPerKmBrl,
             dailyFixedCostPerRideBrl = ((vehicleProfile?.dailyFixedCostBrl ?: 0.0) / 15.0).coerceAtLeast(0.0),
-            neighborhoodRules = rules
+            neighborhoodRules = rules,
+            referencePerKm = reference?.first,
+            referencePerHour = reference?.second
         )
 
         val shouldAutoRegister = promoteImmediatelyIfRobotAccepts &&

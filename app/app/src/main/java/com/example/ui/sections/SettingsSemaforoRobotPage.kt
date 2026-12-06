@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -191,6 +192,73 @@ internal fun SettingsSemaforoRobotPage(
                     onCheckedChange = { enabled -> onUpdateOverlayConfig { it.copy(autoAcceptEnabled = enabled) } },
                     colors = SwitchDefaults.colors(checkedThumbColor = MidnightBg, checkedTrackColor = ProfitGreen),
                     modifier = Modifier.testTag("settings_robot_switch")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = BorderNavy)
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Mostrar só corridas boas", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    Text(
+                        if (config.onlyGoodOffers) {
+                            "Card e notificação apenas para BOA/ÓTIMA"
+                        } else {
+                            "Mostra todas as ofertas detectadas"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (config.onlyGoodOffers) ProfitGreen else TextMuted
+                    )
+                }
+                Switch(
+                    checked = config.onlyGoodOffers,
+                    onCheckedChange = { enabled ->
+                        onUpdateOverlayConfig { it.copy(onlyGoodOffers = enabled) }
+                    },
+                    colors = SwitchDefaults.colors(checkedThumbColor = MidnightBg, checkedTrackColor = ProfitGreen),
+                    modifier = Modifier.testTag("settings_only_good_offers_switch")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = BorderNavy)
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "Margem de lucro desejada",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary
+                    )
+                    Text(
+                        "${config.targetProfitMarginPercent.toInt()}%",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = RodaYellow
+                    )
+                }
+                Text(
+                    "Usada no critério Lucro. Acima dela a corrida é boa.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+                Slider(
+                    value = config.targetProfitMarginPercent.toFloat(),
+                    onValueChange = { value ->
+                        onUpdateOverlayConfig { it.copy(targetProfitMarginPercent = value.toDouble()) }
+                    },
+                    valueRange = 10f..80f,
+                    steps = 13,
+                    modifier = Modifier.testTag("settings_profit_margin_slider")
                 )
             }
 

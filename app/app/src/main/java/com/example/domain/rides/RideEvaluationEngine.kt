@@ -107,6 +107,10 @@ data class RideEvaluationConfig(
     val enableGoalCarryover: Boolean = true,
     val useGpsJourneyTracking: Boolean = true,
     val autoAcceptEnabled: Boolean = false,
+    /** Quando ligado, o card/notificação só aparece para ofertas BOA/ÓTIMA. */
+    val onlyGoodOffers: Boolean = false,
+    /** Margem de lucro desejada no modo Lucro (%). */
+    val targetProfitMarginPercent: Double = 30.0,
     val robotMinPerKmBrl: Double = 2.00,
     val robotMinPerHourBrl: Double = 50.0,
     val robotMinFareBrl: Double = 10.0,
@@ -298,7 +302,9 @@ class RideEvaluationEngine {
         fuelCostPerKmBrl: Double,
         maintenanceCostPerKmBrl: Double,
         dailyFixedCostPerRideBrl: Double,
-        neighborhoodRules: List<NeighborhoodRuleEntity>
+        neighborhoodRules: List<NeighborhoodRuleEntity>,
+        referencePerKm: Double? = null,
+        referencePerHour: Double? = null
     ): RideEvaluationResult {
         val hasDistance = (offer.tripDistanceKm + offer.pickupDistanceKm) > 0.0
         val totalKm = (offer.tripDistanceKm + offer.pickupDistanceKm).coerceAtLeast(0.0)
@@ -353,14 +359,20 @@ class RideEvaluationEngine {
         val originMatch = matchNeighborhood(offer.originText, neighborhoodRules)
         val destinationMatch = matchNeighborhood(offer.destinationText, neighborhoodRules)
 
-        val baseGrade = gradeFor(
-            perKm = perKm,
-            perHour = perHour,
-            totalMinutes = totalMinutes,
-            marginPct = marginPct,
-            netProfit = netProfit,
-            config = config
-        )
+        val baseGrade = if (referencePerKm != null && referencePerHour != null &&
+            referencePerKm > 0.0 && referencePerHour > 0.0
+        ) {
+            gradeByReference(perKm, perHour, referencePerKm, referencePerHour)
+        } else {
+            gradeFor(
+                perKm = perKm,
+                perHour = perHour,
+                totalMinutes = totalMinutes,
+                marginPct = marginPct,
+                netProfit = netProfit,
+                config = config
+            )
+        }
 
         val maxPickupForGrade = config.robotMaxPickupKm
         val finalGrade = when {
@@ -511,9 +523,31 @@ class RideEvaluationEngine {
         return when (config.evaluationCriterion) {
             EvaluationCriterion.PER_KM -> kmGrade
             EvaluationCriterion.PER_HOUR -> hrGrade
-            EvaluationCriterion.NET_PROFIT -> gradeByMargin(marginPct, netProfit)
+            EvaluationCriterion.NET_PROFIT -> gradeByMargin(marginPct, netProfit, config)
             EvaluationCriterion.AUTOMATIC -> worseGrade(kmGrade, hrGrade)
         }
+    }
+
+    /**
+     * Nota por referência de mercado, igual ao RodaPro: 100% da referência já
+     * é boa, 85% ainda é média e abaixo disso é ruim. Vale o pior dos dois.
+     */
+    fun gradeByRatio(ratio: Double): SemaphoreGrade = when {
+        ratio >= 1.25 -> SemaphoreGrade.OTIMA
+        ratio >= 1.00 -> SemaphoreGrade.BOA
+        ratio >= 0.85 -> SemaphoreGrade.MEDIA
+        else -> SemaphoreGrade.RUIM
+    }
+
+    fun gradeByReference(
+        perKm: Double,
+        perHour: Double,
+        referencePerKm: Double,
+        referencePerHour: Double
+    ): SemaphoreGrade {
+        val kmGrade = gradeByRatio(perKm / referencePerKm)
+        val hourGrade = gradeByRatio(perHour / referencePerHour)
+        return worseGrade(kmGrade, hourGrade)
     }
 
     private fun gradeByPerKm(perKm: Double, config: RideEvaluationConfig): SemaphoreGrade = when {
@@ -532,12 +566,19 @@ class RideEvaluationEngine {
         else -> SemaphoreGrade.CATASTROFE
     }
 
-    private fun gradeByMargin(marginPct: Double, netProfit: Double): SemaphoreGrade = when {
-        netProfit <= 0.0 || marginPct < 15.0 -> SemaphoreGrade.CATASTROFE
-        marginPct < 25.0 -> SemaphoreGrade.RUIM
-        marginPct >= 65.0 -> SemaphoreGrade.OTIMA
-        marginPct >= 48.0 -> SemaphoreGrade.BOA
-        else -> SemaphoreGrade.MEDIA
+    private fun gradeByMargin(
+        marginPct: Double,
+        netProfit: Double,
+        config: RideEvaluationConfig
+    ): SemaphoreGrade {
+        val target = config.targetProfitMarginPercent.coerceIn(5.0, 90.0)
+        return when {
+            netProfit <= 0.0 || marginPct < target * 0.5 -> SemaphoreGrade.CATASTROFE
+            marginPct < target -> SemaphoreGrade.RUIM
+            marginPct >= target * 2.0 -> SemaphoreGrade.OTIMA
+            marginPct >= target * 1.5 -> SemaphoreGrade.BOA
+            else -> SemaphoreGrade.MEDIA
+        }
     }
 
     private fun evaluateAutoAccept(

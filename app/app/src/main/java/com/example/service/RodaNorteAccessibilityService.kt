@@ -24,6 +24,7 @@ import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.PlatformSpec
 import com.example.domain.rides.RideRecordState
 import com.example.domain.rides.RobotRuntimeController
+import com.example.domain.rides.SemaphoreGrade
 import com.example.domain.rides.TextNormalizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -328,6 +329,29 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         promoteImmediatelyIfRobotAccepts = false
                     )
                     registerCandidateIfNeeded(spec, offer, container)
+
+                    val onlyGood = config.onlyGoodOffers
+                    val grade = outcome.evaluation.semaphoreGrade
+                    if (onlyGood &&
+                        (grade == SemaphoreGrade.RUIM || grade == SemaphoreGrade.CATASTROFE)
+                    ) {
+                        runtime.recordCapture(
+                            platformName = spec.name,
+                            fareBrl = offer.fareBrl,
+                            totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                            durationMinutes = offer.durationMinutes,
+                            etaEstimated = offer.etaEstimated,
+                            action = "OFERTA_FILTRADA",
+                            reason = "Nota ${grade.label} • filtro de apenas corridas boas" +
+                                offerDiagnostics(offer)
+                        )
+                        // A oferta fica registrada em Tocadas. Se o motorista
+                        // aceitar manualmente, o probe ainda detecta.
+                        if (outcome.savedState == RideRecordState.TOCADA) {
+                            startPendingAcceptProbe(spec, outcome)
+                        }
+                        return@launch
+                    }
 
                     val hasAutoAcceptInFlight = pendingOffers.any { it.autoAccepted }
                     val mapsActive = isNavigationActiveRecently()
@@ -928,6 +952,12 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         spec: PlatformSpec,
         runtime: com.example.domain.rides.RobotRuntimeController
     ): Boolean {
+        runCatching {
+            getSharedPreferences("rodanorte_onboarding", MODE_PRIVATE)
+                .edit()
+                .putBoolean("first_offer_seen", true)
+                .apply()
+        }
         val shown = RodaNorteOverlayService.showOffer(this, outcome)
         // Notificação discreta com detalhes e atalhos de mapa. O card flutuante
         // continua sendo o alerta principal.

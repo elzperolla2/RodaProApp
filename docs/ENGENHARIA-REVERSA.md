@@ -71,10 +71,27 @@ Classes relevantes:
 - O robô continua usando os mínimos absolutos configurados para aceitar; a nota visual
   é relativa ao mercado.
 
+## Etapa 2 — pré-configuração e regras extras
+
+- **Primeiros passos** na Home: conta, acessibilidade, bateria, localização,
+  sobreposição e primeira oferta. O card mostra o progresso, o próximo passo e
+  pode ser ocultado; a primeira oferta fica gravada em
+  `rodanorte_onboarding.first_offer_seen`.
+- **Mostrar só corridas boas** (`onlyGoodOffers`): quando ligado, ofertas RUIM ou
+  CATASTROFE não exibem card/notificação, mas continuam em Tocadas e o aceite
+  manual ainda é detectado.
+- **Margem de lucro desejada** (`targetProfitMarginPercent`, padrão 30%): usada no
+  critério Lucro para calcular a nota.
+- O card do overlay e a lista agora usam a **mesma referência** (média 30 +
+  curta/longa), então a cor do card e a cor da linha não divergem.
+- O robô continua aceitando pelos mínimos absolutos; a nota visual é de mercado.
+
 ## Limitações e próximos passos
 
 - As referências curta/longa do RodaPro são configuráveis; no RodaNorte elas são
   calculadas da média 30. Expor limites e referências na tela de metas é o próximo passo.
+- Próxima etapa: toggles de R$/km, R$/h, lucro e R$/min no card, vibração, múltiplos
+  overlays e silêncio de notificações (22h–7h), como no RodaPro.
 - O app analisado tem 4.536 classes declaradas e 3.119 decompiladas; 13 classes não
   puderam ser decompiladas. Nenhuma delas foi necessária para o cálculo.
 - O RodaPro usa minSdk 32; o RodaNorte continua minSdk 24.

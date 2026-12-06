@@ -872,3 +872,34 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   `2fa3ac254d1e18fd9e8ac1a4e7493e792fdd84629e645f6bea87594f3bf79ba1`.
 - `gradlew test` passou com os novos testes de referência curta/longa e pior critério.
 - Nenhum código do RodaPro foi copiado; a implementação é independente.
+
+## 28. Pré-configuração, filtro de ofertas boas e margem (2026-12-06)
+
+### Primeiros passos
+
+- Card na Home com o checklist do RodaPro: conta, acessibilidade, bateria,
+  localização, sobreposição e primeira oferta.
+- Mostra progresso, próximo passo pendente e botão de ação; pode ser ocultado.
+- A primeira oferta vista fica gravada em
+  `rodanorte_onboarding.first_offer_seen`, então o checklist não volta depois
+  de reiniciar o app.
+
+### Regras extras do RodaPro
+
+- **Mostrar só corridas boas** (`onlyGoodOffers`): ofertas RUIM/CATASTROFE não
+  exibem card/notificação, mas continuam em Tocadas e o aceite manual ainda é
+  detectado.
+- **Margem de lucro desejada** (`targetProfitMarginPercent`, padrão 30%): usada
+  no critério Lucro.
+- **Referência única**: o overlay e a lista usam a mesma média 30 + curta/longa;
+  a cor do card e da linha não divergem mais.
+- O robô continua usando os mínimos absolutos configurados para aceitar.
+
+### Build
+
+- `versionCode` 266 / `versionName` 2.8.15.
+- APK release: 19.045.810 bytes, SHA-256
+  `d2d59eaaf213263cc4517e52b0cd10b947debd9e34086e5f9f50a80e903cc43c`.
+- `gradlew test` passou; primeiros passos e configurações compilados.
+- Próxima etapa: toggles de métricas do card, vibração, múltiplos overlays e
+  silêncio de notificações.

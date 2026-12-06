@@ -1,6 +1,7 @@
 package com.example.ui.home
 
 import android.Manifest
+import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -206,6 +207,18 @@ fun HomeScreen(
     var isActivityResumed by remember {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
+    var permissionsSnapshot by remember {
+        mutableStateOf(SystemPermissionsHelper.checkAll(context))
+    }
+    val firstStepsPrefs = remember {
+        context.getSharedPreferences("rodanorte_onboarding", Context.MODE_PRIVATE)
+    }
+    var firstStepsDismissed by remember {
+        mutableStateOf(firstStepsPrefs.getBoolean("first_steps_dismissed", false))
+    }
+    var firstOfferSeen by remember {
+        mutableStateOf(firstStepsPrefs.getBoolean("first_offer_seen", false))
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -214,6 +227,8 @@ fun HomeScreen(
                     isActivityResumed = true
                     hasLocationPermission = SystemPermissionsHelper.hasLocationPermission(context)
                     isLocationProviderEnabled = DriverLocationHelper.isAnyLocationProviderEnabled(context)
+                    permissionsSnapshot = SystemPermissionsHelper.checkAll(context)
+                    firstOfferSeen = firstStepsPrefs.getBoolean("first_offer_seen", false)
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     isActivityResumed = false
@@ -308,6 +323,55 @@ fun HomeScreen(
         }
     }
 
+    val firstSteps = listOf(
+        FirstStepItem(
+            id = "conta",
+            title = "Conta criada",
+            tip = "",
+            done = true
+        ),
+        FirstStepItem(
+            id = "acessibilidade",
+            title = "Ativar acessibilidade",
+            tip = "Sem isso o app não enxerga a oferta. Toque em RodaNorte e ligue a chave.",
+            done = permissionsSnapshot.accessibilityEnabled,
+            actionLabel = "Ligar",
+            onAction = { SystemPermissionsHelper.openAccessibilitySettings(context) }
+        ),
+        FirstStepItem(
+            id = "bateria",
+            title = "Tirar a restrição de bateria",
+            tip = "Na tela que abrir, escolha \"Sem restrições\" para o RodaNorte.",
+            done = permissionsSnapshot.batteryOptimizationIgnored,
+            actionLabel = "Liberar",
+            onAction = { SystemPermissionsHelper.openBatteryOptimizationSettings(context) }
+        ),
+        FirstStepItem(
+            id = "localizacao",
+            title = "Permitir a localização",
+            tip = "Serve para calcular a distância até o passageiro.",
+            done = permissionsSnapshot.locationGranted,
+            actionLabel = "Permitir",
+            onAction = { requestLocationPermissionsSafely() }
+        ),
+        FirstStepItem(
+            id = "sobreposicao",
+            title = "Permitir sobreposição",
+            tip = "O card do semáforo precisa aparecer sobre o app da plataforma.",
+            done = permissionsSnapshot.overlayGranted,
+            actionLabel = "Liberar",
+            onAction = { SystemPermissionsHelper.openOverlaySettings(context) }
+        ),
+        FirstStepItem(
+            id = "primeira_oferta",
+            title = "Ver sua primeira oferta",
+            tip = "Abra o app de corrida e fique online. Quando chegar uma oferta, o R$/km aparece por cima dela.",
+            done = firstOfferSeen,
+            actionLabel = "Ver exemplo",
+            onAction = { onNavigateToRides() }
+        )
+    )
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -337,6 +401,18 @@ fun HomeScreen(
                 com.example.ui.components.RobotHardLockBanner(
                     runtime = uiState.robotRuntime,
                     onUnlockClick = onUnlockRobot
+                )
+            }
+        }
+
+        if (!firstStepsDismissed) {
+            item {
+                HomeFirstStepsCard(
+                    steps = firstSteps,
+                    onDismiss = {
+                        firstStepsDismissed = true
+                        firstStepsPrefs.edit().putBoolean("first_steps_dismissed", true).apply()
+                    }
                 )
             }
         }
