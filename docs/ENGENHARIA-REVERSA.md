@@ -21,6 +21,10 @@ O build do REA a partir do fonte exige Node 24.22.1 (`.nvmrc`); o ambiente atual
 Node 26.13.1. O CLI publicado `npx -y rea-agents@7.0.0` funciona e foi usado para a
 inspeção. O MCP local usa o mesmo pacote.
 
+Evidência da inspeção do APK: `ev_86fe8c178917f09e9ec348779021b7856d6346d8bbc6acca46b184488c7aa380`
+(bundle em `tools/rea-targets/rodapro/evidence-package.json`). A assinatura não foi
+verificada pelo REA; a análise é estática e não executou o APK.
+
 ## O que o app analisado faz
 
 Classes relevantes:
