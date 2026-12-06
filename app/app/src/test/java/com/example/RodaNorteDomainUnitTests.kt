@@ -48,6 +48,7 @@ import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.OfferWindowPolicy
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RideEvaluationEngine
+import com.example.domain.rides.SmartRideAdvisor
 import com.example.domain.rides.RideTextAndRouteParser
 import com.example.domain.rides.RobotRuntimeController
 import com.example.domain.rides.SemaphoreGrade
@@ -97,40 +98,81 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
-    fun `mensagem automatica usa opcao B com saudacao nome e eta`() {
-        assertEquals("Bom dia", com.example.domain.rides.RideAutoMessageBuilder.greeting(6))
-        assertEquals("Boa tarde", com.example.domain.rides.RideAutoMessageBuilder.greeting(14))
-        assertEquals("Boa noite", com.example.domain.rides.RideAutoMessageBuilder.greeting(21))
-
-        val name = com.example.domain.rides.RideAutoMessageBuilder.passengerName(
-            listOf("Corrida aceita", "Passageiro: João Silva", "A caminho do embarque")
+    fun `corrida inteligente usa a pior nota e compara com as ultimas 30`() {
+        val config = RideEvaluationConfig()
+        val engine = RideEvaluationEngine()
+        // R$/km bom, R$/h ruim: o pior critério manda.
+        assertEquals(
+            SemaphoreGrade.RUIM,
+            engine.gradeFor(
+                perKm = 2.22,
+                perHour = 25.93,
+                totalMinutes = 28,
+                marginPct = 60.0,
+                netProfit = 12.0,
+                config = config
+            )
         )
-        assertEquals("João Silva", name)
 
-        val message = com.example.domain.rides.RideAutoMessageBuilder.build(
-            passengerName = name,
-            pickupDistanceKm = 2.0,
-            hourOfDay = 20
+        fun ride(
+            id: Long,
+            fare: Double,
+            tripKm: Double,
+            pickupKm: Double,
+            minutes: Int
+        ) = RideEntity(
+            id = id,
+            driverId = "driver",
+            platform = "UBER",
+            grossAmount = fare,
+            platformFeeAmount = 0.0,
+            netPlatformAmount = fare,
+            distanceKm = tripKm,
+            durationMinutes = minutes,
+            pickupDistanceKm = pickupKm,
+            timestampMillis = id,
+            estimatedNetProfitBrl = fare * 0.7,
+            destinationRisk = "BOM",
+            qualityRating = "RUIM"
         )
-        assertTrue(message.startsWith("Boa noite, João Silva!"))
-        assertTrue(message.contains("Previsão de chegada: 4 min."))
-        assertTrue(message.contains("GPS do aplicativo"))
 
-        val withoutName = com.example.domain.rides.RideAutoMessageBuilder.build(
-            passengerName = null,
-            pickupDistanceKm = 0.0,
-            hourOfDay = 20
-        )
-        assertTrue(withoutName.startsWith("Boa noite!"))
-        assertTrue(withoutName.contains("alguns minutos"))
+        // Baseline baixa: R$ 1,20/km e R$ 18/h (5 ofertas).
+        val baselineRides = (1L..5L).map { ride(it, 9.0, 7.5, 0.0, 30) }
+        val baseline = SmartRideAdvisor.baseline(baselineRides)
+        assertTrue(baseline != null)
+        assertEquals(5, baseline!!.sampleSize)
+
+        // Oferta acima da média, mas ainda RUIM em números absolutos: sobe
+        // para MEDIA pelo comparativo.
+        val offer = ride(100L, 15.0, 10.0, 0.0, 36)
+        val metrics = SmartRideAdvisor.metrics(offer, config, baseline)
+        assertTrue(metrics.perKm > 1.3)
+        assertTrue(metrics.perHour > 18.0)
+        assertEquals(SemaphoreGrade.MEDIA, metrics.grade)
     }
 
     @Test
-    fun `mensagem automatica nao confunde botoes ou valores com nome`() {
-        val name = com.example.domain.rides.RideAutoMessageBuilder.passengerName(
-            listOf("Aceitar", "Recusar", "R$ 18,50", "3 min (1,2 km)", "Centro")
+    fun `ganho por hora usa o tempo total ja somado pelo parser`() {
+        val config = RideEvaluationConfig()
+        val ride = RideEntity(
+            id = 1L,
+            driverId = "driver",
+            platform = "UBER",
+            grossAmount = 20.0,
+            platformFeeAmount = 0.0,
+            netPlatformAmount = 20.0,
+            distanceKm = 8.0,
+            durationMinutes = 20,
+            pickupDistanceKm = 2.0,
+            timestampMillis = 1L,
+            estimatedNetProfitBrl = 14.0,
+            destinationRisk = "BOM",
+            qualityRating = "OTIMA"
         )
-        assertEquals(null, name)
+        val metrics = SmartRideAdvisor.metrics(ride, config, baseline = null)
+        assertEquals(20, metrics.totalMinutes)
+        assertEquals(60.0, metrics.perHour, 0.01)
+        assertEquals(2.0, metrics.perKm, 0.01)
     }
 
     @Test

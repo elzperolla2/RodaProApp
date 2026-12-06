@@ -56,6 +56,9 @@ object OfferWindowPolicy {
         return BLOCKED_PACKAGE_KEYWORDS.any { lower.contains(it) }
     }
 
+    /** Apps que nunca são oferta; usado para encerrar o estado "Maps ativo". */
+    fun isBlockedPackage(pkg: String): Boolean = isBlockedWindow(pkg)
+
     fun shouldReadOffer(
         isNotificationEvent: Boolean,
         activeWindowPackage: String,

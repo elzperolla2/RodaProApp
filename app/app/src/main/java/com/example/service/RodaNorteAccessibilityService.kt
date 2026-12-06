@@ -5,10 +5,11 @@ import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.graphics.Path
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.AppContainer
@@ -21,7 +22,6 @@ import com.example.domain.rides.ParsedRideOffer
 import com.example.domain.rides.PlatformBotMode
 import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.PlatformSpec
-import com.example.domain.rides.RideAutoMessageBuilder
 import com.example.domain.rides.RideRecordState
 import com.example.domain.rides.RobotRuntimeController
 import com.example.domain.rides.TextNormalizer
@@ -49,12 +49,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     private var rideWatchRunnable: Runnable? = null
     /** Recusa automática de oferta durante a navegação, uma por plataforma. */
     private val duringRideRejectRunnables = mutableMapOf<String, Runnable>()
-    /** Evita mandar a mesma mensagem duas vezes para a mesma corrida. */
-    private val autoMessageSentRideIds =
-        java.util.Collections.newSetFromMap(
-            java.util.concurrent.ConcurrentHashMap<Long, Boolean>()
-        )
-
     /** Ultimo instante em que o Google Maps esteve em primeiro plano. */
     @Volatile
     private var lastMapsForegroundAt: Long = 0L
@@ -99,6 +93,11 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         val app = application as? RodaNorteApp ?: return
+        // Garante o overlay aquecido mesmo quando o serviço de acessibilidade
+        // sobe sozinho depois de um reinício do processo.
+        if (Settings.canDrawOverlays(this)) {
+            RodaNorteOverlayService.warmUp(this)
+        }
         scope.launch {
             app.container.overlayRobotConfigStore.configFlow.collect { cfg ->
                 adminCaptureAuthorizedCache = cfg.adminScreenCaptureAuthorized
@@ -133,12 +132,14 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             rootPkg.isNotBlank() &&
             rootPkg != packageName &&
             rootSpec == null &&
+            OfferWindowPolicy.isBlockedPackage(rootPkg) &&
             !rootPkg.startsWith("com.android.systemui") &&
             !rootPkg.contains("permissioncontroller")
         ) {
-            // Maps saiu de primeiro plano para outro app que não é plataforma
-            // (nem uma janela do sistema): encerra o modo "voltando ao mapa".
-            // O card de oferta é de plataforma, então não apaga o indicador.
+            // Maps saiu de primeiro plano para um app que nunca é oferta
+            // (launcher, WhatsApp, navegador etc.): encerra o modo mapa.
+            // Um package desconhecido que pode ser oferta NÃO apaga o estado;
+            // é justamente ele que precisa ser recusado após 5s.
             lastMapsForegroundAt = 0L
         }
         (application as? RodaNorteApp)?.container?.robotRuntimeController
@@ -277,6 +278,11 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         candidateAppLabel = spec.name,
                         candidateRawText = offer.rawText
                     )
+                    // Mesmo sem cadastro, uma oferta que cai sobre o Maps
+                    // precisa ser recusada para não travar a navegação.
+                    if (isNavigationActiveRecently()) {
+                        scheduleDuringRideReject(spec, offer, runtime, container)
+                    }
                     return
                 }
 
@@ -323,15 +329,20 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     )
                     registerCandidateIfNeeded(spec, offer, container)
 
-                    // Em viagem com o Google Maps em primeiro plano, a oferta
-                    // que cair por cima do mapa é recusada após 5s e o mapa
-                    // volta. Sem Maps recente (motorista fechou o app), nada
-                    // é tocado: o comportamento não interfere na navegação
-                    // manual do motorista.
-                    // Google Maps aberto = motorista em trânsito. A oferta é
-                    // lida, fica 5s na tela e é recusada, independentemente de
-                    // hard-lock (o motorista pode estar indo para o embarque).
-                    if (isNavigationActiveRecently()) {
+                    val hasAutoAcceptInFlight = pendingOffers.any { it.autoAccepted }
+                    val mapsActive = isNavigationActiveRecently()
+                    val shouldAutoTap = allowAutoForPlatform &&
+                        robotEnabled &&
+                        passesPlatformFare &&
+                        !duringRide &&
+                        !hasAutoAcceptInFlight &&
+                        outcome.evaluation.autoAcceptApproved
+
+                    // Google Maps aberto e o robô NÃO vai aceitar (desligado,
+                    // fora das regras ou já existe aceite em voo): mostra o
+                    // card por 5s e recusa, devolvendo o Maps. Se o robô vai
+                    // aceitar, ele segue a regra de ouro e toca normalmente.
+                    if (mapsActive && !shouldAutoTap) {
                         captureAndUpload(
                             platformName = spec.name,
                             fareBrl = offer.fareBrl,
@@ -343,17 +354,12 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             candidateAppLabel = spec.name.takeIf { isCandidateSpec(spec) },
                             candidateRawText = offer.rawText.takeIf { isCandidateSpec(spec) }
                         )
+                        mainHandler.post {
+                            showCardOrRecord(outcome, offer, spec, runtime)
+                        }
                         scheduleDuringRideReject(spec, offer, runtime, container)
                         return@launch
                     }
-
-                    val hasAutoAcceptInFlight = pendingOffers.any { it.autoAccepted }
-                    val shouldAutoTap = allowAutoForPlatform &&
-                        robotEnabled &&
-                        passesPlatformFare &&
-                        !duringRide &&
-                        !hasAutoAcceptInFlight &&
-                        outcome.evaluation.autoAcceptApproved
 
                     // Print vai para o painel ADM em paralelo, sem atrasar o card.
                     captureAndUpload(
@@ -379,11 +385,28 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             RodaNorteOverlayService.dismissIfShowing(this@RodaNorteAccessibilityService)
                             val tapped = tapRoot != null && performAutoAcceptClickOrGesture(tapRoot)
                             if (tapped) {
-                                // Toque executado, mas a corrida ainda NÃO foi
-                                // vencida. Hard-lock e registro só acontecem
-                                // quando a plataforma mostrar a tela de
-                                // confirmação (sonda abaixo). Se outro motorista
-                                // ganhar, nada é travado nem registrado.
+                                // Proteção imediata: assim que o toque é
+                                // executado, o robô trava e o auto-aceite é
+                                // desligado, antes de qualquer suspend. Sem
+                                // isso, uma segunda oferta podia ser aceita
+                                // enquanto a confirmação da primeira chegava.
+                                runtime.beginRide(
+                                    spec.id,
+                                    spec.name,
+                                    offer.fareBrl,
+                                    offer.originText,
+                                    offer.destinationText
+                                )
+                                scope.launch {
+                                    container.overlayRobotConfigStore.update {
+                                        it.copy(autoAcceptEnabled = false)
+                                    }
+                                }
+                                RodaNorteOverlayService.showBotStateNotice(
+                                    this@RodaNorteAccessibilityService,
+                                    "BOT EM PROTEÇÃO\nCorrida aceita",
+                                    positive = false
+                                )
                                 runtime.recordCapture(
                                     platformName = spec.name,
                                     fareBrl = offer.fareBrl,
@@ -391,7 +414,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                     durationMinutes = offer.durationMinutes,
                                     etaEstimated = offer.etaEstimated,
                                     action = "ACEITE_ENVIADO",
-                                    reason = "Toque de aceite executado; aguardando confirmação da plataforma" + offerDiagnostics(offer)
+                                    reason = "Toque de aceite executado; bot travado e auto-aceite desligado" + offerDiagnostics(offer)
                                 )
                                 startPendingAcceptProbe(spec, outcome, autoAccepted = true)
                             } else {
@@ -488,6 +511,16 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 if (!pendingOffers.contains(pending)) return
                 if (System.currentTimeMillis() - pending.startedAt > pending.timeoutMs) {
                     if (pending.autoAccepted) {
+                        // O toque foi dado, mas a plataforma não confirmou a
+                        // corrida. Libera a trava provisória para não deixar o
+                        // motorista preso em uma corrida que não existe.
+                        if (runtime.isBlockedByHardLock() &&
+                            runtime.state.value.lockedPlatformId == spec.id
+                        ) {
+                            runtime.forceUnlock(
+                                "Aceite não confirmado em ${pending.timeoutMs / 1000}s"
+                            )
+                        }
                         runtime.recordCapture(
                             platformName = spec.name,
                             fareBrl = pending.outcome.offer.fareBrl,
@@ -496,7 +529,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             durationMinutes = pending.outcome.offer.durationMinutes,
                             etaEstimated = pending.outcome.offer.etaEstimated,
                             action = "ACEITE_NAO_CONFIRMADO",
-                            reason = "Sem confirmação de corrida em ${pending.timeoutMs / 1000}s; hard-lock não ativado."
+                            reason = "Sem confirmação de corrida em ${pending.timeoutMs / 1000}s; trava provisória liberada. Auto-aceite continua desligado."
                         )
                     }
                     pendingOffers.remove(pending)
@@ -595,19 +628,17 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                 chosenOutcome.offer.destinationText
                             )
                             startRideEndWatch(chosenSpec, chosenOutcome.rideId)
+                            // Se o aceite aconteceu com o Maps em primeiro
+                            // plano, devolve o Maps à frente com a rota atual.
+                            if (isNavigationActiveRecently()) {
+                                mainHandler.postDelayed({ bringGoogleMapsToFront() }, 1_200L)
+                            }
                             // Corrida confirmada: desliga o auto-aceite. O bot
                             // só volta a aceitar quando o motorista ativar de
                             // novo — nunca sozinho (risco de banimento).
                             container.overlayRobotConfigStore.update {
                                 it.copy(autoAcceptEnabled = false)
                             }
-                            scheduleAutoMessage(
-                                spec = chosenSpec,
-                                rideId = chosenOutcome.rideId,
-                                offer = chosenOutcome.offer,
-                                confirmationNodes = nodes,
-                                container = container
-                            )
                         }
                         return
                     } else if (parser.isHomeOrWalletScreen(nodes)) {
@@ -902,6 +933,12 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         // continua sendo o alerta principal.
         runCatching { RideOfferNotifier.notifyOffer(this, spec.name, outcome) }
         if (!shown) {
+            // Repescagem única: o FGS pode estar terminando de subir quando o
+            // card chega (comum no Android 15 depois de um reinício).
+            mainHandler.postDelayed(
+                { RodaNorteOverlayService.showOffer(this, outcome) },
+                350L
+            )
             runtime.recordCapture(
                 platformName = spec.name,
                 fareBrl = offer.fareBrl,
@@ -941,6 +978,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 candidateAppLabel = spec.name,
                 candidateRawText = offer.rawText
             )
+            if (isNavigationActiveRecently()) {
+                scheduleDuringRideReject(spec, offer, runtime, container)
+            }
             return
         }
         scope.launch {
@@ -968,6 +1008,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 container.driverRepository.rememberBairrosAsync(offer.originText, offer.destinationText)
                 if (outcome.savedState == RideRecordState.TOCADA) {
                     startPendingAcceptProbe(spec, outcome)
+                }
+                if (isNavigationActiveRecently()) {
+                    scheduleDuringRideReject(spec, offer, runtime, container)
                 }
             }
         }
@@ -1123,6 +1166,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 return@Runnable
             }
 
+            // Remove o card do RodaNorte antes de tocar em Recusar; ele pode
+            // cobrir o botão da plataforma e engolir o gesto.
+            RodaNorteOverlayService.dismissIfShowing(this@RodaNorteAccessibilityService)
             val clicked = performRejectClickOrGesture(root)
             if (!clicked) {
                 // Sem botão textual de recusa: o voltar fecha o card e devolve
@@ -1142,7 +1188,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     "Oferta durante navegação fechada pelo voltar após 5s; voltando ao Google Maps"
                 }
             )
-            RodaNorteOverlayService.dismissIfShowing(this@RodaNorteAccessibilityService)
             mainHandler.postDelayed({ bringGoogleMapsToFront() }, 700L)
         }
         duringRideRejectRunnables[spec.id] = runnable
@@ -1209,8 +1254,28 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         return dispatchGesture(gesture, null, null)
     }
 
-    /** Reabre o Maps que já estava navegando, sem trocar o destino da corrida. */
+    /** Reabre o Maps na navegação atual (ou na tela principal, se não houver). */
     private fun bringGoogleMapsToFront() {
+        val destination = (application as? RodaNorteApp)
+            ?.container
+            ?.robotRuntimeController
+            ?.state
+            ?.value
+            ?.lockedDestinationText
+            .orEmpty()
+        if (destination.isNotBlank()) {
+            val navigation = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("google.navigation:q=${Uri.encode(destination)}")
+            ).apply {
+                setPackage(MAPS_PACKAGE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { startActivity(navigation); true }.getOrDefault(false)) {
+                lastMapsForegroundAt = System.currentTimeMillis()
+                return
+            }
+        }
         val intent = packageManager.getLaunchIntentForPackage(MAPS_PACKAGE)?.apply {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -1220,238 +1285,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         if (runCatching { startActivity(intent); true }.getOrDefault(false)) {
             lastMapsForegroundAt = System.currentTimeMillis()
         }
-    }
-
-    /**
-     * Envia a mensagem Opção B ao passageiro depois que a plataforma confirma
-     * o aceite. Roda uma única vez por corrida; qualquer falha fica registrada
-     * no Log de Capturas e NUNCA bloqueia a corrida.
-     */
-    private fun scheduleAutoMessage(
-        spec: PlatformSpec,
-        rideId: Long,
-        offer: ParsedRideOffer,
-        confirmationNodes: List<String>,
-        container: AppContainer
-    ) {
-        if (rideId <= 0L || !autoMessageSentRideIds.add(rideId)) return
-        scope.launch {
-            val config = container.overlayRobotConfigStore.getCurrent()
-            if (!config.autoMessageEnabled) {
-                autoMessageSentRideIds.remove(rideId)
-                return@launch
-            }
-            val name = RideAutoMessageBuilder.passengerName(confirmationNodes)
-            val message = RideAutoMessageBuilder.build(
-                passengerName = name,
-                pickupDistanceKm = offer.pickupDistanceKm
-            )
-            mainHandler.postDelayed(
-                { openChatAndSend(spec, message, container, attempt = 0, chatOpened = false) },
-                900L
-            )
-        }
-    }
-
-    private fun openChatAndSend(
-        spec: PlatformSpec,
-        message: String,
-        container: AppContainer,
-        attempt: Int,
-        chatOpened: Boolean
-    ) {
-        val root = rootInActiveWindow
-        val pkg = root?.packageName?.toString().orEmpty()
-        if (root == null || !spec.ownsPackage(pkg)) {
-            retryAutoMessage(spec, message, container, attempt, "Tela da plataforma não estava ativa")
-            return
-        }
-        if (chatOpened) {
-            typeAndSendAutoMessage(spec, message, container, attempt = 0)
-            return
-        }
-        // Algumas plataformas já abrem a conversa junto com o card aceito.
-        if (findEditableNode(root) != null) {
-            typeAndSendAutoMessage(spec, message, container, attempt = 0)
-            return
-        }
-        val chatNode = findClickableNode(root, CHAT_KEYWORDS)
-        if (chatNode == null) {
-            retryAutoMessage(spec, message, container, attempt, "Botão de chat não encontrado")
-            return
-        }
-        if (!clickNode(chatNode)) {
-            retryAutoMessage(spec, message, container, attempt, "Botão de chat não respondeu")
-            return
-        }
-        mainHandler.postDelayed(
-            { openChatAndSend(spec, message, container, attempt, chatOpened = true) },
-            1_200L
-        )
-    }
-
-    private fun typeAndSendAutoMessage(
-        spec: PlatformSpec,
-        message: String,
-        container: AppContainer,
-        attempt: Int
-    ) {
-        val root = rootInActiveWindow
-        val pkg = root?.packageName?.toString().orEmpty()
-        if (root == null || !spec.ownsPackage(pkg)) {
-            retryAutoMessage(spec, message, container, attempt, "Conversa não abriu na plataforma")
-            return
-        }
-        val input = findEditableNode(root)
-        if (input == null) {
-            retryAutoMessage(spec, message, container, attempt, "Campo de mensagem não encontrado")
-            return
-        }
-        runCatching { input.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
-        runCatching { input.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
-        val args = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, message)
-        }
-        val filled = runCatching {
-            input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-        }.getOrDefault(false)
-        if (!filled) {
-            recordAutoMessage(spec, "MENSAGEM_FALHOU", "Campo de mensagem não aceitou o texto")
-            return
-        }
-        mainHandler.postDelayed({
-            val currentRoot = rootInActiveWindow
-            val sendNode = currentRoot?.let { findClickableNode(it, SEND_KEYWORDS) }
-            var sent = sendNode != null && clickNode(sendNode)
-            if (!sent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                sent = runCatching {
-                    input.performAction(
-                        AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
-                    )
-                }.getOrDefault(false)
-            }
-            if (sent) {
-                recordAutoMessage(spec, "MENSAGEM_ENVIADA", "Mensagem automática entregue ao chat")
-                RodaNorteOverlayService.showBotStateNotice(
-                    this,
-                    "MENSAGEM ENVIADA\nAo passageiro",
-                    positive = true
-                )
-                mainHandler.postDelayed(
-                    { performGlobalAction(GLOBAL_ACTION_BACK) },
-                    1_300L
-                )
-            } else {
-                recordAutoMessage(
-                    spec,
-                    "MENSAGEM_FALHOU",
-                    "Mensagem preenchida, mas o botão Enviar não foi encontrado"
-                )
-                RodaNorteOverlayService.showBotStateNotice(
-                    this,
-                    "MENSAGEM NÃO ENVIADA\nEnvie manualmente",
-                    positive = false
-                )
-            }
-        }, 700L)
-    }
-
-    private fun retryAutoMessage(
-        spec: PlatformSpec,
-        message: String,
-        container: AppContainer,
-        attempt: Int,
-        reason: String
-    ) {
-        if (attempt < AUTO_MESSAGE_RETRIES) {
-            mainHandler.postDelayed(
-                {
-                    openChatAndSend(
-                        spec,
-                        message,
-                        container,
-                        attempt + 1,
-                        chatOpened = false
-                    )
-                },
-                1_200L
-            )
-        } else {
-            recordAutoMessage(spec, "MENSAGEM_FALHOU", reason)
-            RodaNorteOverlayService.showBotStateNotice(
-                this,
-                "MENSAGEM NÃO ENVIADA\nEnvie manualmente",
-                positive = false
-            )
-        }
-    }
-
-    private fun recordAutoMessage(spec: PlatformSpec, action: String, reason: String) {
-        (application as? RodaNorteApp)?.container?.robotRuntimeController?.recordCapture(
-            platformName = spec.name,
-            fareBrl = 0.0,
-            totalKm = 0.0,
-            durationMinutes = 0,
-            etaEstimated = false,
-            action = action,
-            reason = reason
-        )
-    }
-
-    private fun findClickableNode(
-        root: AccessibilityNodeInfo,
-        keywords: List<String>
-    ): AccessibilityNodeInfo? {
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
-        queue.add(root)
-        while (queue.isNotEmpty()) {
-            val node = queue.removeFirst()
-            val label = "${node.text?.toString().orEmpty()} " +
-                node.contentDescription?.toString().orEmpty()
-            if (keywords.any { label.contains(it, ignoreCase = true) }) {
-                var target: AccessibilityNodeInfo? = node
-                var depth = 0
-                while (target != null && depth < 5) {
-                    if (target.isClickable) return target
-                    target = target.parent
-                    depth++
-                }
-            }
-            for (i in 0 until node.childCount) {
-                node.getChild(i)?.let { queue.add(it) }
-            }
-        }
-        return null
-    }
-
-    private fun findEditableNode(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
-        queue.add(root)
-        while (queue.isNotEmpty()) {
-            val node = queue.removeFirst()
-            val className = node.className?.toString().orEmpty()
-            if (node.isEditable || className.contains("EditText", ignoreCase = true)) {
-                return node
-            }
-            for (i in 0 until node.childCount) {
-                node.getChild(i)?.let { queue.add(it) }
-            }
-        }
-        return null
-    }
-
-    private fun clickNode(node: AccessibilityNodeInfo): Boolean {
-        if (runCatching { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)) {
-            return true
-        }
-        val bounds = Rect()
-        node.getBoundsInScreen(bounds)
-        if (bounds.isEmpty) return false
-        val path = Path().apply { moveTo(bounds.exactCenterX(), bounds.exactCenterY()) }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0L, 45L))
-            .build()
-        return dispatchGesture(gesture, null, null)
     }
 
     private fun performAutoAcceptClickOrGesture(root: AccessibilityNodeInfo): Boolean {        val queue = ArrayDeque<AccessibilityNodeInfo>()
@@ -1549,11 +1382,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         const val MAPS_PACKAGE = "com.google.android.apps.maps"
         const val CANDIDATE_PREFIX = "candidate:"
         const val CANDIDATE_THROTTLE_MS = 60_000L
-        const val AUTO_MESSAGE_RETRIES = 2
-        private val CHAT_KEYWORDS = listOf(
-            "chat", "mensagem", "conversar", "falar com", "message", "contato"
-        )
-        private val SEND_KEYWORDS = listOf("enviar", "send", "mandar", "➤", "arrow")
         private val RATING_ANCHORS = listOf(
             "avalie o passageiro", "avaliar passageiro", "avaliacao do passageiro",
             "como foi a viagem", "como foi sua viagem", "enviar avaliacao", "enviar avaliação",

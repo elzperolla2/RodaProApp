@@ -107,8 +107,6 @@ data class RideEvaluationConfig(
     val enableGoalCarryover: Boolean = true,
     val useGpsJourneyTracking: Boolean = true,
     val autoAcceptEnabled: Boolean = false,
-    /** Envia a mensagem Option B ao passageiro assim que a corrida é confirmada. */
-    val autoMessageEnabled: Boolean = true,
     val robotMinPerKmBrl: Double = 2.00,
     val robotMinPerHourBrl: Double = 50.0,
     val robotMinFareBrl: Double = 10.0,
@@ -304,11 +302,14 @@ class RideEvaluationEngine {
     ): RideEvaluationResult {
         val hasDistance = (offer.tripDistanceKm + offer.pickupDistanceKm) > 0.0
         val totalKm = (offer.tripDistanceKm + offer.pickupDistanceKm).coerceAtLeast(0.0)
-        val minutes = offer.durationMinutes.coerceAtLeast(0)
+        // O parser já soma os minutos do embarque e da viagem em
+        // offer.durationMinutes. Somar o embarque de novo aqui inflava o
+        // denominador e derrubava o R$/h de ofertas boas.
+        val totalMinutes = offer.durationMinutes.coerceAtLeast(0)
 
         val perKm = if (hasDistance && totalKm > 0.0) offer.fareBrl / totalKm else 0.0
-        val perHour = if (minutes > 0) offer.fareBrl / (minutes / 60.0) else 0.0
-        val perMinute = if (minutes > 0) offer.fareBrl / minutes else 0.0
+        val perHour = if (totalMinutes > 0) offer.fareBrl / (totalMinutes / 60.0) else 0.0
+        val perMinute = if (totalMinutes > 0) offer.fareBrl / totalMinutes else 0.0
 
         // Conferencia independente: o card imprime o R$/km. Se a conta do app
         // nao bater com o que a plataforma mostrou, a leitura esta errada
@@ -352,28 +353,14 @@ class RideEvaluationEngine {
         val originMatch = matchNeighborhood(offer.originText, neighborhoodRules)
         val destinationMatch = matchNeighborhood(offer.destinationText, neighborhoodRules)
 
-        val kmGrade = gradeByPerKm(perKm, config)
-        val baseGrade = when (config.evaluationCriterion) {
-            EvaluationCriterion.PER_KM -> kmGrade
-            EvaluationCriterion.PER_HOUR -> if (minutes > 0) gradeByPerHour(perHour, config) else kmGrade
-            EvaluationCriterion.NET_PROFIT -> gradeByMargin(marginPct, netProfit)
-            EvaluationCriterion.AUTOMATIC -> {
-                if (minutes <= 0) {
-                    kmGrade
-                } else {
-                    val hrGrade = gradeByPerHour(perHour, config)
-                    val worst = minOf(kmGrade.ordinal, hrGrade.ordinal)
-                    // Combina de forma conservadora: o pior criterio manda.
-                    when {
-                        worst <= SemaphoreGrade.CATASTROFE.ordinal -> SemaphoreGrade.CATASTROFE
-                        worst == SemaphoreGrade.RUIM.ordinal -> SemaphoreGrade.RUIM
-                        kmGrade == SemaphoreGrade.OTIMA && hrGrade != SemaphoreGrade.MEDIA -> SemaphoreGrade.OTIMA
-                        kmGrade == SemaphoreGrade.MEDIA || hrGrade == SemaphoreGrade.MEDIA -> SemaphoreGrade.MEDIA
-                        else -> SemaphoreGrade.BOA
-                    }
-                }
-            }
-        }
+        val baseGrade = gradeFor(
+            perKm = perKm,
+            perHour = perHour,
+            totalMinutes = totalMinutes,
+            marginPct = marginPct,
+            netProfit = netProfit,
+            config = config
+        )
 
         val maxPickupForGrade = config.robotMaxPickupKm
         val finalGrade = when {
@@ -494,6 +481,41 @@ class RideEvaluationEngine {
         else -> null
     }
 
+    /** Severidade real, independente da ordem de declaração do enum. */
+    fun severity(grade: SemaphoreGrade): Int = when (grade) {
+        SemaphoreGrade.OTIMA -> 0
+        SemaphoreGrade.BOA -> 1
+        SemaphoreGrade.MEDIA -> 2
+        SemaphoreGrade.RUIM -> 3
+        SemaphoreGrade.CATASTROFE -> 4
+    }
+
+    fun worseGrade(a: SemaphoreGrade, b: SemaphoreGrade): SemaphoreGrade =
+        if (severity(a) >= severity(b)) a else b
+
+    /**
+     * Nota do semáforo para uma oferta já lida. Usada tanto no aceite quanto
+     * na lista de Corridas, para o histórico não ficar com cores diferentes
+     * das que o motorista vê no card.
+     */
+    fun gradeFor(
+        perKm: Double,
+        perHour: Double,
+        totalMinutes: Int,
+        marginPct: Double,
+        netProfit: Double,
+        config: RideEvaluationConfig
+    ): SemaphoreGrade {
+        val kmGrade = gradeByPerKm(perKm, config)
+        val hrGrade = if (totalMinutes > 0) gradeByPerHour(perHour, config) else kmGrade
+        return when (config.evaluationCriterion) {
+            EvaluationCriterion.PER_KM -> kmGrade
+            EvaluationCriterion.PER_HOUR -> hrGrade
+            EvaluationCriterion.NET_PROFIT -> gradeByMargin(marginPct, netProfit)
+            EvaluationCriterion.AUTOMATIC -> worseGrade(kmGrade, hrGrade)
+        }
+    }
+
     private fun gradeByPerKm(perKm: Double, config: RideEvaluationConfig): SemaphoreGrade = when {
         perKm >= config.greatPerKmBrl -> SemaphoreGrade.OTIMA
         perKm >= config.goodPerKmBrl -> SemaphoreGrade.BOA
@@ -578,7 +600,7 @@ class RideEvaluationEngine {
         if ((offer.tripDistanceKm + offer.pickupDistanceKm) > 0.0 && effectivePerKm < config.robotMinPerKmBrl) {
             return false to "Recusada: R$/km (${"%.2f".format(effectivePerKm)}) abaixo do minimo."
         }
-        if (offer.durationMinutes > 0 && perHour < config.robotMinPerHourBrl) {
+        if (perHour > 0.0 && perHour < config.robotMinPerHourBrl) {
             return false to "Recusada: R$/h (${"%.0f".format(perHour)}) abaixo do mínimo."
         }
         return true to "Aprovada pelo robô: atende metas de R$/km, R$/h e segurança do bairro."

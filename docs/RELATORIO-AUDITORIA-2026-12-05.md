@@ -703,6 +703,8 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 
 ## 24. Mensagem automática, Maps e bot sem auto-ativação (2026-12-06)
 
+> **Removido na 264:** o envio automático de mensagens foi retirado a pedido do ADM; o motorista envia manualmente. O restante das regras de Maps e proteção do bot continua valendo.
+
 ### Mensagem automática (Opção B)
 
 - Ao confirmar a corrida (card pós-aceite), o app monta a mensagem:
@@ -779,3 +781,58 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   `7d301adc7b66afd91069513563fcffda39c62a5090e93e5bfd0622fc3941bb7b`.
 - `gradlew test` e `gradlew :app:assembleRelease` passaram; lista, sheet, classificação e
   aceite validados no AVD.
+
+## 26. Cálculo, corridas inteligentes, proteção do bot e Maps (2026-12-06)
+
+### Cálculo corrigido
+
+- A nota automática combinava R$/km e R$/h pelo `ordinal` do enum, cuja ordem não é
+  CATASTROFE < RUIM < MÉDIA < BOA < ÓTIMA. Isso invertia o pior critério e deixava ofertas boas
+  vermelhas. Agora existe uma função de severidade real e o pior critério manda.
+- O R$/h e o R$/min usam `durationMinutes`, que o parser já preenche somando embarque + viagem.
+  A lista somava o embarque outra vez, então o R$/h da tela divergia do card.
+- O R$/km usa a distância total (embarque + viagem), igual ao card e ao aceite.
+- A lista e o sheet recalculam a nota com a configuração atual, em vez de confiar no
+  `qualityRating` gravado no momento da captura.
+
+### Corridas inteligentes
+
+- Nova média móvel das **últimas 30 corridas**: R$/km e R$/h.
+- A oferta é comparada com essa média; se estiver 12% acima nos dois indicadores, sobe um degrau;
+  se estiver 18% abaixo, desce um degrau. O comparativo aparece no cabeçalho e no sheet
+  (“ACIMA DA MÉDIA”, “NA MÉDIA”, “ABAIXO DA MÉDIA” + percentuais).
+- O sheet mostra a média de referência e o quanto a oferta está acima/abaixo em R$/km e R$/h.
+
+### Bot e Google Maps
+
+- O bot trava **imediatamente** ao executar o toque de aceite, antes de qualquer operação
+  assíncrona, e desliga o auto-aceite. Uma segunda oferta não é aceita.
+- Se a plataforma não confirmar em 6 s, a trava provisória é liberada e o auto-aceite continua
+  desligado; o motorista decide.
+- Aviso **BOT EM PROTEÇÃO — corrida aceita** ao travar.
+- Maps aberto: se o bot estiver ativo e a oferta passar nas regras, ele aceita; se estiver
+  desligado, fora das regras ou já houver aceite em voo, o card aparece por 5 s, é recusado e o
+  Maps volta à frente (com a rota atual).
+- O card do semáforo agora também é exibido no caminho de recusa do Maps; antes ele era omitido.
+- Overlay ganhou aquecimento no `onServiceConnected`, repescagem de 350 ms quando o FGS está
+  subindo e remoção antes do toque em Recusar para não engolir o gesto.
+
+### Card de detalhes
+
+- Cada endereço (embarque e destino) tem um botão de mapa padronizado de 32 dp.
+- Endereços são normalizados (sem quebras de linha) para não abrir espaço vazio no card.
+- Fontes do grid reduzidas para 9/11 sp; o rótulo “Distância / Tempo” e os valores não são mais
+  cortados.
+- “Classificar >” ficou com largura fixa e o bairro com peso, sem sumir quando o nome é longo.
+
+### Mensagens automáticas
+
+- Recurso removido na 264: o app não abre chat, não preenche e não envia mensagens. O motorista
+  envia manualmente.
+
+### Build
+
+- `versionCode` 264 / `versionName` 2.8.13.
+- APK release: 19.029.426 bytes, SHA-256
+  `22caecc3fb3d8df645e3ab54410b38912b0ce93294268253d64ae4c1fe1669a1`.
+- `gradlew test` passou (62 testes), incluindo a severidade do semáforo e a média das últimas 30.

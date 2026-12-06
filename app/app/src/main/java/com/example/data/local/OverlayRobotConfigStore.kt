@@ -49,7 +49,6 @@ class OverlayRobotConfigStore(private val context: Context) {
         val ENABLE_GOAL_CARRYOVER = booleanPreferencesKey("enable_goal_carryover")
         val USE_GPS_JOURNEY = booleanPreferencesKey("use_gps_journey")
         val AUTO_ACCEPT_ENABLED = booleanPreferencesKey("auto_accept_enabled")
-        val AUTO_MESSAGE_ENABLED = booleanPreferencesKey("auto_message_enabled")
         val ROBOT_MIN_PER_KM = doublePreferencesKey("robot_min_per_km")
         val ROBOT_MIN_PER_HOUR = doublePreferencesKey("robot_min_per_hour")
         val ROBOT_MIN_FARE = doublePreferencesKey("robot_min_fare")
@@ -94,7 +93,6 @@ class OverlayRobotConfigStore(private val context: Context) {
             enableGoalCarryover = p[Keys.ENABLE_GOAL_CARRYOVER] ?: true,
             useGpsJourneyTracking = p[Keys.USE_GPS_JOURNEY] ?: true,
             autoAcceptEnabled = p[Keys.AUTO_ACCEPT_ENABLED] ?: false,
-            autoMessageEnabled = p[Keys.AUTO_MESSAGE_ENABLED] ?: true,
             robotMinPerKmBrl = p[Keys.ROBOT_MIN_PER_KM] ?: 2.00,
             robotMinPerHourBrl = p[Keys.ROBOT_MIN_PER_HOUR] ?: 50.0,
             robotMinFareBrl = p[Keys.ROBOT_MIN_FARE] ?: 10.0,
@@ -136,7 +134,6 @@ class OverlayRobotConfigStore(private val context: Context) {
             p[Keys.ENABLE_GOAL_CARRYOVER] = next.enableGoalCarryover
             p[Keys.USE_GPS_JOURNEY] = next.useGpsJourneyTracking
             p[Keys.AUTO_ACCEPT_ENABLED] = next.autoAcceptEnabled
-            p[Keys.AUTO_MESSAGE_ENABLED] = next.autoMessageEnabled
             p[Keys.ROBOT_MIN_PER_KM] = next.robotMinPerKmBrl
             p[Keys.ROBOT_MIN_PER_HOUR] = next.robotMinPerHourBrl
             p[Keys.ROBOT_MIN_FARE] = next.robotMinFareBrl

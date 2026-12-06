@@ -204,37 +204,6 @@ internal fun SettingsSemaforoRobotPage(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Mensagem automática ao passageiro", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                    Text(
-                        if (config.autoMessageEnabled) {
-                            "Opção B • bom dia/tarde/noite, nome, ETA e GPS"
-                        } else {
-                            "Desativada • nenhuma mensagem é enviada"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (config.autoMessageEnabled) ProfitGreen else TextMuted
-                    )
-                }
-                Switch(
-                    checked = config.autoMessageEnabled,
-                    onCheckedChange = { enabled ->
-                        onUpdateOverlayConfig { it.copy(autoMessageEnabled = enabled) }
-                    },
-                    colors = SwitchDefaults.colors(checkedThumbColor = MidnightBg, checkedTrackColor = ProfitGreen),
-                    modifier = Modifier.testTag("settings_auto_message_switch")
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            HorizontalDivider(color = BorderNavy)
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
                     Text("Bolha Flutuante (48dp)", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                     Text("Verde = ativo • Vermelho = travado • Segure p/ ocultar", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                 }

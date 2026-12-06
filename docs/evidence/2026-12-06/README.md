@@ -1,7 +1,8 @@
 # Bateria de teste do robô — 2026-12-06
 
 Rodada no AVD **Android 15** (`rn_test_2`), com o app **263 / 2.8.12** e o simulador
-`tools/offer-simulator` (5 APKs).
+`tools/offer-simulator` (5 APKs). Os ajustes finais de cálculo, comparação com as últimas 30
+corridas e proteção do bot estão na **264 / 2.8.13**.
 
 ## Evidências
 
@@ -17,7 +18,6 @@ Rodada no AVD **Android 15** (`rn_test_2`), com o app **263 / 2.8.12** e o simul
 | `painel-motoristas-mobile.png` | Lista de motoristas em cartões no celular |
 | `painel-motoristas-delete.png` | Ação **Apagar** do motorista no cartão mobile |
 | `painel-motorista-plataformas.png` | Aba **Plataformas** do motorista com monitoramento por plataforma |
-| `simulador-mensagem-automatica.png` | Card pós-aceite com a mensagem Opção B enviada automaticamente ao chat |
 | `corridas-compactas.png` | Lista de corridas em pílulas de 52 dp, com 8–9 itens visíveis |
 | `corridas-detalhes.png` | ModalBottomSheet de detalhes com rota, bairro, Waze e Registrar |
 
@@ -34,9 +34,8 @@ Rodada no AVD **Android 15** (`rn_test_2`), com o app **263 / 2.8.12** e o simul
   - print pós-aceite `ACEITE_CONFIRMADO`;
   - corrida `local_id=12`, `status=aceita`, `auto_accepted=1`.
 - Print pós-aceite também foi validado em aceite manual (`ACEITE_CONFIRMADO`).
-- Mensagem automática Opção B validada no simulador: o app abriu o Chat, preencheu
-  “Boa noite, Pedro Rocha! Já estou a caminho. Previsão de chegada: 10 min…” e tocou em Enviar.
 - O robô desliga o auto-aceite ao confirmar a corrida; para a próxima ele precisa ser ativado de novo.
+- Mensagem automática removida a pedido do ADM; o envio voltou a ser manual.
 
 ## Comandos usados
 

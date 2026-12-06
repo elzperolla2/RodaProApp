@@ -42,6 +42,7 @@ import com.example.data.local.RideEntity
 import com.example.data.local.RidePlatform
 import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.SemaphoreOverlayStyle
+import com.example.domain.rides.SmartRideAdvisor
 import com.example.ui.components.RobotHardLockBanner
 import com.example.ui.components.RodaNorteCard
 import com.example.ui.theme.MidnightBg
@@ -92,6 +93,14 @@ fun RidesScreen(
         touchedRides
     }
     val totalGross = remember(activeList) { activeList.sumOf { it.grossAmount } }
+    val allDetectedRides = remember(uiState.registeredRides, uiState.touchedRides) {
+        (uiState.registeredRides + uiState.touchedRides)
+            .distinctBy { it.id }
+            .sortedByDescending { it.timestampMillis }
+    }
+    val smartBaseline = remember(allDetectedRides) {
+        SmartRideAdvisor.baseline(allDetectedRides)
+    }
 
     LaunchedEffect(uiState.feedbackMessage) {
         val msg = uiState.feedbackMessage
@@ -117,6 +126,7 @@ fun RidesScreen(
                 RidesCompactHeader(
                     totalDetected = touchedRides.size,
                     totalGrossBrl = totalGross,
+                    baseline = smartBaseline,
                     onReaderClick = { showOfferReaderDialog = true }
                 )
             }
@@ -158,6 +168,8 @@ fun RidesScreen(
                     RideCompactRow(
                         ride = ride,
                         expanded = selectedRideDetail?.id == ride.id,
+                        config = uiState.overlayRobotConfig,
+                        baseline = smartBaseline,
                         onClick = { selectedRideDetail = ride }
                     )
                 }
@@ -217,6 +229,8 @@ fun RidesScreen(
     selectedRideDetail?.let { ride ->
         RideDetailsBottomSheet(
             ride = ride,
+            config = uiState.overlayRobotConfig,
+            baseline = smartBaseline,
             onDismiss = { selectedRideDetail = null },
             onAccept = {
                 selectedRideDetail = null

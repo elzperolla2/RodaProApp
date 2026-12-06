@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -53,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -64,8 +66,11 @@ import com.example.data.local.RideEntity
 import com.example.data.local.RidePlatform
 import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.PlatformCatalog
+import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RideRecordState
 import com.example.domain.rides.SemaphoreGrade
+import com.example.domain.rides.SmartRideAdvisor
+import com.example.domain.rides.SmartRideBaseline
 import com.example.ui.components.RodaFormatters
 import com.example.ui.components.neighborhoodRiskColor
 import com.example.ui.components.platformBadgeColor
@@ -78,8 +83,6 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import java.util.Locale
-import kotlin.math.ceil
-import kotlin.math.roundToInt
 
 private val CompactCard = Color(0xFF131A2E)
 private val CompactDivider = Color(0xFF1E293B)
@@ -92,6 +95,7 @@ private val CompactRed = Color(0xFFEF4444)
 internal fun RidesCompactHeader(
     totalDetected: Int,
     totalGrossBrl: Double,
+    baseline: SmartRideBaseline?,
     onReaderClick: () -> Unit
 ) {
     Row(
@@ -125,6 +129,16 @@ internal fun RidesCompactHeader(
                 fontSize = 12.sp,
                 color = TextSlate
             )
+            if (baseline != null) {
+                Text(
+                    text = "Média ${baseline.sampleSize}: ${brlPlain(baseline.avgPerKm)}/km • " +
+                        "${brlPlain(baseline.avgPerHour)}/h",
+                    fontSize = 9.sp,
+                    color = TextSlate,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         IconButton(onClick = onReaderClick, modifier = Modifier.size(30.dp)) {
             Icon(
@@ -205,18 +219,24 @@ private fun SegmentTab(
 internal fun RideCompactRow(
     ride: RideEntity,
     expanded: Boolean,
+    config: RideEvaluationConfig,
+    baseline: SmartRideBaseline?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val platform = platformOf(ride.platform)
-    val grade = gradeOf(ride)
+    val metrics = remember(ride, config, baseline) {
+        SmartRideAdvisor.metrics(ride, config, baseline)
+    }
+    val grade = metrics.grade
     val accent = compactGradeColor(grade)
-    val totalKm = totalKmOf(ride)
-    val perKm = if (totalKm > 0.0) ride.grossAmount / totalKm else null
+    val perKm = metrics.perKm.takeIf { it > 0.0 }
     val arrowRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         label = "ride-arrow"
     )
+    val narrow = LocalConfiguration.current.screenWidthDp < 420
+    val gap = if (narrow) 5.dp else 8.dp
 
     Surface(
         modifier = modifier
@@ -233,38 +253,46 @@ internal fun RideCompactRow(
                 .fillMaxSize()
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(gap)
         ) {
-            PlatformMiniBadge(platform = platform)
+            PlatformMiniBadge(
+                platform = platform,
+                width = if (narrow) 68.dp else 84.dp,
+                fontSize = if (narrow) 9.sp else 10.sp
+            )
             Text(
                 text = RodaFormatters.brl(ride.grossAmount),
-                fontSize = 15.sp,
+                fontSize = if (narrow) 13.sp else 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             Text(
                 text = RodaFormatters.timeOnly(ride.timestampMillis),
-                fontSize = 12.sp,
+                fontSize = if (narrow) 10.sp else 12.sp,
                 color = TextSlate,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false
             )
             Text(
                 text = perKmLabel(perKm),
-                fontSize = 15.sp,
+                fontSize = if (narrow) 12.sp else 15.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = accent,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.widthIn(max = if (narrow) 88.dp else 120.dp)
             )
-            VerdictPill(grade = grade, accent = accent)
+            VerdictPill(grade = grade, accent = accent, compact = narrow)
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
                 tint = TextSlate,
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(if (narrow) 15.dp else 18.dp)
                     .graphicsLayer { rotationZ = arrowRotation }
             )
         }
@@ -274,7 +302,9 @@ internal fun RideCompactRow(
 @Composable
 private fun PlatformMiniBadge(
     platform: RidePlatform,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    width: androidx.compose.ui.unit.Dp = 84.dp,
+    fontSize: androidx.compose.ui.unit.TextUnit = 10.sp
 ) {
     val accent = platformBadgeColor(platform)
     val textColor = when (platform) {
@@ -285,7 +315,7 @@ private fun PlatformMiniBadge(
     }
     Surface(
         modifier = modifier
-            .width(84.dp)
+            .width(width)
             .height(28.dp),
         shape = RoundedCornerShape(8.dp),
         color = accent.copy(alpha = 0.20f),
@@ -316,7 +346,7 @@ private fun PlatformMiniBadge(
             Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = shortPlatformName(platform),
-                fontSize = 10.sp,
+                fontSize = fontSize,
                 fontWeight = FontWeight.Bold,
                 color = textColor,
                 maxLines = 1,
@@ -327,18 +357,22 @@ private fun PlatformMiniBadge(
 }
 
 @Composable
-private fun VerdictPill(grade: SemaphoreGrade, accent: Color) {
+private fun VerdictPill(grade: SemaphoreGrade, accent: Color, compact: Boolean = false) {
     Surface(
         shape = RoundedCornerShape(50),
         color = accent
     ) {
         Text(
             text = gradeShortLabel(grade),
-            fontSize = 10.sp,
+            fontSize = if (compact) 9.sp else 10.sp,
             fontWeight = FontWeight.ExtraBold,
             color = Color.White,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            maxLines = 1
+            modifier = Modifier.padding(
+                horizontal = if (compact) 6.dp else 8.dp,
+                vertical = 3.dp
+            ),
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -347,6 +381,8 @@ private fun VerdictPill(grade: SemaphoreGrade, accent: Color) {
 @Composable
 internal fun RideDetailsBottomSheet(
     ride: RideEntity,
+    config: RideEvaluationConfig,
+    baseline: SmartRideBaseline?,
     onDismiss: () -> Unit,
     onAccept: () -> Unit,
     onClassify: () -> Unit,
@@ -355,18 +391,24 @@ internal fun RideDetailsBottomSheet(
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val platform = platformOf(ride.platform)
-    val grade = gradeOf(ride)
+    val metrics = remember(ride, config, baseline) {
+        SmartRideAdvisor.metrics(ride, config, baseline)
+    }
+    val grade = metrics.grade
     val accent = compactGradeColor(grade)
     val risk = runCatching { NeighborhoodRisk.valueOf(ride.destinationRisk) }
         .getOrDefault(NeighborhoodRisk.DESCONHECIDO)
-    val totalKm = totalKmOf(ride)
-    val perKm = if (totalKm > 0.0) ride.grossAmount / totalKm else 0.0
-    val totalMinutes = totalMinutesOf(ride)
-    val perHour = if (totalMinutes > 0) ride.grossAmount / totalMinutes * 60.0 else 0.0
-    val perMin = if (totalMinutes > 0) ride.grossAmount / totalMinutes else 0.0
+    val totalKm = metrics.totalKm
+    val perKm = metrics.perKm
+    val totalMinutes = metrics.totalMinutes
+    val perHour = metrics.perHour
+    val perMin = metrics.perMinute
     val touched = ride.rideState == RideRecordState.TOCADA.name
-    val destination = ride.destinationText.ifBlank { ride.originText.ifBlank { "Destino não informado" } }
-    val origin = ride.originText.ifBlank { "Embarque não informado" }
+    val origin = cleanAddress(ride.originText).ifBlank { "Embarque não informado" }
+    val destination = cleanAddress(ride.destinationText).ifBlank {
+        if (origin != "Embarque não informado") origin else "Destino não informado"
+    }
+    val narrow = LocalConfiguration.current.screenWidthDp < 420
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -387,10 +429,14 @@ internal fun RideDetailsBottomSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                PlatformMiniBadge(platform = platform)
+                PlatformMiniBadge(
+                    platform = platform,
+                    width = if (narrow) 68.dp else 84.dp,
+                    fontSize = if (narrow) 9.sp else 10.sp
+                )
                 Text(
                     text = RodaFormatters.timeOnly(ride.timestampMillis),
-                    fontSize = 12.sp,
+                    fontSize = if (narrow) 10.sp else 12.sp,
                     color = TextSlate
                 )
                 DetailVerdictPill(grade = grade, accent = accent)
@@ -450,6 +496,52 @@ internal fun RideDetailsBottomSheet(
                 )
             }
 
+            metrics.baseline?.let { base ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = MidnightBg
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Média das últimas ${base.sampleSize} corridas",
+                                fontSize = 9.sp,
+                                color = TextSlate
+                            )
+                            Text(
+                                text = "${brlPlain(base.avgPerKm)}/km • ${brlPlain(base.avgPerHour)}/h",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = comparisonLabel(
+                                    metrics.relativePerKm,
+                                    metrics.relativePerHour
+                                ),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = accent
+                            )
+                            Text(
+                                text = "${signedPercent(metrics.relativePerKm)} km • " +
+                                    "${signedPercent(metrics.relativePerHour)} h",
+                                fontSize = 9.sp,
+                                color = TextSlate
+                            )
+                        }
+                    }
+                }
+            }
+
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
@@ -462,12 +554,14 @@ internal fun RideDetailsBottomSheet(
                     RouteLine(
                         dotColor = ProfitGreen,
                         label = "Embarque:",
-                        address = origin
+                        address = origin,
+                        onMapClick = { openMap(context, origin) }
                     )
                     RouteLine(
                         dotColor = AlertRed,
                         label = "Destino:",
-                        address = destination
+                        address = destination,
+                        onMapClick = { openMap(context, destination) }
                     )
                     HorizontalDivider(color = CompactDivider)
                     Row(
@@ -476,6 +570,7 @@ internal fun RideDetailsBottomSheet(
                     ) {
                         val riskColor = neighborhoodRiskColor(risk)
                         Surface(
+                            modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(50),
                             color = riskColor.copy(alpha = 0.15f),
                             border = BorderStroke(1.dp, riskColor.copy(alpha = 0.35f))
@@ -490,16 +585,18 @@ internal fun RideDetailsBottomSheet(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(modifier = Modifier.weight(1f))
                         TextButton(
                             onClick = onClassify,
-                            enabled = ride.destinationNeighborhood.isNotBlank()
+                            enabled = ride.destinationNeighborhood.isNotBlank(),
+                            modifier = Modifier.widthIn(min = 104.dp)
                         ) {
                             Text(
                                 text = "Classificar >",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (ride.destinationNeighborhood.isNotBlank()) RodaYellow else TextMuted
+                                color = if (ride.destinationNeighborhood.isNotBlank()) RodaYellow else TextMuted,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -604,19 +701,19 @@ private fun MetricCell(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
+                .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = label,
-                fontSize = 10.sp,
+                fontSize = 9.sp,
                 color = TextSlate,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = value,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary,
                 maxLines = 1,
@@ -630,15 +727,16 @@ private fun MetricCell(
 private fun RouteLine(
     dotColor: Color,
     label: String,
-    address: String
+    address: String,
+    onMapClick: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(
             modifier = Modifier
-                .padding(top = 4.dp)
                 .size(8.dp)
                 .background(dotColor, RoundedCornerShape(50))
         )
@@ -653,6 +751,17 @@ private fun RouteLine(
                 text = address,
                 fontSize = 12.sp,
                 color = TextPrimary
+            )
+        }
+        IconButton(
+            onClick = onMapClick,
+            modifier = Modifier.size(32.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Navigation,
+                contentDescription = "Abrir endereço no mapa",
+                tint = RodaYellow,
+                modifier = Modifier.size(16.dp)
             )
         }
     }
@@ -727,9 +836,6 @@ private fun shortPlatformName(platform: RidePlatform): String = when (platform) 
     RidePlatform.OUTRA -> "Outra"
 }
 
-private fun gradeOf(ride: RideEntity): SemaphoreGrade =
-    runCatching { SemaphoreGrade.valueOf(ride.qualityRating) }.getOrDefault(SemaphoreGrade.MEDIA)
-
 private fun gradeShortLabel(grade: SemaphoreGrade): String = when (grade) {
     SemaphoreGrade.OTIMA -> "ÓTIMA"
     SemaphoreGrade.BOA -> "BOA"
@@ -750,12 +856,24 @@ private fun zoneLabel(risk: NeighborhoodRisk): String = when (risk) {
     NeighborhoodRisk.DESCONHECIDO -> "Zona Não Mapeada"
 }
 
-private fun totalKmOf(ride: RideEntity): Double =
-    (ride.distanceKm + ride.pickupDistanceKm).coerceAtLeast(0.0)
+private fun comparisonLabel(relativeKm: Double?, relativeHour: Double?): String {
+    if (relativeKm == null || relativeHour == null) return "Sem base"
+    val average = (relativeKm + relativeHour) / 2.0
+    return when {
+        average >= 1.12 -> "ACIMA DA MÉDIA"
+        average >= 1.00 -> "NA MÉDIA"
+        average >= 0.85 -> "ABAIXO DA MÉDIA"
+        else -> "MUITO ABAIXO"
+    }
+}
 
-private fun totalMinutesOf(ride: RideEntity): Int {
-    val pickupMinutes = ceil(ride.pickupDistanceKm * 2.0).toInt()
-    return (ride.durationMinutes + pickupMinutes).coerceAtLeast(1)
+private fun cleanAddress(value: String): String =
+    value.replace(Regex("\\s+"), " ").trim()
+
+private fun signedPercent(relative: Double?): String {
+    if (relative == null) return "—"
+    val percent = ((relative - 1.0) * 100.0).toInt()
+    return if (percent >= 0) "+$percent%" else "$percent%"
 }
 
 private fun perKmLabel(perKm: Double?): String =
@@ -763,6 +881,23 @@ private fun perKmLabel(perKm: Double?): String =
 
 private fun brlPlain(value: Double): String =
     String.format(Locale("pt", "BR"), "R$ %.2f", value).replace('.', ',')
+
+private fun openMap(context: Context, address: String) {
+    val query = address.trim().ifBlank { return }
+    val navigation = Intent(
+        Intent.ACTION_VIEW,
+        Uri.parse("google.navigation:q=${Uri.encode(query)}")
+    ).apply {
+        setPackage("com.google.android.apps.maps")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    if (runCatching { context.startActivity(navigation); true }.getOrDefault(false)) return
+    val web = Intent(
+        Intent.ACTION_VIEW,
+        Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(query)}")
+    ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+    runCatching { context.startActivity(web) }
+}
 
 private fun openWaze(context: Context, address: String) {
     val query = address.trim().ifBlank { return }
