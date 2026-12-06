@@ -108,6 +108,7 @@ fun platformBadgeColor(platform: RidePlatform): Color = when (platform) {
     RidePlatform.LAMOVE -> Color(0xFF14B8A6)
     RidePlatform.URBAN66 -> Color(0xFFF97316)
     RidePlatform.RAPIDOC -> AlertRed
+    RidePlatform.URBANO -> Color(0xFF3B82F6)
     RidePlatform.PARTICULAR -> RodaPurple
     RidePlatform.OUTRA -> BorderNavy
 }

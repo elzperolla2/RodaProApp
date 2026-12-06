@@ -686,7 +686,10 @@ fun RodaNorteMainShell(container: AppContainer) {
                                     sectionsViewModel.setFloatingBotBubbleEnabled(context, enabled)
                                 },
                                 onSimulateOfferWithAutoGates = sectionsViewModel::simulateOfferWithAutoGates,
-                                onAiExtractOffer = sectionsViewModel::extractOfferWithAi
+                                onAiExtractOffer = sectionsViewModel::extractOfferWithAi,
+                                onClassifyNeighborhood = { name, risk ->
+                                    sectionsViewModel.upsertNeighborhoodRule(name = name, risk = risk)
+                                }
                             )
                         }
 

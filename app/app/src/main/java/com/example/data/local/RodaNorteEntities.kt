@@ -22,6 +22,7 @@ enum class RidePlatform(val displayName: String) {
     LAMOVE("La Move"),
     URBAN66("Urban66"),
     RAPIDOC("RápidoC"),
+    URBANO("Urbano"),
     PARTICULAR("Particular"),
     OUTRA("Outra")
 }

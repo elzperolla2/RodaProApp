@@ -1,6 +1,6 @@
 # Bateria de teste do robô — 2026-12-06
 
-Rodada no AVD **Android 15** (`rn_test_2`), com o app **262 / 2.8.11** e o simulador
+Rodada no AVD **Android 15** (`rn_test_2`), com o app **263 / 2.8.12** e o simulador
 `tools/offer-simulator` (5 APKs).
 
 ## Evidências
@@ -18,6 +18,8 @@ Rodada no AVD **Android 15** (`rn_test_2`), com o app **262 / 2.8.11** e o simul
 | `painel-motoristas-delete.png` | Ação **Apagar** do motorista no cartão mobile |
 | `painel-motorista-plataformas.png` | Aba **Plataformas** do motorista com monitoramento por plataforma |
 | `simulador-mensagem-automatica.png` | Card pós-aceite com a mensagem Opção B enviada automaticamente ao chat |
+| `corridas-compactas.png` | Lista de corridas em pílulas de 52 dp, com 8–9 itens visíveis |
+| `corridas-detalhes.png` | ModalBottomSheet de detalhes com rota, bairro, Waze e Registrar |
 
 ## Resultados
 

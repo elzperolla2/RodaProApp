@@ -92,14 +92,24 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     @Volatile
     private var adminCaptureAuthorizedCache: Boolean = true
 
+    /** null = ainda não carregado; vazio = todas as plataformas. */
+    @Volatile
+    private var monitoredPlatformIdsCache: Set<String>? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         val app = application as? RodaNorteApp ?: return
         scope.launch {
             app.container.overlayRobotConfigStore.configFlow.collect { cfg ->
                 adminCaptureAuthorizedCache = cfg.adminScreenCaptureAuthorized
+                monitoredPlatformIdsCache = cfg.monitoredPlatforms
             }
         }
+    }
+
+    private fun isMonitoredNow(platformId: String): Boolean {
+        val selected = monitoredPlatformIdsCache ?: return true
+        return selected.isEmpty() || selected.contains(platformId.lowercase())
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -111,6 +121,11 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         // embarque, destino "sab.") e um segundo semaforo errado.
         val rootPkg = rawRoot.packageName?.toString().orEmpty()
         val rootSpec = resolvePlatformSpec(rootPkg)
+        // Leitura somente das plataformas selecionadas no Semáforo. Apps
+        // desconhecidos continuam chegando como candidatos para cadastro.
+        if (rootSpec != null && !isCandidateSpec(rootSpec) && !isMonitoredNow(rootSpec.id)) {
+            return
+        }
         val now = System.currentTimeMillis()
         if (rootPkg == MAPS_PACKAGE) {
             lastMapsForegroundAt = now
@@ -160,6 +175,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
 
     private fun processSettledWindow(expectedPkg: String, retry: Boolean, cachedTexts: List<String>? = null) {
         val expectedSpec = resolvePlatformSpec(expectedPkg) ?: candidateSpec(expectedPkg) ?: return
+        if (!isCandidateSpec(expectedSpec) && !isMonitoredNow(expectedSpec.id)) return
         val root = rootInActiveWindow
         val activePkg = root?.packageName?.toString()
         // Usa a tela atual apenas se ela ainda for da mesma plataforma. Caso

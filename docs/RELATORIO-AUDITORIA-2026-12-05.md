@@ -739,3 +739,43 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 - APK release: 19.013.042 bytes (19,01 MB), SHA-256
   `06faec9da60b99a9dd6f8a97f0bb60f13b9618f32573ae1a540ce6a248dbb889`.
 - `gradlew test` e `gradlew :app:assembleRelease` passaram; painel com 14/14 testes.
+
+## 25. Lista de Corridas ultra-compacta e ModalBottomSheet (2026-12-06)
+
+### Lista
+
+- Cabeçalho com ícone, **Corridas** (20 sp), “{N} ofertas detectadas” (12 sp) e total bruto
+  acumulado (20 sp ExtraBold #10B981).
+- Segmented control de 46 dp: **Aceitas (N)** e **Tocadas (N)**, aba ativa em #F5B800.
+- Cada corrida virou uma pílula de **52 dp** com borda na cor do semáforo, badge de plataforma
+  (84 × 28 dp), valor bruto, horário, R$/km, veredito e seta expansora.
+- **8–9 corridas** cabem na tela de 1080 × 2400 sem rolagem; a 10ª exige um gesto curto.
+- **FAB** amarelo (#F5B800) com “+” para registro manual.
+
+### Detalhes
+
+- Toque em qualquer pílula abre o **RideDetailsBottomSheet** (Material 3), com:
+  - cabeçalho com plataforma, horário, veredito e fechar;
+  - hero financeiro (R$/km, bruto e lucro líquido);
+  - grid de distância/tempo, ganho/hora e ganho/minuto;
+  - card de embarque/destino/bairro com **Classificar >** (Boa/Média/Ruim na hora);
+  - **Waze** (deep link) e **Aceitar / Registrar Corrida**.
+- O botão primário move a oferta TOCADA para **Aceitas** e fecha o sheet; “Apagar registro”
+  remove o lançamento.
+
+### Plataformas
+
+- Nomes corrigidos: **Uber**, **99**, **RápidoC.**, **Urbano**, **InDrive**, **Urban66** e
+  **La Move**. O painel remoto agora é convertido para o enum local correto em vez de cair
+  sempre em OUTRA.
+- A leitura do serviço de acessibilidade foi travada às plataformas monitoradas do Semáforo
+  (quando a seleção está preenchida); apps desconhecidos continuam apenas como candidatos de
+  cadastro, sem overlay.
+
+### Build
+
+- `versionCode` 263 / `versionName` 2.8.12.
+- APK release: 19.029.426 bytes, SHA-256
+  `7d301adc7b66afd91069513563fcffda39c62a5090e93e5bfd0622fc3941bb7b`.
+- `gradlew test` e `gradlew :app:assembleRelease` passaram; lista, sheet, classificação e
+  aceite validados no AVD.

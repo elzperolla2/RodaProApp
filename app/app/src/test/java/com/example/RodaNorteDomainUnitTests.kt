@@ -65,6 +65,38 @@ import org.junit.Test
 class RodaNorteDomainUnitTests {
 
     @Test
+    fun `plataformas remotas do painel recebem o enum correto`() {
+        assertEquals(
+            RidePlatform.UBER,
+            PlatformCatalog.inferPlatform("uber", "com.ubercab.driver", "Uber")
+        )
+        assertEquals(
+            RidePlatform.NINE_NINE,
+            PlatformCatalog.inferPlatform("99", "com.taxis99", "99 Motorista")
+        )
+        assertEquals(
+            RidePlatform.RAPIDOC,
+            PlatformCatalog.inferPlatform(
+                "rapidocar",
+                "br.com.devbase.rapidocar.prestador",
+                "RápidoCar"
+            )
+        )
+        assertEquals(
+            RidePlatform.URBANO,
+            PlatformCatalog.inferPlatform(
+                "urbano-norte",
+                "br.com.urbanonorte.taxi.drivermachine",
+                "Urbano Norte"
+            )
+        )
+        assertEquals(
+            RidePlatform.URBAN66,
+            PlatformCatalog.inferPlatform("urban66", "br.com.urban66.taxi.drivermachine", "Urban66")
+        )
+    }
+
+    @Test
     fun `mensagem automatica usa opcao B com saudacao nome e eta`() {
         assertEquals("Bom dia", com.example.domain.rides.RideAutoMessageBuilder.greeting(6))
         assertEquals("Boa tarde", com.example.domain.rides.RideAutoMessageBuilder.greeting(14))

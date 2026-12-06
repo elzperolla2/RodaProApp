@@ -88,6 +88,30 @@ object PlatformCatalog {
     fun forPlatform(platform: RidePlatform): PlatformSpec? =
         allSpecs.firstOrNull { it.platform == platform }
 
+    /**
+     * Converte id/package/nome vindos do painel para o enum local. Sem isso
+     * toda plataforma remota caía em OUTRA e o histórico/painel mostravam
+     * "OUTRA" em vez de Uber, 99, Urbano etc.
+     */
+    fun inferPlatform(id: String?, packageName: String?, name: String?): RidePlatform {
+        val key = listOf(id, packageName, name)
+            .joinToString(" ")
+            .lowercase()
+            .replace('_', ' ')
+            .replace('-', ' ')
+        return when {
+            key.contains("uber") -> RidePlatform.UBER
+            key.contains("taxis99") || key.contains("didi") || key.contains("99") -> RidePlatform.NINE_NINE
+            key.contains("indrive") || key.contains("indriver") -> RidePlatform.INDRIVE
+            key.contains("lamove") || key.contains("lamover") || key.contains("la move") -> RidePlatform.LAMOVE
+            key.contains("rapidoc") || key.contains("rapido car") -> RidePlatform.RAPIDOC
+            key.contains("urban66") || key.contains("urban 66") -> RidePlatform.URBAN66
+            key.contains("urbanonorte") || key.contains("urbano norte") ||
+                key.contains("urbano") -> RidePlatform.URBANO
+            else -> RidePlatform.OUTRA
+        }
+    }
+
     fun effectiveMode(
         spec: PlatformSpec,
         overrides: Map<String, PlatformBotMode>

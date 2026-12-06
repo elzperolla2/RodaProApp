@@ -861,7 +861,11 @@ class DriverOperationsRepository(
                         PlatformSpec(
                             id = dto.id,
                             name = dto.name.ifBlank { dto.packageName },
-                            platform = RidePlatform.OUTRA,
+                            platform = PlatformCatalog.inferPlatform(
+                                id = dto.id,
+                                packageName = dto.packageName,
+                                name = dto.name
+                            ),
                             packageName = dto.packageName,
                             keywords = dto.keywords.orEmpty()
                                 .split('|', ',', ';')
