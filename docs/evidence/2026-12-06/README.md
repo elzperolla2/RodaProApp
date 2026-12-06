@@ -11,6 +11,7 @@
 | `npm test` | 14/14 |
 | `npm run build` | Sucesso (Vite) |
 | `docker compose config` | Sucesso |
+| Bateria no emulador | 23 verificações; sem FATAL/ANR |
 
 Log bruto: `docs/evidence/2026-12-06/testes.txt`.
 
@@ -41,11 +42,13 @@ docker compose up -d geocoder rotas
 
 ## Prints
 
-- Painel aberto em **Config do App & OTA**, mostrando a release 271 e o histórico.
-  A captura foi exibida na conversa pelo navegador integrado.
-- O app Android não pôde ser capturado: `adb devices` não lista aparelho e o AVD
-  não está disponível neste ambiente. A validação visual do APK continua pendente
-  no celular físico.
+- **App:** bateria completa no emulador `rn_test_2` (Android 15/API 35).
+  Veja `docs/evidence/2026-12-06/app/README.md` e a galeria
+  `docs/evidence/2026-12-06/app/index.html`.
+  - Licença, cadastro, permissões, Home, oferta simulada, overlay real,
+    toggle de R$/km, notificações, Métricas, Financeiro, Radar e reinício.
+- **Painel:** aberto em **Config do App & OTA**, mostrando a release 271 e o
+  histórico. A captura foi exibida na conversa pelo navegador integrado.
 - O endpoint `/api/v1/geo/health` respondeu:
   - OSRM: público (`router.project-osrm.org`)
   - Photon: público

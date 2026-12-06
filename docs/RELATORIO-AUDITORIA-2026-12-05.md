@@ -1001,3 +1001,46 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
   `npm test`, `npm run build` e `docker compose config` passaram.
 - Painel aberto em Config do App & OTA mostrando a release 271.
 - App não pôde ser capturado: não há aparelho/AVD disponível neste ambiente.
+
+## 31. Bateria de teste no emulador — APK 271 (2026-12-06)
+
+### Ambiente
+
+- AVD `rn_test_2`, Android 15 (API 35), 1080 × 2400.
+- APK release 271 / 2.8.20, `minSdk 24`, `targetSdk 36`.
+- Instalação por `adb install -r`: sucesso.
+
+### Fluxo validado
+
+- Abertura gelada: 2.677 ms na primeira vez; 1.659 ms com sessão.
+- Licença: chave de teste criada no painel foi aceita.
+- Cadastro: conta criada e login automático.
+- Primeiros passos: 5 de 6 após acessibilidade, bateria, localização e
+  sobreposição. A primeira oferta real continua pendente.
+- Acessibilidade: serviço vinculado como “RodaNorte Leitor e Robô”.
+- Oferta simulada UberX (R$ 18,50; 1,2 + 5,8 km; 14 min): R$ 2,64/km,
+  nota **ÓTIMA**, salva em Tocadas.
+- Overlay real: R$ 20,80; +R$ 16,50 (79%); R$ 3,35/km; R$ 86/h; embarque
+  0,9 km; 14 min; destino Nova Brasília.
+- Toggle **R$/km** desligado: o card real escondeu o R$/km e manteve R$/h e
+  lucro.
+- Notificações: só o foreground “RodaNorte • Semáforo” na barra; sem pilha.
+- Métricas, Financeiro e Radar/Clima abriram normalmente.
+- Reinício: sessão persistiu e voltou direto para a Home.
+- Monkey com 120 eventos: sem FATAL/ANR.
+- Memória: ~128 MB PSS / ~268 MB RSS.
+
+### Observações
+
+- `am force-stop` desliga o serviço de acessibilidade no Android; o checklist
+  volta para 4/6. Reativando o serviço, volta para 5/6. Não é bug do app.
+- O simulador salva em Tocadas, mas não dispara a notificação da barra; a
+  notificação de oferta real precisa ser validada com uma oferta verdadeira.
+- A navegação real no Maps e o retorno após 5 s continuam dependendo de teste
+  com Uber/99 e Maps no celular físico.
+
+### Evidências
+
+- `docs/evidence/2026-12-06/app/README.md`
+- `docs/evidence/2026-12-06/app/index.html`
+- 22 capturas em `docs/evidence/2026-12-06/app/`.
