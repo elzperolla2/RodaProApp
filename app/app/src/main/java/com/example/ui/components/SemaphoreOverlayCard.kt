@@ -299,6 +299,7 @@ fun SemaphoreOverlayCard(
                 durationMinutes = durationMinutes,
                 destinationText = destinationText,
                 evaluation = evaluation,
+                config = config,
                 accent = accent,
                 badgeBg = badgeBg,
                 pulseAlpha = pulseAlpha,
@@ -488,29 +489,45 @@ private fun VerticalCompactOverlay(
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, fontSize = 28.sp),
                     color = TextPrimary
                 )
-                Text(
-                    text = "$profitText (${"%.0f".format(evaluation.profitMarginPercent)}%)",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (evaluation.estimatedNetProfitBrl >= 0.0) ProfitGreen else AlertRed
-                )
+                if (config.overlayShowProfit) {
+                    Text(
+                        text = "$profitText (${"%.0f".format(evaluation.profitMarginPercent)}%)",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (evaluation.estimatedNetProfitBrl >= 0.0) ProfitGreen else AlertRed
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HudVectorGlyph(RodaHudDrawables.fuel, accent, 14.dp)
-                        Text(
-                            "R$ ${"%.2f".format(evaluation.earningsPerKm).replace('.', ',')}/km",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TextPrimary
-                        )
+                    if (config.overlayShowPerKm) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HudVectorGlyph(RodaHudDrawables.fuel, accent, 14.dp)
+                            Text(
+                                "R$ ${"%.2f".format(evaluation.earningsPerKm).replace('.', ',')}/km",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextPrimary
+                            )
+                        }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HudVectorGlyph(RodaHudDrawables.clock, RodaYellow, 14.dp)
-                        Text(
-                            "R$ ${"%.2f".format(evaluation.earningsPerHour).replace('.', ',')}/h",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = TextSecondary
-                        )
+                    if (config.overlayShowPerHour) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HudVectorGlyph(RodaHudDrawables.clock, RodaYellow, 14.dp)
+                            Text(
+                                "R$ ${"%.2f".format(evaluation.earningsPerHour).replace('.', ',')}/h",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    if (config.overlayShowPerMinute) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HudVectorGlyph(RodaHudDrawables.clock, TextMuted, 14.dp)
+                            Text(
+                                "R$ ${"%.2f".format(evaluation.earningsPerMinute).replace('.', ',')}/min",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextSecondary
+                            )
+                        }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         HudVectorGlyph(RodaHudDrawables.car, TextSecondary, 14.dp)
@@ -632,11 +649,13 @@ private fun SmartAlertOverlay(
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
                         color = TextPrimary
                     )
-                    Text(
-                        text = "Lucro: $profitText (${"%.0f".format(evaluation.profitMarginPercent)}%)",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = if (evaluation.estimatedNetProfitBrl >= 0.0) ProfitGreen else AlertRed
-                    )
+                    if (config.overlayShowProfit) {
+                        Text(
+                            text = "Lucro: $profitText (${"%.0f".format(evaluation.profitMarginPercent)}%)",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = if (evaluation.estimatedNetProfitBrl >= 0.0) ProfitGreen else AlertRed
+                        )
+                    }
                     Text(
                         text = if (evaluation.costPerKmBrl > 0.0) {
                             "Custo ${RodaFormatters.brl(evaluation.estimatedCostBrl)} • R$ ${"%.2f".format(evaluation.costPerKmBrl).replace('.', ',')}/km"

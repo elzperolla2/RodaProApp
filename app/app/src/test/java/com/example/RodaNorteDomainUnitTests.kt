@@ -36,6 +36,7 @@ import com.example.domain.financial.MonthlyGoalAndProjectionEngine
 import com.example.domain.financial.PerformanceCalendarEngine
 import com.example.domain.rides.EnrouteDecisionEngine
 import com.example.domain.rides.EnroutePoint
+import com.example.domain.rides.EvaluationCriterion
 import com.example.domain.rides.ParsedRideOffer
 import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.RideRecordState
@@ -167,6 +168,50 @@ class RodaNorteDomainUnitTests {
         assertEquals(1.8, shortLong.referenceFor(13.0).first, 0.01)
         val middle = shortLong.referenceFor(9.0).first
         assertTrue(middle in 1.8..2.5)
+    }
+
+    @Test
+    fun `minimo por km usa a regua 100 e 85 do roda pro`() {
+        val config = RideEvaluationConfig(
+            evaluationCriterion = EvaluationCriterion.MINIMUM_PER_KM,
+            robotMinPerKmBrl = 2.0
+        )
+        val engine = RideEvaluationEngine()
+        assertEquals(
+            SemaphoreGrade.BOA,
+            engine.gradeFor(2.0, 30.0, 20, 40.0, 10.0, config)
+        )
+        assertEquals(
+            SemaphoreGrade.MEDIA,
+            engine.gradeFor(1.8, 30.0, 20, 40.0, 10.0, config)
+        )
+        assertEquals(
+            SemaphoreGrade.RUIM,
+            engine.gradeFor(1.6, 30.0, 20, 40.0, 10.0, config)
+        )
+    }
+
+    @Test
+    fun `referencia curta e longa aceita valores fixos e interpolacao`() {
+        val config = RideEvaluationConfig(
+            shortMaxKm = 4.0,
+            longMinKm = 10.0,
+            shortReferencePerKm = 2.8,
+            shortReferencePerHour = 70.0,
+            longReferencePerKm = 1.9,
+            longReferencePerHour = 45.0
+        )
+        val short = SmartRideAdvisor.referenceFor(config, baseline = null, totalKm = 3.0)
+        assertEquals(2.8, short.first, 0.01)
+        assertEquals(70.0, short.second, 0.01)
+
+        val long = SmartRideAdvisor.referenceFor(config, baseline = null, totalKm = 12.0)
+        assertEquals(1.9, long.first, 0.01)
+        assertEquals(45.0, long.second, 0.01)
+
+        val middle = SmartRideAdvisor.referenceFor(config, baseline = null, totalKm = 7.0)
+        assertTrue(middle.first in 1.9..2.8)
+        assertTrue(middle.second in 45.0..70.0)
     }
 
     @Test

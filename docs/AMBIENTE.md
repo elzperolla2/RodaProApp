@@ -139,6 +139,23 @@ docker compose up -d
 Consome ~2 GB de RAM. Alternativas e custos em `painel/geo/README.md` (PC + Cloudflare Tunnel,
 Cloud Run, VPS).
 
+O app tenta primeiro `POST /api/v1/geo/address-route` no painel (timeout de 2 s). O painel
+geocodifica e calcula a rota usando cache SQLite + OSRM. Se o painel não responder, o app cai
+nas APIs públicas Nominatim/Photon/OSRM.
+
+Para priorizar um geocoder próprio e evitar rate limit:
+
+```powershell
+$env:GEO_PREFER_LOCAL = '1'
+$env:GEO_PHOTON_URL = 'http://localhost:2322'
+$env:GEO_NOMINATIM_URL = 'http://localhost:8080'
+$env:GEO_OSRM_URL = 'http://localhost:5000'
+npm run dev
+```
+
+Sem geocoder local, o cache do painel já resolve o segundo cálculo do mesmo endereço. O primeiro
+endereço novo ainda depende do serviço público.
+
 ## Hospedagem
 
 Fase atual: **local + túnel Cloudflare** para testes. O servidor definitivo será escolhido quando o

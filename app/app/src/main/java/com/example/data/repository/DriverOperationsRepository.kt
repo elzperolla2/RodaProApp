@@ -546,9 +546,15 @@ class DriverOperationsRepository(
         // Referência de mercado para o card e para a lista: média das últimas
         // 30 corridas, ajustada pela distância da oferta.
         val recentRides = rideDao.getAllRidesOnce(driverId)
-        val smartBaseline = SmartRideAdvisor.baseline(recentRides)
-        val reference = smartBaseline?.referenceFor(
-            offer.tripDistanceKm + offer.pickupDistanceKm
+        val smartBaseline = SmartRideAdvisor.baseline(
+            rides = recentRides,
+            shortMaxKm = config.shortMaxKm,
+            longMinKm = config.longMinKm
+        )
+        val reference = SmartRideAdvisor.referenceFor(
+            config = config,
+            baseline = smartBaseline,
+            totalKm = offer.tripDistanceKm + offer.pickupDistanceKm
         )
 
         val evaluation = rideEvaluationEngine.evaluateOffer(

@@ -40,7 +40,7 @@ import {
   saveOfferImageFile,
 } from './db.ts';
 import { backupNow, loadReleaseApk, saveReleaseApk } from './backup.ts';
-import { evaluateEnroute, routeBetween, searchAddress } from './geo.ts';
+import { evaluateEnroute, routeAddresses, routeBetween, searchAddress } from './geo.ts';
 import { extractOfferWithAi, NVIDIA_MODEL } from './nvidiaAi.ts';
 
 interface AdminRequest extends Request {
@@ -5580,6 +5580,44 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     }
   });
 
+  // Rota por endereco: o app chama isto antes das APIs publicas para usar o
+  // cache do painel e o OSRM local (baixa latencia).
+  app.post('/api/v1/geo/address-route', v1Limiter, async (req, res) => {
+    const body = req.body ?? {};
+    const origin = String(body.origin || '').trim();
+    const destination = String(body.destination || '').trim();
+    const cityBias = String(body.cityBias || '').trim();
+    if (origin.length < 3 || destination.length < 3) {
+      return res.status(400).json({ error: 'Informe origin e destination com pelo menos 3 letras.' });
+    }
+    const startedAt = Date.now();
+    try {
+      const cfg = getAppConfigMap(db);
+      const osrmOverride = typeof cfg.geo_osrm_url === 'string' ? cfg.geo_osrm_url : undefined;
+      const result = await routeAddresses(db, origin, destination, cityBias, osrmOverride);
+      if (!result) {
+        return res.status(404).json({
+          error: 'GEO_NOT_FOUND',
+          message: 'Não localizei um dos endereços ou a rota.',
+          ms: Date.now() - startedAt,
+        });
+      }
+      return res.json({
+        origin: result.origin,
+        destination: result.destination,
+        route: result.route,
+        provider: 'RodaNorte/OSRM',
+        ms: Date.now() - startedAt,
+      });
+    } catch (err) {
+      return res.status(502).json({
+        error: 'GEO_UNAVAILABLE',
+        message: err instanceof Error ? err.message : 'Rota indisponível.',
+        ms: Date.now() - startedAt,
+      });
+    }
+  });
+
   // Plano completo: enderecos -> coordenadas -> rota -> decisao.
   app.post('/api/v1/geo/plan', v1Limiter, async (req, res) => {
     const body = req.body ?? {};
@@ -5677,6 +5715,8 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       ok: true,
       osrmUrl: (typeof cfg.geo_osrm_url === 'string' && cfg.geo_osrm_url) || process.env.GEO_OSRM_URL || 'https://router.project-osrm.org',
       photonUrl: process.env.GEO_PHOTON_URL || 'https://photon.komoot.io',
+      nominatimUrl: process.env.GEO_NOMINATIM_URL || 'https://nominatim.openstreetmap.org',
+      preferLocal: process.env.GEO_PREFER_LOCAL === '1',
     });
   });
 

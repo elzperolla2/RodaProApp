@@ -32,6 +32,17 @@ class OverlayRobotConfigStore(private val context: Context) {
         val OVERLAY_POS_X = intPreferencesKey("overlay_pos_x_percent")
         val OVERLAY_POS_Y = intPreferencesKey("overlay_pos_y_percent")
         val OVERLAY_SCALE_PERCENT = intPreferencesKey("overlay_scale_percent")
+        val OVERLAY_SHOW_PER_KM = booleanPreferencesKey("overlay_show_per_km")
+        val OVERLAY_SHOW_PER_HOUR = booleanPreferencesKey("overlay_show_per_hour")
+        val OVERLAY_SHOW_PROFIT = booleanPreferencesKey("overlay_show_profit")
+        val OVERLAY_SHOW_PER_MINUTE = booleanPreferencesKey("overlay_show_per_minute")
+        val OVERLAY_VIBRATE = booleanPreferencesKey("overlay_vibrate")
+        val SHORT_MAX_KM = doublePreferencesKey("short_max_km")
+        val LONG_MIN_KM = doublePreferencesKey("long_min_km")
+        val SHORT_REF_PER_KM = doublePreferencesKey("short_ref_per_km")
+        val SHORT_REF_PER_HOUR = doublePreferencesKey("short_ref_per_hour")
+        val LONG_REF_PER_KM = doublePreferencesKey("long_ref_per_km")
+        val LONG_REF_PER_HOUR = doublePreferencesKey("long_ref_per_hour")
         val REGISTRATION_MODE = stringPreferencesKey("registration_mode")
         val PROFIT_DISPLAY_MODE = stringPreferencesKey("profit_display_mode")
         val EVALUATION_CRITERION = stringPreferencesKey("evaluation_criterion")
@@ -72,6 +83,17 @@ class OverlayRobotConfigStore(private val context: Context) {
             overlayPositionXPercent = (p[Keys.OVERLAY_POS_X] ?: 50).coerceIn(0, 100),
             overlayPositionYPercent = (p[Keys.OVERLAY_POS_Y] ?: 14).coerceIn(0, 100),
             overlayScalePercent = (p[Keys.OVERLAY_SCALE_PERCENT] ?: 100).coerceIn(75, 110),
+            overlayShowPerKm = p[Keys.OVERLAY_SHOW_PER_KM] ?: true,
+            overlayShowPerHour = p[Keys.OVERLAY_SHOW_PER_HOUR] ?: true,
+            overlayShowProfit = p[Keys.OVERLAY_SHOW_PROFIT] ?: true,
+            overlayShowPerMinute = p[Keys.OVERLAY_SHOW_PER_MINUTE] ?: false,
+            overlayVibrate = p[Keys.OVERLAY_VIBRATE] ?: true,
+            shortMaxKm = (p[Keys.SHORT_MAX_KM] ?: 5.0).coerceIn(1.0, 30.0),
+            longMinKm = (p[Keys.LONG_MIN_KM] ?: 15.0).coerceIn(2.0, 80.0),
+            shortReferencePerKm = (p[Keys.SHORT_REF_PER_KM] ?: 0.0).coerceIn(0.0, 50.0),
+            shortReferencePerHour = (p[Keys.SHORT_REF_PER_HOUR] ?: 0.0).coerceIn(0.0, 500.0),
+            longReferencePerKm = (p[Keys.LONG_REF_PER_KM] ?: 0.0).coerceIn(0.0, 50.0),
+            longReferencePerHour = (p[Keys.LONG_REF_PER_HOUR] ?: 0.0).coerceIn(0.0, 500.0),
             registrationMode = p[Keys.REGISTRATION_MODE]
                 ?.let { runCatching { OverlayRegistrationMode.valueOf(it) }.getOrNull() }
                 ?: OverlayRegistrationMode.AUTO_REGISTER,
@@ -121,6 +143,17 @@ class OverlayRobotConfigStore(private val context: Context) {
             p[Keys.OVERLAY_POS_X] = next.overlayPositionXPercent.coerceIn(0, 100)
             p[Keys.OVERLAY_POS_Y] = next.overlayPositionYPercent.coerceIn(0, 100)
             p[Keys.OVERLAY_SCALE_PERCENT] = next.overlayScalePercent.coerceIn(75, 110)
+            p[Keys.OVERLAY_SHOW_PER_KM] = next.overlayShowPerKm
+            p[Keys.OVERLAY_SHOW_PER_HOUR] = next.overlayShowPerHour
+            p[Keys.OVERLAY_SHOW_PROFIT] = next.overlayShowProfit
+            p[Keys.OVERLAY_SHOW_PER_MINUTE] = next.overlayShowPerMinute
+            p[Keys.OVERLAY_VIBRATE] = next.overlayVibrate
+            p[Keys.SHORT_MAX_KM] = next.shortMaxKm.coerceIn(1.0, 30.0)
+            p[Keys.LONG_MIN_KM] = next.longMinKm.coerceIn(2.0, 80.0)
+            p[Keys.SHORT_REF_PER_KM] = next.shortReferencePerKm.coerceIn(0.0, 50.0)
+            p[Keys.SHORT_REF_PER_HOUR] = next.shortReferencePerHour.coerceIn(0.0, 500.0)
+            p[Keys.LONG_REF_PER_KM] = next.longReferencePerKm.coerceIn(0.0, 50.0)
+            p[Keys.LONG_REF_PER_HOUR] = next.longReferencePerHour.coerceIn(0.0, 500.0)
             p[Keys.REGISTRATION_MODE] = next.registrationMode.name
             p[Keys.PROFIT_DISPLAY_MODE] = next.profitDisplayMode.name
             p[Keys.EVALUATION_CRITERION] = next.evaluationCriterion.name

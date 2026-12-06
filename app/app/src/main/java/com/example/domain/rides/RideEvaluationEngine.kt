@@ -76,7 +76,9 @@ enum class EvaluationCriterion(val label: String) {
     AUTOMATIC("Automático"),
     PER_KM("Por R$/km"),
     PER_HOUR("Por R$/hora"),
-    NET_PROFIT("Lucro líquido")
+    NET_PROFIT("Lucro líquido"),
+    /** Nota só pelo R$/km, comparado ao mínimo do robô (como o "CI" do RodaPro). */
+    MINIMUM_PER_KM("Mínimo por km")
 }
 
 data class RideEvaluationConfig(
@@ -88,6 +90,23 @@ data class RideEvaluationConfig(
     val overlayScalePercent: Int = 100,
     val overlayBottomSlots: List<OverlaySlot> = emptyList(),
     val overlayShowPlatformLogo: Boolean = true,
+    /** Métricas exibidas no card, iguais aos interruptores do RodaPro. */
+    val overlayShowPerKm: Boolean = true,
+    val overlayShowPerHour: Boolean = true,
+    val overlayShowProfit: Boolean = true,
+    val overlayShowPerMinute: Boolean = false,
+    /** Vibra uma vez quando uma oferta nova aparece. */
+    val overlayVibrate: Boolean = true,
+    /**
+     * Faixas da referência curta/longa. Zero nas referências significa
+     * "calcular pela média das últimas 30 corridas".
+     */
+    val shortMaxKm: Double = 5.0,
+    val longMinKm: Double = 15.0,
+    val shortReferencePerKm: Double = 0.0,
+    val shortReferencePerHour: Double = 0.0,
+    val longReferencePerKm: Double = 0.0,
+    val longReferencePerHour: Double = 0.0,
     val registrationMode: OverlayRegistrationMode = OverlayRegistrationMode.AUTO_REGISTER,
     val profitDisplayMode: ProfitDisplayMode = ProfitDisplayMode.NET_VALUE,
     val evaluationCriterion: EvaluationCriterion = EvaluationCriterion.AUTOMATIC,
@@ -525,6 +544,12 @@ class RideEvaluationEngine {
             EvaluationCriterion.PER_HOUR -> hrGrade
             EvaluationCriterion.NET_PROFIT -> gradeByMargin(marginPct, netProfit, config)
             EvaluationCriterion.AUTOMATIC -> worseGrade(kmGrade, hrGrade)
+            EvaluationCriterion.MINIMUM_PER_KM ->
+                if (config.robotMinPerKmBrl > 0.0) {
+                    gradeByRatio(perKm / config.robotMinPerKmBrl)
+                } else {
+                    kmGrade
+                }
         }
     }
 

@@ -1284,32 +1284,19 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         return dispatchGesture(gesture, null, null)
     }
 
-    /** Reabre o Maps na navegação atual (ou na tela principal, se não houver). */
+    /**
+     * Traz a tarefa existente do Maps para a frente sem pedir uma nova
+     * navegação. O intent `google.navigation:` abria o diálogo
+     * "Sair da navegação?"; o launch intent apenas reordena a tarefa.
+     */
     private fun bringGoogleMapsToFront() {
-        val destination = (application as? RodaNorteApp)
-            ?.container
-            ?.robotRuntimeController
-            ?.state
-            ?.value
-            ?.lockedDestinationText
-            .orEmpty()
-        if (destination.isNotBlank()) {
-            val navigation = Intent(
-                Intent.ACTION_VIEW,
-                Uri.parse("google.navigation:q=${Uri.encode(destination)}")
-            ).apply {
-                setPackage(MAPS_PACKAGE)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (runCatching { startActivity(navigation); true }.getOrDefault(false)) {
-                lastMapsForegroundAt = System.currentTimeMillis()
-                return
-            }
-        }
         val intent = packageManager.getLaunchIntentForPackage(MAPS_PACKAGE)?.apply {
+            // O launch intent padrão traz RESET_TASK_IF_NEEDED, que pode voltar
+            // o Maps para a tela inicial e perder a navegação em andamento.
+            removeFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                    Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT
             )
         } ?: return
         if (runCatching { startActivity(intent); true }.getOrDefault(false)) {

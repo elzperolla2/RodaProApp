@@ -28,6 +28,7 @@ internal data class OverlayRenderSpec(
     val fareBrl: Double,
     val perKm: Double,
     val perHour: Double,
+    val perMinute: Double = 0.0,
     val netProfitBrl: Double,
     val marginPct: Double,
     val distanceKm: Double,
@@ -42,6 +43,10 @@ internal data class OverlayRenderSpec(
     val autoAccepted: Boolean,
     val style: SemaphoreOverlayStyle,
     val opacityPercent: Int,
+    val showPerKm: Boolean = true,
+    val showPerHour: Boolean = true,
+    val showProfit: Boolean = true,
+    val showPerMinute: Boolean = false,
     val scalePercent: Int = 100,
     val positionXPercent: Int,
     val positionYPercent: Int,
@@ -74,6 +79,21 @@ internal object OverlayViewBuilders {
 
     private fun costLineColor(spec: OverlayRenderSpec): Int =
         if (spec.costPerKmBrl > 0.0) Color.parseColor("#9DA2C7") else Color.parseColor("#FFB300")
+
+    private fun rateTexts(spec: OverlayRenderSpec): List<String> = buildList {
+        if (spec.showPerKm) {
+            add("R$ ${"%.2f".format(spec.perKm).replace('.', ',')}/km")
+        }
+        if (spec.showPerHour) {
+            add(if (spec.perHour > 0.0) "R$ ${"%.0f".format(spec.perHour)}/h" else "—/h")
+        }
+        if (spec.showPerMinute) {
+            add(if (spec.perMinute > 0.0) "R$ ${"%.2f".format(spec.perMinute).replace('.', ',')}/min" else "—/min")
+        }
+    }
+
+    private fun rateLine(spec: OverlayRenderSpec, separator: String = " • "): String =
+        rateTexts(spec).joinToString(separator)
 
     fun build(
         context: Context,
@@ -145,29 +165,34 @@ internal object OverlayViewBuilders {
         centerCol.addView(
             text(ctx, "R$ ${"%.2f".format(spec.fareBrl).replace('.', ',')}", accentColor, 21f, true)
         )
-        centerCol.addView(
-            text(
-                ctx,
-                "R$ ${"%.2f".format(spec.perKm).replace('.', ',')}/km • R$ ${"%.0f".format(spec.perHour)}/h",
-                Color.parseColor("#E3E5F5"),
-                11.5f,
-                true,
-                padTopDp = 1,
-                maxLines = 1
+        val rateSummary = rateLine(spec)
+        if (rateSummary.isNotBlank()) {
+            centerCol.addView(
+                text(
+                    ctx,
+                    rateSummary,
+                    Color.parseColor("#E3E5F5"),
+                    11.5f,
+                    true,
+                    padTopDp = 1,
+                    maxLines = 1
+                )
             )
-        )
+        }
         mainRow.addView(centerCol)
 
-        val profitBox = createProfitBox(
-            ctx,
-            accentColor,
-            profitStr,
-            profitColor,
-            "",
-            costLineColor(spec),
-            showCost = false
-        )
-        mainRow.addView(profitBox)
+        if (spec.showProfit) {
+            val profitBox = createProfitBox(
+                ctx,
+                accentColor,
+                profitStr,
+                profitColor,
+                "",
+                costLineColor(spec),
+                showCost = false
+            )
+            mainRow.addView(profitBox)
+        }
         mainRow.addView(closeButton(ctx, onClose))
         root.addView(mainRow)
 
@@ -244,8 +269,10 @@ internal object OverlayViewBuilders {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f)
         }
         leftCol.addView(text(ctx, "R$ ${"%.2f".format(spec.fareBrl).replace('.', ',')}", accentColor, 20f, true, maxLines = 1))
-        leftCol.addView(text(ctx, "Lucro: $profitStr", profitColor, 11.5f, true, padTopDp = 2, maxLines = 1))
-        leftCol.addView(text(ctx, "Margem ${"%.0f".format(spec.marginPct)}%", Color.parseColor("#9DA2C7"), 10f, false, maxLines = 1))
+        if (spec.showProfit) {
+            leftCol.addView(text(ctx, "Lucro: $profitStr", profitColor, 11.5f, true, padTopDp = 2, maxLines = 1))
+            leftCol.addView(text(ctx, "Margem ${"%.0f".format(spec.marginPct)}%", Color.parseColor("#9DA2C7"), 10f, false, maxLines = 1))
+        }
         mid.addView(leftCol)
 
         val telCol = col(ctx).apply {
@@ -255,9 +282,17 @@ internal object OverlayViewBuilders {
         }
         val tripDist = (spec.distanceKm - spec.pickupDistanceKm).coerceAtLeast(0.0)
         val durShort = formatDurationLabel(spec.durationMin, spec.etaEstimated, compact = true)
-        val perHourStr = if (spec.perHour > 0.0) "R$ ${"%.0f".format(spec.perHour)}/h" else "—/h"
-        telCol.addView(iconMetricRow(ctx, R.drawable.ic_hud_fuel, "R$ ${"%.2f".format(spec.perKm).replace('.', ',')}/km", Color.WHITE))
-        telCol.addView(iconMetricRow(ctx, R.drawable.ic_hud_clock, perHourStr, Color.WHITE))
+        if (spec.showPerKm) {
+            telCol.addView(iconMetricRow(ctx, R.drawable.ic_hud_fuel, "R$ ${"%.2f".format(spec.perKm).replace('.', ',')}/km", Color.WHITE))
+        }
+        if (spec.showPerHour) {
+            val perHourStr = if (spec.perHour > 0.0) "R$ ${"%.0f".format(spec.perHour)}/h" else "—/h"
+            telCol.addView(iconMetricRow(ctx, R.drawable.ic_hud_clock, perHourStr, Color.WHITE))
+        }
+        if (spec.showPerMinute) {
+            val perMinuteStr = if (spec.perMinute > 0.0) "R$ ${"%.2f".format(spec.perMinute).replace('.', ',')}/min" else "—/min"
+            telCol.addView(iconMetricRow(ctx, R.drawable.ic_hud_clock, perMinuteStr, Color.WHITE))
+        }
         telCol.addView(iconMetricRow(ctx, R.drawable.ic_hud_car, "Emb: ${"%.1f".format(spec.pickupDistanceKm).replace('.', ',')}km", Color.parseColor("#C7C9E2")))
         telCol.addView(iconMetricRow(ctx, R.drawable.ic_hud_clock, "${"%.1f".format(tripDist).replace('.', ',')}km ($durShort)", Color.parseColor("#C7C9E2")))
         mid.addView(telCol)
@@ -344,7 +379,9 @@ internal object OverlayViewBuilders {
             }
         }
         midCol.addView(text(ctx, "R$ ${"%.2f".format(spec.fareBrl).replace('.', ',')}", Color.WHITE, 20f, true))
-        midCol.addView(text(ctx, "Lucro: $profitStr", profitColor, 12f, true, padTopDp = 2))
+        if (spec.showProfit) {
+            midCol.addView(text(ctx, "Lucro: $profitStr", profitColor, 12f, true, padTopDp = 2))
+        }
         midCol.addView(text(ctx, "Retorno: ${spec.returnPotentialLabel}", accentColor, 10.5f, true, padTopDp = 2))
         midCol.addView(text(ctx, costLineText(spec), costLineColor(spec), 9f, false, padTopDp = 1))
         body.addView(midCol)
@@ -353,8 +390,15 @@ internal object OverlayViewBuilders {
             gravity = Gravity.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f)
         }
-        rightCol.addView(text(ctx, "R$ ${"%.2f".format(spec.perKm).replace('.', ',')}/km", accentColor, 13f, true))
-        rightCol.addView(text(ctx, if (spec.perHour > 0.0) "R$ ${"%.0f".format(spec.perHour)}/h" else "—/h", Color.parseColor("#C7C9E2"), 12f, true, padTopDp = 3))
+        if (spec.showPerKm) {
+            rightCol.addView(text(ctx, "R$ ${"%.2f".format(spec.perKm).replace('.', ',')}/km", accentColor, 13f, true))
+        }
+        if (spec.showPerHour) {
+            rightCol.addView(text(ctx, if (spec.perHour > 0.0) "R$ ${"%.0f".format(spec.perHour)}/h" else "—/h", Color.parseColor("#C7C9E2"), 12f, true, padTopDp = 3))
+        }
+        if (spec.showPerMinute) {
+            rightCol.addView(text(ctx, if (spec.perMinute > 0.0) "R$ ${"%.2f".format(spec.perMinute).replace('.', ',')}/min" else "—/min", Color.parseColor("#C7C9E2"), 11f, true, padTopDp = 3))
+        }
         body.addView(rightCol)
         root.addView(body)
 
@@ -410,18 +454,27 @@ internal object OverlayViewBuilders {
                 gravity = Gravity.CENTER_HORIZONTAL
             }
         )
-        root.addView(
-            text(ctx, "$profitStr (${"%.0f".format(spec.marginPct)}%)", profitColor, 12f, true, padTopDp = 1).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-            }
-        )
+        if (spec.showProfit) {
+            root.addView(
+                text(ctx, "$profitStr (${"%.0f".format(spec.marginPct)}%)", profitColor, 12f, true, padTopDp = 1).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+            )
+        }
 
         val metricsCol = col(ctx).apply {
             setPadding(dp(ctx, 4), dp(ctx, 6), dp(ctx, 4), dp(ctx, 4))
         }
         val durLabel = formatDurationLabel(spec.durationMin, spec.etaEstimated, compact = false)
-        metricsCol.addView(iconMetricRow(ctx, R.drawable.ic_hud_fuel, "R$ ${"%.2f".format(spec.perKm).replace('.', ',')}/km", Color.WHITE))
-        metricsCol.addView(iconMetricRow(ctx, R.drawable.ic_hud_clock, if (spec.perHour > 0.0) "R$ ${"%.0f".format(spec.perHour)}/h" else "—/h", Color.WHITE))
+        if (spec.showPerKm) {
+            metricsCol.addView(iconMetricRow(ctx, R.drawable.ic_hud_fuel, "R$ ${"%.2f".format(spec.perKm).replace('.', ',')}/km", Color.WHITE))
+        }
+        if (spec.showPerHour) {
+            metricsCol.addView(iconMetricRow(ctx, R.drawable.ic_hud_clock, if (spec.perHour > 0.0) "R$ ${"%.0f".format(spec.perHour)}/h" else "—/h", Color.WHITE))
+        }
+        if (spec.showPerMinute) {
+            metricsCol.addView(iconMetricRow(ctx, R.drawable.ic_hud_clock, if (spec.perMinute > 0.0) "R$ ${"%.2f".format(spec.perMinute).replace('.', ',')}/min" else "—/min", Color.WHITE))
+        }
         metricsCol.addView(
             iconMetricRow(
                 ctx,
@@ -485,11 +538,19 @@ internal object OverlayViewBuilders {
                 gravity = Gravity.CENTER_HORIZONTAL
             }
         )
-        root.addView(
-            text(ctx, "Lucro: $profitStr • R$ ${"%.2f".format(spec.perKm).replace('.', ',')}/km", profitColor, 11.5f, true).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-            }
-        )
+        val summaryParts = buildList {
+            if (spec.showProfit) add("Lucro: $profitStr")
+            if (spec.showPerKm) add("R$ ${"%.2f".format(spec.perKm).replace('.', ',')}/km")
+            if (spec.showPerHour) add(if (spec.perHour > 0.0) "R$ ${"%.0f".format(spec.perHour)}/h" else "—/h")
+            if (spec.showPerMinute) add(if (spec.perMinute > 0.0) "R$ ${"%.2f".format(spec.perMinute).replace('.', ',')}/min" else "—/min")
+        }
+        if (summaryParts.isNotEmpty()) {
+            root.addView(
+                text(ctx, summaryParts.joinToString(" • "), profitColor, 11.5f, true).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+            )
+        }
         root.addView(
             text(ctx, costLineText(spec), costLineColor(spec), 9f, false, padTopDp = 1).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -553,14 +614,21 @@ internal object OverlayViewBuilders {
             }
         }
         fareCol.addView(text(ctx, "R$ ${"%.2f".format(spec.fareBrl).replace('.', ',')}", Color.WHITE, 14f, true))
-        fareCol.addView(text(ctx, "R$ ${"%.2f".format(spec.perKm).replace('.', ',')}/km", accentColor, 10.5f, true))
+        if (spec.showPerKm) {
+            fareCol.addView(text(ctx, "R$ ${"%.2f".format(spec.perKm).replace('.', ',')}/km", accentColor, 10.5f, true))
+        }
         strip.addView(fareCol)
 
         val profitCol = col(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f)
         }
         val durShort = formatDurationLabel(spec.durationMin, spec.etaEstimated, compact = true)
-        profitCol.addView(text(ctx, profitStr, profitColor, 12.5f, true))
+        if (spec.showProfit) {
+            profitCol.addView(text(ctx, profitStr, profitColor, 12.5f, true))
+        }
+        if (spec.showPerMinute && spec.perMinute > 0.0) {
+            profitCol.addView(text(ctx, "R$ ${"%.2f".format(spec.perMinute).replace('.', ',')}/min", Color.parseColor("#C7C9E2"), 10f, false))
+        }
         profitCol.addView(text(ctx, "${"%.1f".format(spec.pickupDistanceKm).replace('.', ',')}km • $durShort", Color.parseColor("#C7C9E2"), 10f, false))
         strip.addView(profitCol)
 

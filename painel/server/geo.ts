@@ -78,6 +78,23 @@ export async function searchAddress(
     }
   }
 
+  // GEO_PREFER_LOCAL=1 inverte a ordem: usa primeiro o Photon/Nominatim
+  // configurado (instância própria, sem rate limit e com baixa latência).
+  const preferLocal = process.env.GEO_PREFER_LOCAL === '1';
+
+  if (preferLocal) {
+    const viaPhoton = await searchWithPhoton(q, limit).catch(() => [] as GeoPlace[]);
+    if (viaPhoton.length > 0) {
+      cachePut(db, cacheKey, JSON.stringify(viaPhoton));
+      return viaPhoton;
+    }
+    const viaNominatim = await searchWithNominatim(q, limit).catch(() => [] as GeoPlace[]);
+    if (viaNominatim.length > 0) {
+      cachePut(db, cacheKey, JSON.stringify(viaNominatim));
+      return viaNominatim;
+    }
+  }
+
   const places = await searchWithArcGis(q, limit).catch(() => [] as GeoPlace[]);
   if (places.length > 0) {
     cachePut(db, cacheKey, JSON.stringify(places));
@@ -216,6 +233,56 @@ export async function routeBetween(
   };
   cachePut(db, cacheKey, JSON.stringify(result));
   return result;
+}
+
+function withCityBias(address: string, cityBias?: string): string {
+  const clean = address.trim();
+  const city = (cityBias || '').trim();
+  if (!clean || !city) return clean;
+  const cityName = city.split(',')[0]?.trim().toLowerCase();
+  if (cityName && clean.toLowerCase().includes(cityName)) return clean;
+  return `${clean}, ${city}`;
+}
+
+/**
+ * Geocodifica origem/destino e calcula a rota em uma única chamada.
+ * O app usa isto antes de tentar Nominatim/OSRM públicos: o painel guarda
+ * cache no SQLite e pode apontar para um OSRM/geocoder local (sem delay).
+ */
+export async function routeAddresses(
+  db: RodaDb,
+  originAddress: string,
+  destinationAddress: string,
+  cityBias?: string,
+  osrmBaseUrl?: string
+): Promise<{
+  origin: GeoPlace;
+  destination: GeoPlace;
+  route: GeoRoute;
+} | null> {
+  const originQuery = withCityBias(originAddress, cityBias);
+  const destinationQuery = withCityBias(destinationAddress, cityBias);
+  if (originQuery.length < 3 || destinationQuery.length < 3) return null;
+
+  const [originPlaces, destinationPlaces] = await Promise.all([
+    searchAddress(db, originQuery, 1).catch(() => [] as GeoPlace[]),
+    searchAddress(db, destinationQuery, 1).catch(() => [] as GeoPlace[]),
+  ]);
+  const origin = originPlaces[0];
+  const destination = destinationPlaces[0];
+  if (!origin || !destination) return null;
+
+  const route = await routeBetween(
+    db,
+    origin.lat,
+    origin.lon,
+    destination.lat,
+    destination.lon,
+    osrmBaseUrl
+  ).catch(() => null);
+  if (!route) return null;
+
+  return { origin, destination, route };
 }
 
 // ---------------------------------------------------------------------------

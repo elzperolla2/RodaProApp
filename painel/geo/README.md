@@ -69,8 +69,10 @@ No painel, configure:
 GEO_OSRM_URL=https://rota-ro-xxxxx-rj.a.run.app
 ```
 
-O painel ja expoe `GET /api/v1/geo/route?fromLat&fromLon&toLat&toLon` com cache
-no SQLite. O app usa esse endpoint para o robo engatilhado.
+O painel ja expoe `GET /api/v1/geo/route?fromLat&fromLon&toLat&toLon` e
+`POST /api/v1/geo/address-route` (endereco -> coordenada -> rota) com cache no
+SQLite. O app usa o endpoint por endereco primeiro e cai nas APIs publicas se o
+painel nao responder em 2 s.
 
 ## Enderecos (geocoding)
 
@@ -80,7 +82,12 @@ Para transformar endereco em coordenada, o projeto mais leve e o **addok**
 
 ```
 GEO_PHOTON_URL=https://enderecos.seudominio.com
+GEO_PREFER_LOCAL=1
 ```
+
+Com `GEO_PREFER_LOCAL=1`, o painel tenta Photon e depois Nominatim antes do
+ArcGIS/Overpass. Para latencia minima, rode o geocoder na mesma maquina do
+painel e aponte para `http://localhost:...`.
 
 ## Ajuste do recorte
 

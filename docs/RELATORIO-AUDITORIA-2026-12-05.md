@@ -903,3 +903,50 @@ Perfil, Manutenção, Jornadas e o preview do overlay.
 - `gradlew test` passou; primeiros passos e configurações compilados.
 - Próxima etapa: toggles de métricas do card, vibração, múltiplos overlays e
   silêncio de notificações.
+
+## 29. Notificação única, Maps e rotas (2026-12-06)
+
+### Notificação da oferta
+
+- A notificação usa um **ID fixo (4700)**. A oferta nova substitui a anterior em
+  vez de empilhar uma por corrida. A faixa antiga (4700–5699) é limpa uma única vez.
+- O layout expandido segue o formato do RodaPro: valor, R$/km, R$/h, avaliação,
+  embarque/destino e botões "Ver embarque"/"Ver destino".
+
+### Retorno ao Maps
+
+- O serviço não usa mais `google.navigation:` ao voltar para o Maps. Usa o launch
+  intent da tarefa existente com `FLAG_ACTIVITY_BROUGHT_TO_FRONT` e remove
+  `FLAG_ACTIVITY_RESET_TASK_IF_NEEDED`, então a navegação em andamento continua e
+  o diálogo "Sair da navegação?" não aparece.
+- O fluxo de 5 s (recusar e voltar ao Maps) foi preservado.
+
+### Overlay
+
+- Novos interruptores: R$/km, R$/h, lucro, R$/min e vibração.
+- Lucro em percentual ou reais.
+- Os interruptores valem para o card real (Views) e para o preview.
+- Vibração usa `VibrationEffect` (180 ms) e a permissão `VIBRATE`.
+
+### Rotas
+
+- O app tenta primeiro `POST /api/v1/geo/address-route` no painel, com timeout de
+  2 s. O painel geocodifica, calcula a rota e guarda cache no SQLite.
+- Se o painel não responder, o app cai nas APIs públicas Nominatim/Photon/OSRM.
+- O painel usa OSRM próprio quando `GEO_OSRM_URL` está configurado e pode priorizar
+  Photon/Nominatim local com `GEO_PREFER_LOCAL=1`.
+- Teste local: primeiro cálculo 2.749 ms; segundo (cache) 1 ms.
+
+### Cálculo
+
+- Novas referências curta/longa configuráveis (padrão 5/15 km; valores em branco
+  usam a média das últimas 30 corridas).
+- Novo critério "Mínimo por km", equivalente ao CI do RodaPro.
+- O mapa completo de cálculos está em `docs/RODAPRO-CALCULOS.md`.
+
+### Build
+
+- `versionCode` 268 / `versionName` 2.8.17.
+- APK release: 19.067.070 bytes, SHA-256
+  `00052a6f05d5c39469bf5274cd43201a9fbb47d49ec7a0bc48a1931643665f9b`.
+- `gradlew test` passou; `npm run lint` e `npm test` passaram (14 testes).

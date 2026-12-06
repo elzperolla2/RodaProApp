@@ -48,7 +48,9 @@ class AppContainer(application: Application) {
         sessionStore = sessionStore,
         httpsClientFactory = httpsClientFactory
     )
-    val routeCalculatorService = FreeRouteCalculatorService()
+    val routeCalculatorService = FreeRouteCalculatorService(
+        panelBaseUrlProvider = { sessionStore.getConfiguredHttpsBaseUrl() }
+    )
     val weatherAndEventsService = WeatherAndEventsService(routeCalculatorService)
     val geminiAiService = RodaNorteGeminiAiService()
     val robotRuntimeController = RobotRuntimeController

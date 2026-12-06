@@ -51,6 +51,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -78,6 +80,7 @@ import com.example.data.local.RidePlatform
 import com.example.domain.rides.MatchedNeighborhood
 import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.OverlayRegistrationMode
+import com.example.domain.rides.ProfitDisplayMode
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RideEvaluationResult
 import com.example.domain.rides.SemaphoreGrade
@@ -231,6 +234,12 @@ fun OverlaySettingsScreen(
             item {
                 OverlayCard(modifier = Modifier.testTag("settings_overlay_model_card")) {
                     OverlayModelSection(config = config, onUpdateOverlayConfig = onUpdateOverlayConfig)
+                }
+            }
+
+            item {
+                OverlayCard(modifier = Modifier.testTag("settings_overlay_metrics_card")) {
+                    OverlayMetricsSection(config = config, onUpdateOverlayConfig = onUpdateOverlayConfig)
                 }
             }
 
@@ -416,7 +425,111 @@ private fun OverlayModelSection(
     )
 }
 
-/** CARD 2: posição na tela (atalhos, visualizador compacto e sliders X/Y). */
+/** CARD 2: o que aparece no card, igual aos interruptores do RodaPro. */
+@Composable
+private fun OverlayMetricsSection(
+    config: RideEvaluationConfig,
+    onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit
+) {
+    OverlaySectionTitle("O QUE MOSTRAR")
+
+    OverlayToggleRow(
+        title = "Ganho por km (R$/km)",
+        subtitle = "Valor da corrida dividido pelos km totais",
+        checked = config.overlayShowPerKm,
+        onCheckedChange = { enabled ->
+            onUpdateOverlayConfig { it.copy(overlayShowPerKm = enabled) }
+        },
+        testTag = "settings_overlay_show_rkm"
+    )
+    OverlayToggleRow(
+        title = "Ganho por hora (R$/h)",
+        subtitle = "Valor da corrida dividido pelo tempo",
+        checked = config.overlayShowPerHour,
+        onCheckedChange = { enabled ->
+            onUpdateOverlayConfig { it.copy(overlayShowPerHour = enabled) }
+        },
+        testTag = "settings_overlay_show_rh"
+    )
+    OverlayToggleRow(
+        title = "Lucro",
+        subtitle = "Quanto sobra depois dos custos",
+        checked = config.overlayShowProfit,
+        onCheckedChange = { enabled ->
+            onUpdateOverlayConfig { it.copy(overlayShowProfit = enabled) }
+        },
+        testTag = "settings_overlay_show_profit"
+    )
+    OverlayToggleRow(
+        title = "Ganho por minuto (R$/min)",
+        subtitle = "Detalhe extra para corridas curtas",
+        checked = config.overlayShowPerMinute,
+        onCheckedChange = { enabled ->
+            onUpdateOverlayConfig { it.copy(overlayShowPerMinute = enabled) }
+        },
+        testTag = "settings_overlay_show_rpm"
+    )
+    OverlayToggleRow(
+        title = "Vibrar ao aparecer",
+        subtitle = "Uma vibração curta quando chega oferta nova",
+        checked = config.overlayVibrate,
+        onCheckedChange = { enabled ->
+            onUpdateOverlayConfig { it.copy(overlayVibrate = enabled) }
+        },
+        testTag = "settings_overlay_vibrate"
+    )
+
+    Spacer(modifier = Modifier.height(2.dp))
+    Text("Mostrar o lucro como", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ProfitDisplayMode.entries.forEach { mode ->
+            val selected = config.profitDisplayMode == mode
+            FilterChip(
+                selected = selected,
+                onClick = { onUpdateOverlayConfig { it.copy(profitDisplayMode = mode) } },
+                label = { Text(mode.label) },
+                modifier = Modifier.testTag("settings_overlay_profit_${mode.name.lowercase()}"),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = OverlayAccent,
+                    selectedLabelColor = MidnightBg,
+                    containerColor = OverlayScreenBg,
+                    labelColor = TextSecondary
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun OverlayToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    testTag: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MidnightBg,
+                checkedTrackColor = OverlayAccent
+            ),
+            modifier = Modifier.testTag(testTag)
+        )
+    }
+}
+
+/** CARD 3: posição na tela (atalhos, visualizador compacto e sliders X/Y). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OverlayPositionSection(

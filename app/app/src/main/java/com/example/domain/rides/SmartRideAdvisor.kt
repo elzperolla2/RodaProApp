@@ -69,8 +69,12 @@ object SmartRideAdvisor {
 
     fun baseline(
         rides: List<RideEntity>,
-        window: Int = DEFAULT_WINDOW
+        window: Int = DEFAULT_WINDOW,
+        shortMaxKm: Double = SHORT_MAX_KM,
+        longMinKm: Double = LONG_MIN_KM
     ): SmartRideBaseline? {
+        val shortLimit = shortMaxKm.coerceIn(0.1, 50.0)
+        val longLimit = longMinKm.coerceAtLeast(shortLimit + 0.1)
         val valid = rides.asSequence()
             .filter { it.grossAmount > 0.0 }
             .filter { totalKm(it) > 0.0 }
@@ -84,8 +88,8 @@ object SmartRideAdvisor {
             ride.grossAmount / (totalMinutes(ride) / 60.0)
         val avgPerKm = valid.sumOf(::perKm) / valid.size
         val avgPerHour = valid.sumOf(::perHour) / valid.size
-        val short = valid.filter { totalKm(it) <= SHORT_MAX_KM }
-        val long = valid.filter { totalKm(it) >= LONG_MIN_KM }
+        val short = valid.filter { totalKm(it) <= shortLimit }
+        val long = valid.filter { totalKm(it) >= longLimit }
         val shortPerKm = if (short.size >= MIN_BASELINE_SAMPLES) {
             short.sumOf(::perKm) / short.size
         } else {
@@ -114,9 +118,45 @@ object SmartRideAdvisor {
             shortPerHour = shortPerHour,
             longPerKm = longPerKm,
             longPerHour = longPerHour,
-            shortMaxKm = SHORT_MAX_KM,
-            longMinKm = LONG_MIN_KM
+            shortMaxKm = shortLimit,
+            longMinKm = longLimit
         )
+    }
+
+    /**
+     * Referência efetiva da oferta: usa os valores fixos configurados (como o
+     * RodaPro) quando eles existem; senão cai na média curta/longa do
+     * histórico. Faixas também vêm da configuração.
+     */
+    fun referenceFor(
+        config: RideEvaluationConfig,
+        baseline: SmartRideBaseline?,
+        totalKm: Double
+    ): Pair<Double, Double> {
+        val shortLimit = config.shortMaxKm.coerceIn(0.1, 50.0)
+        val longLimit = config.longMinKm.coerceAtLeast(shortLimit + 0.1)
+        val shortKm = config.shortReferencePerKm.takeIf { it > 0.0 }
+            ?: baseline?.shortPerKm?.takeIf { it > 0.0 }
+            ?: DEFAULT_REF_KM
+        val shortHour = config.shortReferencePerHour.takeIf { it > 0.0 }
+            ?: baseline?.shortPerHour?.takeIf { it > 0.0 }
+            ?: DEFAULT_REF_HOUR
+        val longKm = config.longReferencePerKm.takeIf { it > 0.0 }
+            ?: baseline?.longPerKm?.takeIf { it > 0.0 }
+            ?: DEFAULT_REF_KM
+        val longHour = config.longReferencePerHour.takeIf { it > 0.0 }
+            ?: baseline?.longPerHour?.takeIf { it > 0.0 }
+            ?: DEFAULT_REF_HOUR
+        return when {
+            totalKm <= shortLimit -> shortKm to shortHour
+            totalKm >= longLimit -> longKm to longHour
+            else -> {
+                val span = (longLimit - shortLimit).coerceAtLeast(0.001)
+                val t = ((totalKm - shortLimit) / span).coerceIn(0.0, 1.0)
+                (shortKm + (longKm - shortKm) * t) to
+                    (shortHour + (longHour - shortHour) * t)
+            }
+        }
     }
 
     fun metrics(
@@ -152,11 +192,12 @@ object SmartRideAdvisor {
         }
 
         // Referência dinâmica: média das últimas 30 corridas, ajustada por
-        // distância (curta paga mais por km, longa paga menos). Sem histórico,
-        // usa a referência fixa de mercado do RodaPro: R$ 2,00/km e R$ 50,00/h.
-        val reference = baseline?.referenceFor(km)
-        val referenceKm = reference?.first?.takeIf { it > 0.0 } ?: DEFAULT_REF_KM
-        val referenceHour = reference?.second?.takeIf { it > 0.0 } ?: DEFAULT_REF_HOUR
+        // distância (curta paga mais por km, longa paga menos). Valores fixos
+        // configurados têm prioridade, como no RodaPro. Sem histórico, usa a
+        // referência fixa de mercado: R$ 2,00/km e R$ 50,00/h.
+        val reference = referenceFor(config, baseline, km)
+        val referenceKm = reference.first.takeIf { it > 0.0 } ?: DEFAULT_REF_KM
+        val referenceHour = reference.second.takeIf { it > 0.0 } ?: DEFAULT_REF_HOUR
         val relativeKm = if (referenceKm > 0.0) perKm / referenceKm else null
         val relativeHour = if (referenceHour > 0.0) perHour / referenceHour else null
         val referenceGrade = when (config.evaluationCriterion) {
@@ -167,6 +208,12 @@ object SmartRideAdvisor {
             EvaluationCriterion.NET_PROFIT -> absolute
             EvaluationCriterion.AUTOMATIC ->
                 engine.gradeByReference(perKm, perHour, referenceKm, referenceHour)
+            EvaluationCriterion.MINIMUM_PER_KM ->
+                if (config.robotMinPerKmBrl > 0.0) {
+                    engine.gradeByRatio(perKm / config.robotMinPerKmBrl)
+                } else {
+                    absolute
+                }
         }
         val finalGrade = when {
             risk == NeighborhoodRisk.RUIM -> SemaphoreGrade.RUIM

@@ -49,6 +49,7 @@ chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `h
 | GET | `/geo/health` | Saúde do serviço de rotas |
 | GET | `/geo/search` | Busca de endereço |
 | GET | `/geo/route` | Rota entre dois pontos |
+| POST | `/geo/address-route` | Rota por endereço (geocodifica + OSRM/cache) |
 | POST | `/geo/plan` | Planejamento de rota |
 | POST | `/geo/enroute` | Verifica se um ponto está no caminho |
 

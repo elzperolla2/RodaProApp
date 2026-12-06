@@ -20,6 +20,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.util.Log
 import android.util.TypedValue
@@ -139,6 +142,7 @@ class RodaNorteOverlayService : Service() {
             fareBrl = intent.getDoubleExtra(EXTRA_FARE_BRL, 0.0),
             perKm = intent.getDoubleExtra(EXTRA_PER_KM, 0.0),
             perHour = intent.getDoubleExtra(EXTRA_PER_HOUR, 0.0),
+            perMinute = intent.getDoubleExtra(EXTRA_PER_MINUTE, 0.0),
             netProfitBrl = intent.getDoubleExtra(EXTRA_NET_PROFIT, 0.0),
             marginPct = intent.getDoubleExtra(EXTRA_MARGIN_PCT, 0.0),
             costBrl = intent.getDoubleExtra(EXTRA_COST_BRL, 0.0),
@@ -170,6 +174,10 @@ class RodaNorteOverlayService : Service() {
                 )
             }.getOrDefault(SemaphoreOverlayStyle.CLASSICO_VERTICAL),
             opacityPercent = intent.getIntExtra(EXTRA_OVERLAY_OPACITY, 94).coerceIn(65, 100),
+            showPerKm = intent.getBooleanExtra(EXTRA_SHOW_PER_KM, true),
+            showPerHour = intent.getBooleanExtra(EXTRA_SHOW_PER_HOUR, true),
+            showProfit = intent.getBooleanExtra(EXTRA_SHOW_PROFIT, true),
+            showPerMinute = intent.getBooleanExtra(EXTRA_SHOW_PER_MINUTE, false),
             scalePercent = intent.getIntExtra(EXTRA_OVERLAY_SCALE, 100).coerceIn(75, 135),
             positionXPercent = intent.getIntExtra(EXTRA_POS_X, 50).coerceIn(0, 100),
             positionYPercent = intent.getIntExtra(EXTRA_POS_Y, 14).coerceIn(0, 100),
@@ -181,8 +189,30 @@ class RodaNorteOverlayService : Service() {
             etaEstimated = intent.getBooleanExtra(EXTRA_ETA_ESTIMATED, false)
         )
 
+        if (intent.getBooleanExtra(EXTRA_VIBRATE, true)) {
+            vibrateOffer()
+        }
         showSemaphoreCard(spec)
         return START_NOT_STICKY
+    }
+
+    private fun vibrateOffer() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val manager = getSystemService(VibratorManager::class.java)
+                manager?.defaultVibrator?.vibrate(
+                    VibrationEffect.createOneShot(
+                        180L,
+                        VibrationEffect.DEFAULT_AMPLITUDE
+                    )
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                val vibrator = getSystemService(VIBRATOR_SERVICE) as? Vibrator
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(180L)
+            }
+        }
     }
 
     private fun startBubbleStateObserver() {
@@ -787,6 +817,12 @@ class RodaNorteOverlayService : Service() {
         private const val EXTRA_FARE_BRL = "fare_brl"
         private const val EXTRA_PER_KM = "per_km"
         private const val EXTRA_PER_HOUR = "per_hour"
+        private const val EXTRA_PER_MINUTE = "per_minute"
+        private const val EXTRA_SHOW_PER_KM = "show_per_km"
+        private const val EXTRA_SHOW_PER_HOUR = "show_per_hour"
+        private const val EXTRA_SHOW_PROFIT = "show_profit"
+        private const val EXTRA_SHOW_PER_MINUTE = "show_per_minute"
+        private const val EXTRA_VIBRATE = "overlay_vibrate"
         private const val EXTRA_NET_PROFIT = "net_profit"
         private const val EXTRA_MARGIN_PCT = "margin_pct"
         private const val EXTRA_COST_BRL = "cost_brl"
@@ -846,6 +882,12 @@ class RodaNorteOverlayService : Service() {
                 putExtra(EXTRA_FARE_BRL, outcome.offer.fareBrl)
                 putExtra(EXTRA_PER_KM, outcome.evaluation.earningsPerKm)
                 putExtra(EXTRA_PER_HOUR, outcome.evaluation.earningsPerHour)
+                putExtra(EXTRA_PER_MINUTE, outcome.evaluation.earningsPerMinute)
+                putExtra(EXTRA_SHOW_PER_KM, outcome.config.overlayShowPerKm)
+                putExtra(EXTRA_SHOW_PER_HOUR, outcome.config.overlayShowPerHour)
+                putExtra(EXTRA_SHOW_PROFIT, outcome.config.overlayShowProfit)
+                putExtra(EXTRA_SHOW_PER_MINUTE, outcome.config.overlayShowPerMinute)
+                putExtra(EXTRA_VIBRATE, outcome.config.overlayVibrate)
                 putExtra(EXTRA_NET_PROFIT, outcome.evaluation.estimatedNetProfitBrl)
                 putExtra(EXTRA_MARGIN_PCT, outcome.evaluation.profitMarginPercent)
                 putExtra(EXTRA_COST_BRL, outcome.evaluation.estimatedCostBrl)
@@ -924,6 +966,12 @@ class RodaNorteOverlayService : Service() {
                 putExtra(EXTRA_FARE_BRL, fare)
                 putExtra(EXTRA_PER_KM, perKm)
                 putExtra(EXTRA_PER_HOUR, perHour)
+                putExtra(EXTRA_PER_MINUTE, fare / 14.0)
+                putExtra(EXTRA_SHOW_PER_KM, config.overlayShowPerKm)
+                putExtra(EXTRA_SHOW_PER_HOUR, config.overlayShowPerHour)
+                putExtra(EXTRA_SHOW_PROFIT, config.overlayShowProfit)
+                putExtra(EXTRA_SHOW_PER_MINUTE, config.overlayShowPerMinute)
+                putExtra(EXTRA_VIBRATE, false)
                 putExtra(EXTRA_NET_PROFIT, profit)
                 putExtra(EXTRA_MARGIN_PCT, marginPct)
                 putExtra(EXTRA_DISTANCE_KM, 6.2)

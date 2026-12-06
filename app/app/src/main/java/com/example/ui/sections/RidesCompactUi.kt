@@ -520,7 +520,11 @@ internal fun RideDetailsBottomSheet(
                                 fontWeight = FontWeight.Bold,
                                 color = TextPrimary
                             )
-                            val reference = base.referenceFor(metrics.totalKm)
+                            val reference = SmartRideAdvisor.referenceFor(
+                                config = config,
+                                baseline = base,
+                                totalKm = metrics.totalKm
+                            )
                             Text(
                                 text = "Ref. ${RodaFormatters.km(metrics.totalKm)}: " +
                                     "${brlPlain(reference.first)}/km • " +

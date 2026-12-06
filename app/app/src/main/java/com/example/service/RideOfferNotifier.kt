@@ -7,24 +7,37 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
+import com.example.R
 import com.example.core.location.GoogleMapsIntentHelper
+import com.example.core.network.PlatformLogoCache
 import com.example.data.repository.DetectedOfferOutcome
+import com.example.domain.rides.PlatformCatalog
+import com.example.domain.rides.SemaphoreGrade
 import com.example.ui.components.RodaFormatters
+import java.util.Locale
 
 /**
- * Notificação discreta de oferta detectada. O card flutuante continua sendo o
- * alerta principal; esta notificação guarda os detalhes e oferece ações de mapa.
+ * Notificação da oferta mais recente. Usa um único ID para substituir a
+ * anterior em vez de empilhar uma notificação por corrida, como o RodaPro.
+ * O layout expandido mostra valor, R$/km, R$/h, avaliação, endereços e os
+ * atalhos "Ver embarque"/"Ver destino".
  */
 object RideOfferNotifier {
 
     private const val CHANNEL_ID = "rodanorte_ofertas"
-    private const val BASE_ID = 4700
+    private const val NOTIFICATION_ID = 4700
+    private const val LEGACY_NOTIFICATION_END = 5699
+    private const val PREFS = "rodanorte_offer_notifications"
+    private const val KEY_LEGACY_CLEARED = "legacy_ids_cleared"
+    private val BR = Locale("pt", "BR")
 
     fun notifyOffer(
         context: Context,
@@ -43,27 +56,29 @@ object RideOfferNotifier {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
 
         ensureChannel(context)
-        val fare = RodaFormatters.brl(offer.fareBrl)
-        val totalKm = offer.pickupDistanceKm + offer.tripDistanceKm
-        val duration = RodaFormatters.durationMinutes(offer.durationMinutes, offer.etaEstimated)
-        val perKm = "R$ ${"%.2f".format(evaluation.earningsPerKm).replace('.', ',')}/km"
-        val perHour = if (offer.durationMinutes > 0) {
-            "R$ ${"%.0f".format(evaluation.earningsPerHour)}/h"
-        } else {
-            "—/h"
-        }
-        val summary = "${"%.1f".format(totalKm).replace('.', ',')} km • $duration • $perKm • $perHour"
-        val details = buildString {
-            if (offer.originText.isNotBlank()) appendLine("Embarque: ${offer.originText}")
-            if (offer.destinationText.isNotBlank()) appendLine("Destino: ${offer.destinationText}")
-            append("$fare • $summary")
-        }
 
-        val notificationId = if (outcome.rideId > 0L) {
-            BASE_ID + (outcome.rideId % 1000).toInt()
+        val fare = RodaFormatters.brl(offer.fareBrl)
+        val perKm = if (evaluation.earningsPerKm > 0.0) {
+            String.format(BR, "%.2f", evaluation.earningsPerKm)
         } else {
-            BASE_ID + Math.abs((offer.originText + offer.destinationText).hashCode()) % 1000
+            "—"
         }
+        val perHour = if (evaluation.earningsPerHour > 0.0) {
+            String.format(BR, "%.1f", evaluation.earningsPerHour)
+        } else {
+            "—"
+        }
+        val gradeLabel = when (evaluation.semaphoreGrade) {
+            SemaphoreGrade.CATASTROFE -> "Ruim"
+            else -> evaluation.semaphoreGrade.label
+        }
+        val gradeColor = when (evaluation.semaphoreGrade) {
+            SemaphoreGrade.OTIMA, SemaphoreGrade.BOA -> Color.parseColor("#059669")
+            SemaphoreGrade.MEDIA -> Color.parseColor("#B45309")
+            SemaphoreGrade.RUIM, SemaphoreGrade.CATASTROFE -> Color.parseColor("#DC2626")
+        }
+        val origin = cleanAddress(offer.originText)
+        val destination = cleanAddress(offer.destinationText)
         val openApp = PendingIntent.getActivity(
             context,
             0,
@@ -73,69 +88,114 @@ object RideOfferNotifier {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val collapsed = RemoteViews(context.packageName, R.layout.notification_offer_collapsed).apply {
+            bindHeader(context, this, platformName, gradeLabel, gradeColor)
+            setTextViewText(R.id.txt_fare, fare)
+            setTextViewText(
+                R.id.txt_metrics,
+                "R$ $perKm/km • R$ $perHour/h • $gradeLabel"
+            )
+        }
+        val expanded = RemoteViews(context.packageName, R.layout.notification_offer_expanded).apply {
+            bindHeader(context, this, platformName, gradeLabel, gradeColor)
+            setTextViewText(R.id.txt_fare, fare)
+            setTextViewText(R.id.txt_per_km, perKm)
+            setTextViewText(R.id.txt_per_hour, perHour)
+            setTextViewText(R.id.txt_verdict, gradeLabel)
+            setTextColor(R.id.txt_verdict, gradeColor)
+            setTextViewText(R.id.txt_origin, origin.ifBlank { "Embarque não informado" })
+            setTextViewText(R.id.txt_destination, destination.ifBlank { "Destino não informado" })
+
+            val embarkPi = mapPendingIntent(context, origin, NOTIFICATION_ID * 10 + 1)
+            if (embarkPi != null) {
+                setOnClickPendingIntent(R.id.btn_embark, embarkPi)
+            } else {
+                setTextViewText(R.id.btn_embark, "Sem embarque")
+            }
+            val destPi = mapPendingIntent(context, destination, NOTIFICATION_ID * 10 + 2)
+            if (destPi != null) {
+                setOnClickPendingIntent(R.id.btn_destination, destPi)
+            } else {
+                setTextViewText(R.id.btn_destination, "Sem destino")
+            }
+        }
+
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_directions)
-            .setContentTitle("Corrida detectada • $platformName • $fare")
-            .setContentText(summary)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(details.trim()))
+            .setCustomContentView(collapsed)
+            .setCustomBigContentView(expanded)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setContentIntent(openApp)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
-            .setContentIntent(openApp)
 
-        val routeUrl = GoogleMapsIntentHelper.buildMultiStopRouteUrl(
-            pickup = offer.originText,
-            destination = offer.destinationText
-        )
-        if (routeUrl != null) {
-            builder.addAction(
-                android.R.drawable.ic_menu_directions,
-                "Rota completa",
-                PendingIntent.getActivity(
-                    context,
-                    notificationId * 10 + 1,
-                    Intent(Intent.ACTION_VIEW, Uri.parse(routeUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                )
-            )
+        val manager = NotificationManagerCompat.from(context)
+        // Versões anteriores empilhavam uma notificação por corrida. Limpa
+        // essa faixa uma única vez; daqui em diante o ID fixo substitui a
+        // oferta anterior e o motorista vê somente a mais recente.
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean(KEY_LEGACY_CLEARED, false)) {
+            for (id in NOTIFICATION_ID..LEGACY_NOTIFICATION_END) {
+                manager.cancel(id)
+            }
+            prefs.edit().putBoolean(KEY_LEGACY_CLEARED, true).apply()
         }
-        if (offer.originText.isNotBlank()) {
-            builder.addAction(
-                android.R.drawable.ic_menu_myplaces,
-                "Embarque",
-                PendingIntent.getActivity(
-                    context,
-                    notificationId * 10 + 2,
-                    Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse(GoogleMapsIntentHelper.buildSearchUrl(offer.originText))
-                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                )
-            )
-        }
-        if (offer.destinationText.isNotBlank()) {
-            builder.addAction(
-                android.R.drawable.ic_menu_mylocation,
-                "Destino",
-                PendingIntent.getActivity(
-                    context,
-                    notificationId * 10 + 3,
-                    Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse(GoogleMapsIntentHelper.buildSearchUrl(offer.destinationText))
-                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                )
-            )
-        }
+        manager.notify(NOTIFICATION_ID, builder.build())
+    }
 
-        runCatching {
-            NotificationManagerCompat.from(context).notify(notificationId, builder.build())
+    private fun bindHeader(
+        context: Context,
+        views: RemoteViews,
+        platformName: String,
+        gradeLabel: String,
+        gradeColor: Int
+    ) {
+        views.setTextViewText(R.id.txt_app, "RodaNorte")
+        views.setTextViewText(R.id.txt_platform, "$platformName • agora")
+        views.setTextViewText(R.id.txt_grade, gradeLabel)
+        views.setTextColor(R.id.txt_grade, gradeColor)
+
+        // O package da oferta não vem no outcome; tenta pelo nome da plataforma
+        // e cai no ícone do app quando não houver logo cadastrada.
+        val logo = runCatching {
+            PlatformCatalog.allSpecs
+                .firstOrNull { it.name.equals(platformName, ignoreCase = true) }
+                ?.packageName
+                ?.let { PlatformLogoCache.bitmapFor(it) }
+        }.getOrNull()
+        if (logo != null) {
+            views.setImageViewBitmap(R.id.img_platform, logo)
+        } else {
+            views.setImageViewResource(
+                R.id.img_platform,
+                context.applicationInfo.icon.takeIf { it != 0 }
+                    ?: android.R.drawable.ic_menu_directions
+            )
         }
     }
+
+    private fun mapPendingIntent(
+        context: Context,
+        address: String,
+        requestCode: Int
+    ): PendingIntent? {
+        if (address.isBlank()) return null
+        val url = GoogleMapsIntentHelper.buildSearchUrl(address)
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return PendingIntent.getActivity(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
+
+    private fun cleanAddress(value: String): String =
+        value.replace(Regex("\\s+"), " ").trim()
 
     private fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -147,9 +207,10 @@ object RideOfferNotifier {
                 "Ofertas de corrida",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Oferta detectada com valor, endereços e atalho de rota"
+                description = "Última oferta detectada com valor, R$/km, R$/h e atalhos de mapa"
                 setSound(null, null)
                 enableVibration(false)
+                setShowBadge(false)
             }
         )
     }

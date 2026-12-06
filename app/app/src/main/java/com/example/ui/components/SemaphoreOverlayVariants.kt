@@ -127,17 +127,19 @@ internal fun CompleteAnimatedOverlay(
                         color = accent,
                         maxLines = 1
                     )
-                    Text(
-                        text = "Lucro: $profitText",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                        color = if (evaluation.estimatedNetProfitBrl >= 0.0) ProfitGreen else AlertRed,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "Margem: ${"%.0f".format(evaluation.profitMarginPercent)}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary
-                    )
+                    if (config.overlayShowProfit) {
+                        Text(
+                            text = "Lucro: $profitText",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (evaluation.estimatedNetProfitBrl >= 0.0) ProfitGreen else AlertRed,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "Margem: ${"%.0f".format(evaluation.profitMarginPercent)}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                    }
                 }
 
                 // Coluna 2: Telemetria detalhada com ícones gerados
@@ -145,10 +147,17 @@ internal fun CompleteAnimatedOverlay(
                     modifier = Modifier.weight(1.1f),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    IconMetricRow(RodaHudDrawables.fuel, "R$/km", "R$ ${"%.2f".format(evaluation.earningsPerKm).replace('.', ',')}", TextPrimary)
-                    val durShort = if (durationMinutes > 0) "${durationMinutes}m" else "—"
-                    IconMetricRow(RodaHudDrawables.clock, "R$/h", if (evaluation.earningsPerHour > 0) "R$ ${"%.0f".format(evaluation.earningsPerHour)}" else "—", TextPrimary)
+                    if (config.overlayShowPerKm) {
+                        IconMetricRow(RodaHudDrawables.fuel, "R$/km", "R$ ${"%.2f".format(evaluation.earningsPerKm).replace('.', ',')}", TextPrimary)
+                    }
+                    if (config.overlayShowPerHour) {
+                        IconMetricRow(RodaHudDrawables.clock, "R$/h", if (evaluation.earningsPerHour > 0) "R$ ${"%.0f".format(evaluation.earningsPerHour)}" else "—", TextPrimary)
+                    }
+                    if (config.overlayShowPerMinute) {
+                        IconMetricRow(RodaHudDrawables.clock, "R$/min", if (evaluation.earningsPerMinute > 0) "R$ ${"%.2f".format(evaluation.earningsPerMinute).replace('.', ',')}" else "—", TextPrimary)
+                    }
                     IconMetricRow(RodaHudDrawables.car, "Embarque", "${"%.1f".format(pickupDistanceKm).replace('.', ',')} km", TextSecondary)
+                    val durShort = if (durationMinutes > 0) "${durationMinutes}m" else "—"
                     IconMetricRow(RodaHudDrawables.clock, "Viagem", "${"%.1f".format(tripDist).replace('.', ',')}km ($durShort)", TextSecondary)
                 }
 
@@ -343,11 +352,13 @@ internal fun PremiumAnimatedOverlay(
                             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold, fontSize = 26.sp),
                             color = TextPrimary
                         )
-                        Text(
-                            text = "Lucro: $profitText",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (evaluation.estimatedNetProfitBrl >= 0.0) ProfitGreen else AlertRed
-                        )
+                        if (config.overlayShowProfit) {
+                            Text(
+                                text = "Lucro: $profitText",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = if (evaluation.estimatedNetProfitBrl >= 0.0) ProfitGreen else AlertRed
+                            )
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -363,16 +374,27 @@ internal fun PremiumAnimatedOverlay(
                     }
 
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "R$ ${"%.2f".format(evaluation.earningsPerKm).replace('.', ',')}/km",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = "R$ ${"%.2f".format(evaluation.earningsPerHour).replace('.', ',')}/h",
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = TextSecondary
-                        )
+                        if (config.overlayShowPerKm) {
+                            Text(
+                                text = "R$ ${"%.2f".format(evaluation.earningsPerKm).replace('.', ',')}/km",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = TextPrimary
+                            )
+                        }
+                        if (config.overlayShowPerHour) {
+                            Text(
+                                text = "R$ ${"%.2f".format(evaluation.earningsPerHour).replace('.', ',')}/h",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = TextSecondary
+                            )
+                        }
+                        if (config.overlayShowPerMinute) {
+                            Text(
+                                text = "R$ ${"%.2f".format(evaluation.earningsPerMinute).replace('.', ',')}/min",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = TextSecondary
+                            )
+                        }
                     }
                 }
 
@@ -426,6 +448,7 @@ internal fun MinimalistBarOverlay(
     durationMinutes: Int,
     destinationText: String,
     evaluation: RideEvaluationResult,
+    config: RideEvaluationConfig,
     accent: Color,
     badgeBg: Color,
     pulseAlpha: Float,
@@ -459,19 +482,23 @@ internal fun MinimalistBarOverlay(
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                         color = TextPrimary
                     )
-                    Text(
-                        text = "R$ ${"%.2f".format(evaluation.earningsPerKm).replace('.', ',')}/km",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = accent
-                    )
+                    if (config.overlayShowPerKm) {
+                        Text(
+                            text = "R$ ${"%.2f".format(evaluation.earningsPerKm).replace('.', ',')}/km",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent
+                        )
+                    }
                 }
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = profitText,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = if (evaluation.estimatedNetProfitBrl >= 0.0) ProfitGreen else AlertRed
-                    )
+                    if (config.overlayShowProfit) {
+                        Text(
+                            text = profitText,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                            color = if (evaluation.estimatedNetProfitBrl >= 0.0) ProfitGreen else AlertRed
+                        )
+                    }
                     val durShort = if (durationMinutes > 0) "${durationMinutes}m" else "—"
                     Text(
                         text = "${"%.1f".format(pickupDistanceKm).replace('.', ',')}km • $durShort",

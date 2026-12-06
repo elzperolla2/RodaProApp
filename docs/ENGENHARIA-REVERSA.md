@@ -86,11 +86,28 @@ Classes relevantes:
   curta/longa), então a cor do card e a cor da linha não divergem.
 - O robô continua aceitando pelos mínimos absolutos; a nota visual é de mercado.
 
+## Etapa 3 — notificação única, Maps e rotas
+
+- A notificação da oferta usa **um ID fixo** (4700): a nova substitui a anterior
+  em vez de empilhar. A faixa antiga (4700–5699) é limpa uma única vez.
+- O layout expandido segue o formato do RodaPro: valor, R$/km, R$/h, avaliação,
+  embarque/destino e botões "Ver embarque"/"Ver destino".
+- Ao recusar a oferta no Maps, o app volta para a tarefa existente do Maps com
+  `getLaunchIntentForPackage` + `FLAG_ACTIVITY_BROUGHT_TO_FRONT`; não usa mais
+  `google.navigation:`, que abria o diálogo "Sair da navegação?".
+- O overlay ganhou os interruptores do RodaPro: R$/km, R$/h, lucro, R$/min,
+  vibração e lucro em percentual/reais.
+- Rota por endereço: o app tenta `POST /api/v1/geo/address-route` no painel
+  (cache + OSRM próprio) por 2 s; se falhar, usa Nominatim/Photon/OSRM públicos.
+- Referências curta/longa configuráveis (padrão 5/15 km) e critério
+  "Mínimo por km" (equivalente ao CI do RodaPro).
+- O mapa completo de cálculos está em `docs/RODAPRO-CALCULOS.md`.
+
 ## Limitações e próximos passos
 
-- As referências curta/longa do RodaPro são configuráveis; no RodaNorte elas são
-  calculadas da média 30. Expor limites e referências na tela de metas é o próximo passo.
-- Próxima etapa: toggles de R$/km, R$/h, lucro e R$/min no card, vibração, múltiplos
+- As referências curta/longa agora aparecem em Configurações > Custos & Consumo;
+  em branco, continuam sendo calculadas pela média 30.
+- Próxima etapa: média de 7 dias por plataforma, metas inteligentes, múltiplos
   overlays e silêncio de notificações (22h–7h), como no RodaPro.
 - O app analisado tem 4.536 classes declaradas e 3.119 decompiladas; 13 classes não
   puderam ser decompiladas. Nenhuma delas foi necessária para o cálculo.

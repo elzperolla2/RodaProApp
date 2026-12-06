@@ -9,8 +9,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionSpec
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -128,6 +130,34 @@ internal data class OsrmRouteResponseDto(
     @Json(name = "routes") val routes: List<OsrmRouteItemDto> = emptyList()
 )
 
+@JsonClass(generateAdapter = true)
+internal data class PanelRoutePlaceDto(
+    @Json(name = "label") val label: String? = null,
+    @Json(name = "lat") val lat: Double = 0.0,
+    @Json(name = "lon") val lon: Double = 0.0
+)
+
+@JsonClass(generateAdapter = true)
+internal data class PanelRouteInfoDto(
+    @Json(name = "distanceKm") val distanceKm: Double = 0.0,
+    @Json(name = "durationMin") val durationMin: Int = 0
+)
+
+@JsonClass(generateAdapter = true)
+internal data class PanelAddressRouteResponseDto(
+    @Json(name = "origin") val origin: PanelRoutePlaceDto? = null,
+    @Json(name = "destination") val destination: PanelRoutePlaceDto? = null,
+    @Json(name = "route") val route: PanelRouteInfoDto? = null,
+    @Json(name = "provider") val provider: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+internal data class PanelAddressRouteRequestDto(
+    @Json(name = "origin") val origin: String,
+    @Json(name = "destination") val destination: String,
+    @Json(name = "cityBias") val cityBias: String
+)
+
 /**
  * Serviço 100% gratuito (sem chave de API) para:
  *  - Geocodificação reversa via GPS (detecta rua, bairro e cidade/UF do motorista)
@@ -135,7 +165,13 @@ internal data class OsrmRouteResponseDto(
  *  - Geocodificação Endereço A -> Endereço B: Nominatim + Photon/Komoot (fallback)
  *  - Roteamento viário real: OSRM Project + OSM.de OSRM (fallback) + estimativa urbana
  */
-class FreeRouteCalculatorService {
+class FreeRouteCalculatorService(
+    /**
+     * URL HTTPS do painel. Quando existe, a rota por endereço tenta primeiro
+     * /api/v1/geo/address-route, que usa cache no SQLite e OSRM próprio.
+     */
+    private val panelBaseUrlProvider: suspend () -> String? = { null }
+) {
 
     private val moshi: Moshi = Moshi.Builder()
         .addLast(KotlinJsonAdapterFactory())
@@ -146,6 +182,14 @@ class FreeRouteCalculatorService {
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
+
+    private val panelOkHttp: OkHttpClient = okHttp.newBuilder()
+        .connectTimeout(2, TimeUnit.SECONDS)
+        .readTimeout(2, TimeUnit.SECONDS)
+        .callTimeout(2, TimeUnit.SECONDS)
+        .build()
+
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     private val cityCenterCache = ConcurrentHashMap<String, GeoPoint>()
 
@@ -196,6 +240,12 @@ class FreeRouteCalculatorService {
         }
 
         try {
+            // Caminho rápido: painel + OSRM próprio/cache. Se não responder em
+            // 2 s, cai nas APIs públicas abaixo sem travar a tela.
+            queryPanelAddressRoute(cleanOrigin, cleanDest, defaultCityBias)?.let {
+                return@withContext it
+            }
+
             // Determina centro geográfico da cidade do motorista para priorizar resultados da região
             val focusCenter: GeoPoint? = when {
                 focusLatitude != null && focusLongitude != null ->
@@ -265,6 +315,53 @@ class FreeRouteCalculatorService {
                 e.localizedMessage ?: "Erro inesperado ao calcular a rota."
             )
         }
+    }
+
+    private suspend fun queryPanelAddressRoute(
+        origin: String,
+        destination: String,
+        cityBias: String
+    ): RouteCalculationResult.Success? = withContext(Dispatchers.IO) {
+        val baseUrl = runCatching { panelBaseUrlProvider() }
+            .getOrNull()
+            ?.trim()
+            ?.trimEnd('/')
+            ?.takeIf { it.startsWith("https://", ignoreCase = true) }
+            ?: return@withContext null
+
+        val payload = moshi.adapter(PanelAddressRouteRequestDto::class.java).toJson(
+            PanelAddressRouteRequestDto(
+                origin = origin,
+                destination = destination,
+                cityBias = cityBias
+            )
+        )
+        val request = Request.Builder()
+            .url("$baseUrl/api/v1/geo/address-route")
+            .header("Accept", "application/json")
+            .post(payload.toRequestBody(jsonMediaType))
+            .build()
+
+        runCatching {
+            panelOkHttp.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body?.string().orEmpty()
+                val parsed = moshi.adapter(PanelAddressRouteResponseDto::class.java)
+                    .fromJson(body)
+                    ?: return@use null
+                val route = parsed.route ?: return@use null
+                val distance = route.distanceKm
+                if (distance <= 0.0) return@use null
+                RouteCalculationResult.Success(
+                    originLabel = parsed.origin?.label?.takeIf { it.isNotBlank() } ?: origin,
+                    destinationLabel = parsed.destination?.label?.takeIf { it.isNotBlank() } ?: destination,
+                    distanceKm = distance,
+                    durationMinutes = route.durationMin.coerceAtLeast(1),
+                    providerLabel = parsed.provider?.takeIf { it.isNotBlank() }
+                        ?: "RodaNorte/OSRM (cache)"
+                )
+            }
+        }.getOrNull()
     }
 
     private fun geocodeAddress(

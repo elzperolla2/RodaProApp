@@ -98,8 +98,13 @@ fun RidesScreen(
             .distinctBy { it.id }
             .sortedByDescending { it.timestampMillis }
     }
-    val smartBaseline = remember(allDetectedRides) {
-        SmartRideAdvisor.baseline(allDetectedRides)
+    val smartBaseline = remember(allDetectedRides, uiState.overlayRobotConfig) {
+        val config = uiState.overlayRobotConfig
+        SmartRideAdvisor.baseline(
+            rides = allDetectedRides,
+            shortMaxKm = config.shortMaxKm,
+            longMinKm = config.longMinKm
+        )
     }
 
     LaunchedEffect(uiState.feedbackMessage) {

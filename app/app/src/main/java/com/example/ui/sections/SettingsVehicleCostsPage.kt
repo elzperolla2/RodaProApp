@@ -172,6 +172,24 @@ fun SettingsVehicleCostsPage(
     var depreciation by remember(profile) {
         mutableStateOf(profile?.depreciationPerKmBrl?.takeIf { it > 0.0 }?.let { costInput(it) }.orEmpty())
     }
+    var shortMaxKm by remember(config?.shortMaxKm) {
+        mutableStateOf(costInput(config?.shortMaxKm ?: 5.0, 1))
+    }
+    var longMinKm by remember(config?.longMinKm) {
+        mutableStateOf(costInput(config?.longMinKm ?: 15.0, 1))
+    }
+    var shortRefKm by remember(config?.shortReferencePerKm) {
+        mutableStateOf(costInput(config?.shortReferencePerKm ?: 0.0))
+    }
+    var longRefKm by remember(config?.longReferencePerKm) {
+        mutableStateOf(costInput(config?.longReferencePerKm ?: 0.0))
+    }
+    var shortRefHour by remember(config?.shortReferencePerHour) {
+        mutableStateOf(costInput(config?.shortReferencePerHour ?: 0.0, 0))
+    }
+    var longRefHour by remember(config?.longReferencePerHour) {
+        mutableStateOf(costInput(config?.longReferencePerHour ?: 0.0, 0))
+    }
 
     var activeTab by rememberSaveable { mutableStateOf(CostTab.FUEL) }
 
@@ -610,6 +628,102 @@ fun SettingsVehicleCostsPage(
                                     )
                                 )
                             }
+                        }
+
+                        Text(
+                            text = "REFERÊNCIA CURTA / LONGA",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.1.sp
+                            ),
+                            color = TextSecondary
+                        )
+                        Text(
+                            text = "Deixe R$ em branco para o app calcular pela média das últimas 30 corridas.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CostLabeledField(
+                                label = "Curta até (km)",
+                                value = shortMaxKm,
+                                onValueChange = { shortMaxKm = it },
+                                placeholder = "5",
+                                keyboardType = KeyboardType.Decimal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            CostLabeledField(
+                                label = "Longa a partir (km)",
+                                value = longMinKm,
+                                onValueChange = { longMinKm = it },
+                                placeholder = "15",
+                                keyboardType = KeyboardType.Decimal,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CostLabeledField(
+                                label = "Curta R$/km",
+                                value = shortRefKm,
+                                onValueChange = { shortRefKm = it },
+                                placeholder = "auto",
+                                keyboardType = KeyboardType.Decimal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            CostLabeledField(
+                                label = "Longa R$/km",
+                                value = longRefKm,
+                                onValueChange = { longRefKm = it },
+                                placeholder = "auto",
+                                keyboardType = KeyboardType.Decimal,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CostLabeledField(
+                                label = "Curta R$/h",
+                                value = shortRefHour,
+                                onValueChange = { shortRefHour = it },
+                                placeholder = "auto",
+                                keyboardType = KeyboardType.Decimal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            CostLabeledField(
+                                label = "Longa R$/h",
+                                value = longRefHour,
+                                onValueChange = { longRefHour = it },
+                                placeholder = "auto",
+                                keyboardType = KeyboardType.Decimal,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                val shortMax = parseCostNumber(shortMaxKm).coerceIn(1.0, 30.0)
+                                val longMin = parseCostNumber(longMinKm)
+                                    .coerceIn(shortMax + 0.1, 80.0)
+                                onUpdateOverlayConfig {
+                                    it.copy(
+                                        shortMaxKm = shortMax,
+                                        longMinKm = longMin,
+                                        shortReferencePerKm = parseCostNumber(shortRefKm).coerceIn(0.0, 50.0),
+                                        longReferencePerKm = parseCostNumber(longRefKm).coerceIn(0.0, 50.0),
+                                        shortReferencePerHour = parseCostNumber(shortRefHour).coerceIn(0.0, 500.0),
+                                        longReferencePerHour = parseCostNumber(longRefHour).coerceIn(0.0, 500.0)
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .testTag("settings_save_references_button"),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CostYellow,
+                                contentColor = CostScreenBg
+                            )
+                        ) {
+                            Text("Salvar referências", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                         }
                     }
                 }
