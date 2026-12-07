@@ -429,7 +429,6 @@ fun SettingsScreen(
                 }
 
                 item {
-                    val runtime = uiState.robotRuntime
                     RodaNorteCard(modifier = Modifier.testTag("settings_robot_card")) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -488,20 +487,25 @@ fun SettingsScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                    }
+                }
 
-                        SettingsTabStrip(
-                            tabs = listOf("Plataformas", "Regras", "Log"),
-                            selectedIndex = robotTab,
-                            onSelect = { robotTab = it },
-                            testTagPrefix = "settings_robot_tab"
-                        )
+            // Abas fora do card: cada aba vira um item próprio, sem card
+            // gigante aninhado (auditoria 286 -> 287).
+            item {
+                SettingsTabStrip(
+                    tabs = listOf("Plataformas", "Regras", "Log"),
+                    selectedIndex = robotTab,
+                    onSelect = { robotTab = it },
+                    testTagPrefix = "settings_robot_tab"
+                )
+            }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        if (robotTab == 0) {
-                            Text(
-                                "Escolha por app: AUTO (toca e aceita sozinho + Hard-Lock) ou MANUAL (exibe semáforo e detecta aceite).",
+            if (robotTab == 0) {
+                item {
+                    RodaNorteCard(modifier = Modifier.testTag("settings_robot_platforms_card")) {
+                        Text(
+                            "Escolha por app: AUTO (toca e aceita sozinho + Hard-Lock) ou MANUAL (exibe semáforo e detecta aceite).",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextMuted
                             )
@@ -571,31 +575,23 @@ fun SettingsScreen(
                                     }
                                 }
                             }
-                        }
+                    }
+                }
+            }
 
-                        if (robotTab == 1) {
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = MidnightBg,
-                                border = BorderStroke(1.dp, BorderNavy),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        "FILTRO DE ACEITE DO ROBÔ",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = TextSecondary
-                                    )
-                                    Text(
-                                        "A classificação e as faixas de R$/km ficam em Custos e Avaliação. Aqui o robô pode exigir uma nota mínima e limites próprios, mais rígidos que a central.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextMuted
-                                    )
-                                }
-                            }
+            if (robotTab == 1) {
+                item {
+                    RodaNorteCard(modifier = Modifier.testTag("settings_robot_rules_card")) {
+                        Text(
+                            "FILTRO DE ACEITE DO ROBÔ",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = TextSecondary
+                        )
+                        Text(
+                            "A classificação e as faixas de R$/km ficam em Custos e Avaliação. Aqui o robô pode exigir uma nota mínima e limites próprios, mais rígidos que a central.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted
+                        )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
                                 "NOTA MÍNIMA PARA ACEITE",
@@ -731,13 +727,21 @@ fun SettingsScreen(
                                 onCheckedChange = { requireCompleteDataDraft = it },
                                 modifier = Modifier.testTag("robot_require_complete_data")
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                "REGRAS POR PLATAFORMA",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TextSecondary
-                            )
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    }
+                }
+            }
+
+            // Regras por plataforma em card próprio (auditoria 286 -> 287).
+            if (robotTab == 1) {
+                item {
+                    RodaNorteCard(modifier = Modifier.testTag("settings_robot_platform_rules_card")) {
+                        Text(
+                            "REGRAS POR PLATAFORMA",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = TextSecondary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PlatformCatalog.allSpecs.forEach { spec ->
                                     FilterChip(
                                         selected = selectedPlatformId == spec.id,
@@ -817,9 +821,16 @@ fun SettingsScreen(
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Button(
-                                onClick = {
+                    }
+                }
+            }
+
+            // Salvar único: grava filtro central + regra da plataforma na
+            // mesma chamada de antes — agora como item próprio, fora do card.
+            if (robotTab == 1) {
+                item {
+                    Button(
+                        onClick = {
                                     onUpdateOverlayConfig { curr ->
                                         curr.copy(
                                             robotBlockBadNeighborhood = blockBadNeighborhoodDraft,
@@ -863,9 +874,14 @@ fun SettingsScreen(
                                     softWrap = false
                                 )
                             }
-                        }
-                        if (robotTab == 2) {
-                            if (runtime.captureEvents.isEmpty()) {
+                }
+            }
+
+            if (robotTab == 2) {
+                item {
+                    RodaNorteCard(modifier = Modifier.testTag("settings_robot_log_card")) {
+                        val runtime = uiState.robotRuntime
+                        if (runtime.captureEvents.isEmpty()) {
                                 Text(
                                     text = "Nenhuma captura registrada ainda. A leitura automática funciona sempre que autorizada pelo ADM.",
                                     style = MaterialTheme.typography.bodySmall,
