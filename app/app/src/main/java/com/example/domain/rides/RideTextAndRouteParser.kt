@@ -111,6 +111,11 @@ class RideTextAndRouteParser {
             """(\d+)\s*min(?:utos?)?\s*\(\s*R\$\s*[\d.,]+\s*/\s*min\s*\)""",
             RegexOption.IGNORE_CASE
         )
+        // inDrive marca a distância de busca com "~": "~570 m", "~4,6 km".
+        private val IND_TILDE_DIST_REGEX = Regex(
+            """~\s*(\d+(?:[.,]\d+)?)\s*(km|quil[oô]metros?|metros?|m(?![a-zA-Z/]))""",
+            RegexOption.IGNORE_CASE
+        )
         private val PASSENGER_RATING_REGEX = Regex(
             """(?:[★⭐]\s*([345][.,]\d{1,2})|([345][.,]\d{1,2})\s*[★⭐]|nota\s*:?\s*([345][.,]\d{1,2}))""",
             RegexOption.IGNORE_CASE
@@ -232,11 +237,15 @@ class RideTextAndRouteParser {
         val spec = PlatformCatalog.forPackage(sourcePackage)
         val platform = spec?.platform ?: detectPlatform(sourcePackage, joined)
         val isRapidocar = spec?.id == "rapidocar" || platform == RidePlatform.RAPIDOC
+        val isIndrive = spec?.id == "indrive" || platform == RidePlatform.INDRIVE
 
-        val baseOffer = if (isRapidocar) {
-            parseRapidocar(cleanNodes, joined, platform) ?: parseGeneric(cleanNodes, joined, platform)
-        } else {
-            parseGeneric(cleanNodes, joined, platform)
+        val baseOffer = when {
+            isRapidocar ->
+                parseRapidocar(cleanNodes, joined, platform) ?: parseGeneric(cleanNodes, joined, platform)
+            isIndrive ->
+                parseIndrive(cleanNodes, joined, platform) ?: parseGeneric(cleanNodes, joined, platform)
+            else ->
+                parseGeneric(cleanNodes, joined, platform)
         } ?: return null
 
         val passengerRating = extractPassengerRating(cleanNodes)
@@ -353,6 +362,115 @@ class RideTextAndRouteParser {
         } else {
             offer.copy(durationMinutes = 0, etaEstimated = false)
         }
+    }
+
+    /**
+     * Parser específico do inDrive.
+     *
+     * O card do inDrive escreve a distância até o passageiro com "~" na
+     * frente ("~570 m", "~4,6 km"), logo acima do valor da oferta. Antes
+     * desse marcador o número caía na regra genérica "primeira distância =
+     * embarque quando há duas, senão viagem" e acabava gravado como
+     * VIAGEM — o card do RodaNorte mostrava "Embarque 0,0 km" e o R$/km
+     * era calculado sobre a distância de busca.
+     *
+     * A distância da viagem normalmente só existe no mapa (não é texto
+     * acessível); quando aparece (ex.: "9,0 km"), é usada como viagem. Sem
+     * ela a oferta fica com viagem 0 e o motor marca a avaliação como
+     * INCOMPLETA em vez de inventar nota.
+     */
+    private fun parseIndrive(
+        nodes: List<String>,
+        joinedRawText: String,
+        platform: RidePlatform
+    ): ParsedRideOffer? {
+        // Marcadores A/B do inDrive às vezes vêm grudados no endereço
+        // ("A Avenida..."). Remove para o extrator de rota funcionar.
+        val normalized = nodes.map { raw ->
+            if (raw.length > 2 && (raw.startsWith("A ") || raw.startsWith("B "))) {
+                raw.substring(2).trim()
+            } else {
+                raw
+            }
+        }
+
+        // 1) Embarque: a distância com "~" na frente.
+        var pickupKm = 0.0
+        var pickupToken: String? = null
+        for (node in normalized) {
+            val m = IND_TILDE_DIST_REGEX.find(node) ?: continue
+            val num = m.groupValues[1].replace(",", ".").toDoubleOrNull() ?: continue
+            pickupKm = toKm(num, m.groupValues[2].lowercase())
+            if (pickupKm > 0.0) {
+                pickupToken = m.value
+                break
+            }
+        }
+        if (pickupKm <= 0.0) {
+            // Sem o "~" (algum aparelho entrega o til separado): no card do
+            // inDrive a primeira distância em texto é a de busca.
+            outer@ for (node in normalized) {
+                val cleaned = node.replace(RATE_VALUE_REGEX, " ")
+                if (cleaned.contains("km/h", ignoreCase = true) ||
+                    cleaned.contains("/km", ignoreCase = true)
+                ) {
+                    continue
+                }
+                for (m in DIST_REGEX.findAll(cleaned)) {
+                    val num = m.groupValues[1].replace(",", ".").toDoubleOrNull() ?: continue
+                    val km = toKm(num, m.groupValues[2].lowercase())
+                    if (km in 0.02..250.0) {
+                        pickupKm = km
+                        break@outer
+                    }
+                }
+            }
+            if (pickupKm <= 0.0) return null
+        }
+
+        // 2) Tarifa: primeiro "R$" do card é a oferta do passageiro
+        // ("R$ 15"); chips de sugestão ("R$ 17", "R$ 18") vêm depois.
+        val fare = extractFareFromNodes(normalized, maxCap = MAX_VALID_FARE_BRL) ?: return null
+
+        // 3) Viagem: qualquer OUTRA distância que não seja o embarque
+        // (ex.: etiqueta "9,0 km" do mapa, quando o mapa expõe texto).
+        var tripKm = 0.0
+        var totalMin = 0
+        for (node in normalized) {
+            val withoutPickup = pickupToken?.let { node.replace(it, " ") } ?: node
+            val cleanedForDistance = withoutPickup.replace(RATE_VALUE_REGEX, " ")
+            if (!cleanedForDistance.contains("km/h", ignoreCase = true) &&
+                !cleanedForDistance.contains("/km", ignoreCase = true)
+            ) {
+                DIST_REGEX.findAll(cleanedForDistance).forEach { m ->
+                    val num = m.groupValues[1].replace(",", ".").toDoubleOrNull() ?: return@forEach
+                    val km = toKm(num, m.groupValues[2].lowercase())
+                    // Igual ao embarque é eco do mesmo número (balão do mapa).
+                    if (km in 0.02..250.0 && kotlin.math.abs(km - pickupKm) > 0.02) {
+                        tripKm = maxOf(tripKm, km)
+                    }
+                }
+            }
+            if (!node.contains("/min", ignoreCase = true)) {
+                MIN_REGEX.findAll(node).forEach { m ->
+                    val mins = m.groupValues[1].toIntOrNull() ?: 0
+                    if (mins in 1..360) totalMin += mins
+                }
+            }
+        }
+
+        val (origin, destination) = extractOriginAndDestination(normalized)
+
+        return ParsedRideOffer(
+            platform = platform,
+            fareBrl = fare,
+            pickupDistanceKm = pickupKm,
+            tripDistanceKm = tripKm,
+            durationMinutes = totalMin,
+            originText = origin,
+            destinationText = destination,
+            rawText = joinedRawText
+        )
     }
 
     private fun parseRapidocar(

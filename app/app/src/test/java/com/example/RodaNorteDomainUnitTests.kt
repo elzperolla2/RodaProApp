@@ -37,6 +37,7 @@ import com.example.domain.financial.PerformanceCalendarEngine
 import com.example.domain.rides.EnrouteDecisionEngine
 import com.example.domain.rides.EnroutePoint
 import com.example.domain.rides.EvaluationCriterion
+import com.example.domain.rides.EvaluationDataQuality
 import com.example.domain.rides.ParsedRideOffer
 import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.RideRecordState
@@ -2559,6 +2560,118 @@ class RodaNorteDomainUnitTests {
         assertEquals(2.35, metrics.perKm, 0.01)
         assertEquals(76.48, metrics.perHour, 0.01)
         assertTrue(metrics.reason.contains("embarque", ignoreCase = true))
+    }
+
+    @Test
+    fun `indrive pickup distance uses tilde marker and not the suggestion chips`() {
+        val parser = RideTextAndRouteParser()
+        // Formato literal do card do inDrive (print de 07/12/2026, R$ 15).
+        val nodes = listOf(
+            "Online",
+            "~570 m",
+            "R$ 15",
+            "Kel",
+            "4.86",
+            "(11)",
+            "Agora mesmo",
+            "A Avenida Transcontinental 1853",
+            "(Riachuelo)",
+            "B Rua Antônio Gomes de Amorim, 4393 (Ji-Paraná, RO)",
+            "PIX",
+            "Aceitar por R$ 15",
+            "Ofereça sua tarifa",
+            "R$ 17",
+            "R$ 18",
+            "Pular"
+        )
+        val offer = parser.parseNodes(nodes, "sinet.startup.inDriver")
+        assertNotNull(offer)
+        assertEquals(RidePlatform.INDRIVE, offer!!.platform)
+        // "~570 m" é a distância de busca do passageiro, não a viagem.
+        assertEquals(0.57, offer.pickupDistanceKm, 0.001)
+        // A tarifa é o primeiro R$ do card, nunca os chips R$ 17 / R$ 18.
+        assertEquals(15.0, offer.fareBrl, 0.01)
+        // O inDrive não expõe a viagem como texto: fica 0 (não inventa).
+        assertEquals(0.0, offer.tripDistanceKm, 0.001)
+        assertTrue(offer.originText.contains("Avenida Transcontinental", ignoreCase = true))
+        assertTrue(offer.destinationText.contains("Rua Antônio Gomes de Amorim", ignoreCase = true))
+        // Sem tempo no card, o ETA é estimado.
+        assertTrue(offer.etaEstimated)
+    }
+
+    @Test
+    fun `indrive pickup with comma kilometers keeps passenger fare`() {
+        val parser = RideTextAndRouteParser()
+        // Print de 05/12: "~4,6 km" com vírgula decimal e oferta R$ 26.
+        val nodes = listOf(
+            "Online",
+            "~4,6 km",
+            "R$ 26",
+            "stefani",
+            "4.79",
+            "(48)",
+            "Agora mesmo",
+            "A Avenida Padre Ângelo Cerri 488 (Casa Preta)",
+            "B Rua Cedro, 1280 (Nova Brasília, Ji-Paraná - RO)"
+        )
+        val offer = parser.parseNodes(nodes, "sinet.startup.inDriver")
+        assertNotNull(offer)
+        assertEquals(4.6, offer!!.pickupDistanceKm, 0.01)
+        assertEquals(26.0, offer.fareBrl, 0.01)
+        assertEquals(0.0, offer.tripDistanceKm, 0.001)
+        assertTrue(offer.originText.contains("Padre Ângelo Cerri"))
+        assertTrue(offer.destinationText.contains("Rua Cedro"))
+    }
+
+    @Test
+    fun `indrive map label becomes trip when exposed as text`() {
+        val parser = RideTextAndRouteParser()
+        val nodes = listOf(
+            "Pedido de viagem",
+            "9,0 km",
+            "~570 m",
+            "R$ 15",
+            "Kel",
+            "4.86",
+            "(11)",
+            "Agora mesmo",
+            "A Avenida Transcontinental 1853",
+            "(Riachuelo)",
+            "B Rua Antônio Gomes de Amorim, 4393 (Ji-Paraná, RO)",
+            "PIX"
+        )
+        val offer = parser.parseNodes(nodes, "sinet.startup.inDriver")
+        assertNotNull(offer)
+        assertEquals(0.57, offer!!.pickupDistanceKm, 0.001)
+        // Etiqueta do mapa, quando o aparelho expõe, é a viagem.
+        assertEquals(9.0, offer.tripDistanceKm, 0.01)
+    }
+
+    @Test
+    fun `indrive offer without trip distance is evaluated as incomplete`() {
+        val engine = RideEvaluationEngine()
+        val offer = ParsedRideOffer(
+            platform = RidePlatform.INDRIVE,
+            fareBrl = 15.0,
+            pickupDistanceKm = 0.634,
+            tripDistanceKm = 0.0,
+            durationMinutes = 1,
+            originText = "Avenida Transcontinental 1853",
+            destinationText = "Rua Antônio Gomes de Amorim, 4393"
+        )
+        val result = engine.evaluateOffer(
+            offer = offer,
+            config = RideEvaluationConfig(),
+            fuelCostPerKmBrl = 0.60,
+            maintenanceCostPerKmBrl = 0.10,
+            dailyFixedCostPerRideBrl = 0.0,
+            neighborhoodRules = emptyList(),
+            fixedCostPerHourBrl = 0.0
+        )
+        // Sem viagem informada a avaliação é INCOMPLETA e a nota não passa
+        // de MÉDIA: nunca mais R$ 23,66/km "EXTRAORDINÁRIA" sobre a busca.
+        assertEquals(EvaluationDataQuality.INCOMPLETA, result.dataQuality)
+        assertTrue(result.semaphoreGrade.ordinal <= SemaphoreGrade.MEDIA.ordinal)
     }
 
     @Test

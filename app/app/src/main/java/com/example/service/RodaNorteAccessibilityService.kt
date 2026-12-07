@@ -1026,7 +1026,19 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         val shownRate = offer.displayedRatePerKm
             ?.let { " • card R$ ${"%.2f".format(it)}/km" }
             .orEmpty()
-        return " • emb ${"%.1f".format(offer.pickupDistanceKm)} km / viagem ${"%.1f".format(offer.tripDistanceKm)} km • R$ ${"%.2f".format(perKm)}/km$shownRate"
+        val pickupMissing = if (offer.pickupDistanceKm <= 0.0) {
+            // A plataforma não expôs (ou o leitor não achou) a distância de
+            // embarque. Anexa o texto bruto para o motorista ver no Log do
+            // Robô exatamente o que o card da plataforma entregou.
+            val raw = offer.rawNodes.takeIf { it.isNotEmpty() }
+                ?.joinToString(" | ")
+                ?: offer.rawText.replace('\n', ' ')
+            val excerpt = raw.trim().take(140)
+            if (excerpt.isBlank()) "" else " • EMBARQUE NÃO LIDO — texto: $excerpt"
+        } else {
+            ""
+        }
+        return " • emb ${"%.1f".format(offer.pickupDistanceKm)} km / viagem ${"%.1f".format(offer.tripDistanceKm)} km • R$ ${"%.2f".format(perKm)}/km$shownRate$pickupMissing"
     }
 
     /**

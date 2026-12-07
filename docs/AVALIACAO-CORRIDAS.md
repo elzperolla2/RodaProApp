@@ -194,6 +194,13 @@ Detalhes de endpoints e limitações: `docs/SINCRONIZACAO-BACKUP.md`.
 ## 10. Limitações conhecidas
 
 - Tempo de embarque é estimado a 30 km/h quando o card não separa as pernas.
+- **inDrive**: o card escreve a distância de busca com "~" ("~570 m",
+  "~4,6 km") e não expõe a distância da viagem como texto (só no mapa).
+  O parser lê o "~" como embarque; a viagem fica 0 e a avaliação nasce
+  INCOMPLETA, com nota limitada a MÉDIA — o R$/km nunca é calculado como
+  se a distância de busca fosse a viagem. Se o aparelho expuser a
+  etiqueta do mapa (ex.: "9,0 km"), ela é usada como viagem e a avaliação
+  completa normalmente.
 - O histórico é reclassificado com a configuração atual.
 - A restauração não mescla banco não vazio; nesse caso é ignorada para evitar
   duplicação.

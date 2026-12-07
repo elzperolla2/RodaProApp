@@ -456,7 +456,12 @@ class RideEvaluationEngine {
         val hasTime = totalMinutes > 0
 
         val dataQuality = when {
-            !hasDistance || !hasTime || offer.pickupDistanceKm <= 0.0 ->
+            !hasDistance || !hasTime ||
+                offer.pickupDistanceKm <= 0.0 ||
+                // Plataformas como o inDrive escondem a distância da viagem
+                // no mapa. Sem ela a nota nasce INCOMPLETA: nunca calculamos
+                // R$/km só sobre a distância de busca como se fosse viagem.
+                offer.tripDistanceKm <= 0.0 ->
                 EvaluationDataQuality.INCOMPLETA
             timeEstimated -> EvaluationDataQuality.ESTIMADA
             else -> EvaluationDataQuality.COMPLETA
