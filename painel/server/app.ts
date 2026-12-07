@@ -150,6 +150,103 @@ function parseStoredSnapshot(json: string): unknown {
   }
 }
 
+function isoToMillis(value: unknown): number {
+  const parsed = Date.parse(String(value || ''));
+  return Number.isFinite(parsed) ? parsed : Date.now();
+}
+
+/** Corrida do painel no formato aceito pelo snapshot do app. */
+function snapshotRideFromPanelRow(
+  driverId: string,
+  row: Record<string, unknown>
+): Record<string, unknown> {
+  const state = String(row.ride_state || 'REGISTRADA').toUpperCase();
+  return {
+    id: Number(row.local_id || 0),
+    driverId,
+    journeyId: row.journey_local_id == null ? null : Number(row.journey_local_id),
+    platform: String(row.platform || 'OUTRA'),
+    grossAmount: Number(row.gross_amount || 0),
+    platformFeeAmount: Number(row.platform_fee || 0),
+    netPlatformAmount: Number(row.net_amount || 0),
+    distanceKm: Number(row.distance_km || 0),
+    durationMinutes: Number(row.duration_min || 0),
+    pickupDistanceKm: Number(row.pickup_dist_km || 0),
+    originText: String(row.origin_text || ''),
+    destinationText: String(row.destination_text || ''),
+    originNeighborhood: String(row.origin_neighborhood || ''),
+    destinationNeighborhood: String(row.destination_neighborhood || ''),
+    destinationRisk: String(row.destination_risk || 'DESCONHECIDO'),
+    qualityRating: String(row.quality_rating || 'MEDIA'),
+    autoAcceptedByRobot: Boolean(row.auto_accepted),
+    estimatedCostBrl: Number(row.estimated_cost || 0),
+    estimatedNetProfitBrl: Number(row.net_profit || 0),
+    notes: String(row.notes || ''),
+    captureSource: String(row.capture_source || 'AUTO_CAPTURE'),
+    rideState: state === 'TOCADA' ? 'TOCADA' : 'REGISTRADA',
+    syncStatus: 'SYNCED',
+    timestampMillis: isoToMillis(row.captured_at)
+  };
+}
+
+/**
+ * Devolve ao snapshot as ofertas TOCADAS de turnos que continuam abertos.
+ * Elas só devem desaparecer do app quando o motorista encerra o turno; até
+ * lá fazem parte do histórico e precisam voltar numa reinstalação.
+ */
+function mergeOpenShiftTouchedRides(
+  db: RodaDb,
+  driverId: string,
+  snapshot: unknown
+): unknown {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return snapshot;
+  const snap = snapshot as Record<string, unknown>;
+  const journeys = Array.isArray(snap.journeys)
+    ? (snap.journeys as Array<Record<string, unknown>>)
+    : [];
+  const openIds = Array.from(
+    new Set(
+      journeys
+        .filter(
+          (j) =>
+            (j.status === 'ACTIVE' || j.status === 'PAUSED') &&
+            j.endedAtMillis == null
+        )
+        .map((j) => Number(j.id))
+        .filter((id) => Number.isFinite(id) && id > 0)
+    )
+  );
+  if (openIds.length === 0) return snapshot;
+  const rides = Array.isArray(snap.rides)
+    ? (snap.rides as Array<Record<string, unknown>>)
+    : [];
+  const known = new Set(rides.map((r) => Number(r.id)));
+  const placeholders = openIds.map(() => '?').join(',');
+  const rows = db
+    .prepare(
+      `SELECT local_id, platform, gross_amount, platform_fee, net_amount,
+              distance_km, duration_min, pickup_dist_km, origin_text,
+              destination_text, origin_neighborhood, destination_neighborhood,
+              destination_risk, quality_rating, auto_accepted, captured_at,
+              journey_local_id, estimated_cost, net_profit, notes,
+              capture_source, ride_state
+         FROM rides
+        WHERE driver_id = ?
+          AND ride_state = 'TOCADA'
+          AND journey_local_id IN (${placeholders})`
+    )
+    .all(driverId, ...openIds) as Array<Record<string, unknown>>;
+  if (rows.length === 0) return snapshot;
+  for (const row of rows) {
+    const id = Number(row.local_id || 0);
+    if (known.has(id)) continue;
+    rides.push(snapshotRideFromPanelRow(driverId, row));
+    known.add(id);
+  }
+  snap.rides = rides;
+  return snap;
+}
+
 /**
  * Decodifica uma imagem base64 validando tamanho e assinatura real do arquivo
  * (magic bytes). Impede upload de HTML/SVG/executáveis disfarçados de imagem.
@@ -5622,10 +5719,22 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
                   capture_source
              FROM rides
             WHERE driver_id = ?
-              AND (ride_state = 'REGISTRADA' OR COALESCE(status, 'aceita') = 'aceita')
+              AND (
+                ride_state = 'REGISTRADA'
+                OR COALESCE(status, 'aceita') = 'aceita'
+                OR (
+                  ride_state = 'TOCADA'
+                  AND journey_local_id IN (
+                    SELECT local_id FROM journeys
+                     WHERE driver_id = ?
+                       AND status IN ('ACTIVE', 'PAUSED')
+                       AND ended_at IS NULL
+                  )
+                )
+              )
             ORDER BY captured_at ASC`
         )
-        .all(driverId) as Array<Record<string, unknown>>;
+        .all(driverId, driverId) as Array<Record<string, unknown>>;
       const journeys = db
         .prepare(
           `SELECT local_id, status, start_odometer, end_odometer, distance_km,
@@ -5660,32 +5769,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
             syncStatus: 'SYNCED',
             distanceSource: 'ODOMETRO'
           })),
-          rides: rides.map((r) => ({
-            id: Number(r.local_id || 0),
-            driverId,
-            journeyId: r.journey_local_id == null ? null : Number(r.journey_local_id),
-            platform: String(r.platform || 'OUTRA'),
-            grossAmount: Number(r.gross_amount || 0),
-            platformFeeAmount: Number(r.platform_fee || 0),
-            netPlatformAmount: Number(r.net_amount || 0),
-            distanceKm: Number(r.distance_km || 0),
-            durationMinutes: Number(r.duration_min || 0),
-            pickupDistanceKm: Number(r.pickup_dist_km || 0),
-            originText: String(r.origin_text || ''),
-            destinationText: String(r.destination_text || ''),
-            originNeighborhood: String(r.origin_neighborhood || ''),
-            destinationNeighborhood: String(r.destination_neighborhood || ''),
-            destinationRisk: String(r.destination_risk || 'DESCONHECIDO'),
-            qualityRating: String(r.quality_rating || 'MEDIA'),
-            autoAcceptedByRobot: Boolean(r.auto_accepted),
-            estimatedCostBrl: Number(r.estimated_cost || 0),
-            estimatedNetProfitBrl: Number(r.net_profit || 0),
-            notes: String(r.notes || ''),
-            captureSource: String(r.capture_source || 'AUTO_CAPTURE'),
-            rideState: 'REGISTRADA',
-            syncStatus: 'SYNCED',
-            timestampMillis: millis(r.captured_at)
-          })),
+          rides: rides.map((r) => snapshotRideFromPanelRow(driverId, r)),
           fuelings: fuelings.map((f) => ({
             id: Number(f.local_id || 0),
             driverId,
@@ -5717,7 +5801,13 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     return res.json({
       schemaVersion: row.schema_version,
       reason: row.reason,
-      snapshot: parseStoredSnapshot(row.snapshot_json),
+      // Mesmo com snapshot antigo gravado, o painel devolve as TOCADAS do
+      // turno aberto: o app nunca deve "perder" o histórico por reinstalação.
+      snapshot: mergeOpenShiftTouchedRides(
+        db,
+        req.appUser!.sub,
+        parseStoredSnapshot(row.snapshot_json)
+      ),
       clientUpdatedAt: row.client_updated_at,
       updatedAt: row.updated_at,
     });

@@ -88,8 +88,9 @@ data class DetectedOfferOutcome(
 )
 
 /**
- * Snapshot versionado da conta. Só leva corridas REGISTRADAS: ofertas TOCADAS
- * ficam no painel como base de aprendizado e não voltam na restauração.
+ * Snapshot versionado da conta. Enquanto o turno está aberto, leva também as
+ * ofertas TOCADAS: elas fazem parte do histórico da sessão e precisam voltar
+ * numa reinstalação. Só saem do pacote quando o turno é encerrado.
  */
 data class AccountSnapshot(
     val schemaVersion: Int = 1,
@@ -654,6 +655,10 @@ class DriverOperationsRepository(
         val rideId = rideDao.insertRide(entity)
         if (savedState == RideRecordState.REGISTRADA) {
             markBackupPending("auto_ride")
+        } else {
+            // TOCADA também entra no próximo snapshot: se o app for
+            // desinstalado com o turno aberto, ela precisa voltar.
+            markBackupPending("touched_ride")
         }
         // Toda oferta detectada sobe para o painel, aceita ou não. O envio é
         // assíncrono para não atrasar o card/overlay; a promoção depois
@@ -1103,11 +1108,20 @@ class DriverOperationsRepository(
     }
 
     suspend fun buildAccountSnapshot(driverId: String): AccountSnapshot {
-        val registeredRides = rideDao.getAllRidesOnce(driverId)
-            .filter { it.rideState == RideRecordState.REGISTRADA.name }
+        val journeys = journeyDao.getAllJourneysOnce(driverId)
+        // Ofertas tocadas só são limpas no encerramento do turno. Enquanto
+        // houver turno aberto elas pertencem ao estado da conta e precisam
+        // sobreviver a desinstalação/reinstalação.
+        val shiftOpen = journeys.any {
+            it.status == JourneyStatus.ACTIVE.name || it.status == JourneyStatus.PAUSED.name
+        }
+        val rides = rideDao.getAllRidesOnce(driverId).filter { ride ->
+            ride.rideState == RideRecordState.REGISTRADA.name ||
+                (shiftOpen && ride.rideState == RideRecordState.TOCADA.name)
+        }
         return AccountSnapshot(
-            journeys = journeyDao.getAllJourneysOnce(driverId),
-            rides = registeredRides,
+            journeys = journeys,
+            rides = rides,
             fuelings = fuelingDao.getFuelingsOnce(driverId),
             expenses = expenseDao.getExpensesOnce(driverId),
             vehicleProfile = vehicleProfileDao.getVehicleProfileOnce(driverId),

@@ -55,7 +55,8 @@ Cada motorista mantém os 30 fechamentos mais recentes.
 `AccountSnapshot` contém:
 
 - jornadas;
-- corridas **REGISTRADAS** (ofertas TOCADAS ficam fora);
+- corridas **REGISTRADAS**;
+- ofertas **TOCADAS enquanto houver turno aberto** (voltam na restauração);
 - abastecimentos;
 - despesas;
 - perfil do veículo;
@@ -63,6 +64,10 @@ Cada motorista mantém os 30 fechamentos mais recentes.
 - configurações de avaliação/robô.
 
 Não contém tokens, senha, licença, Keystore ou estado de sessão.
+
+As ofertas tocadas só saem do pacote quando o turno é encerrado. O painel
+continua guardando todas as ofertas em `rides` indefinidamente para
+monitoramento e base de aprendizado, mesmo depois da limpeza local.
 
 ## Frequência
 
@@ -92,13 +97,16 @@ As corridas REGISTRADAS permanecem no histórico e alimentam o financeiro.
 1. Login concluído.
 2. O app consulta `GET /api/v1/backup`.
 3. Se a conta ainda não tem snapshot (contas antigas), o servidor monta um
-   snapshot de recuperação a partir de `rides` REGISTRADAS, `journeys` e
-   `fuelings`. Ofertas TOCADAS ficam fora e continuam na base de aprendizado.
-4. Se o banco local estiver vazio (reinstalação), o snapshot é gravado em uma
+   snapshot de recuperação a partir de `rides` REGISTRADAS, **TOCADAS de turnos
+   abertos**, `journeys` e `fuelings`.
+4. Se já existe snapshot gravado, o servidor ainda acrescenta ao retorno as
+   TOCADAS do turno aberto que estiverem faltando em `rides` — assim um snapshot
+   antigo não faz o histórico desaparecer.
+5. Se o banco local estiver vazio (reinstalação), o snapshot é gravado em uma
    transação Room.
-5. Configurações são reaplicadas, mas `autoAcceptEnabled` é forçado para
+6. Configurações são reaplicadas, mas `autoAcceptEnabled` é forçado para
    `false`.
-6. Se o banco local já tiver corridas/jornadas/abastecimentos/despesas, a
+7. Se o banco local já tiver corridas/jornadas/abastecimentos/despesas, a
    restauração é ignorada para não duplicar.
 
 ## Limitações e riscos conhecidos

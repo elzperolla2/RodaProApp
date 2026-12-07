@@ -1613,3 +1613,110 @@ test('Backup por motorista: 404 vazio, PUT/GET idempotente por driver_id, limite
     server.close();
   }
 });
+
+test('Backup devolve TOCADAS do turno aberto e ignora as de turno encerrado', async () => {
+  const db = createDatabase(':memory:');
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO drivers (id, full_name, username, email, password_hash, created_at)
+     VALUES ('drv-shift', 'Motorista Turno', 'motorista.turno', 'turno@example.com', 'hash', ?)`
+  ).run(now);
+  db.prepare(
+    `INSERT INTO devices (id, driver_id, hwid_hash, created_at)
+     VALUES ('dev-shift', 'drv-shift', 'hwid-shift', ?)`
+  ).run(now);
+
+  const token = signAppTokenEd25519({
+    sub: 'drv-shift',
+    hwid: 'hwid-shift',
+    portalType: 'DRIVER',
+  });
+  const server = http.createServer(createApp(db));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const jsonAuth = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
+
+  try {
+    const started = Date.now() - 60_000;
+    // Turno 7 continua aberto; turno 8 já foi encerrado.
+    for (const body of [
+      { localId: 7, status: 'ACTIVE', startedAtMillis: started },
+      { localId: 8, status: 'FINISHED', startedAtMillis: started - 3_600_000, endedAtMillis: started - 1_800_000 },
+    ]) {
+      const res = await fetch(`${baseUrl}/api/v1/journeys/sync`, {
+        method: 'POST',
+        headers: jsonAuth,
+        body: JSON.stringify(body),
+      });
+      assert.equal(res.status, 200);
+    }
+    for (const body of [
+      { localId: 11, journeyLocalId: 7, rideState: 'TOCADA', grossAmount: 18.5 },
+      { localId: 12, journeyLocalId: 8, rideState: 'TOCADA', grossAmount: 21.0 },
+      { localId: 13, journeyLocalId: 7, rideState: 'REGISTRADA', grossAmount: 24.22 },
+    ]) {
+      const res = await fetch(`${baseUrl}/api/v1/rides/sync`, {
+        method: 'POST',
+        headers: jsonAuth,
+        body: JSON.stringify({ platform: 'Uber', distanceKm: 5.2, durationMin: 11, ...body }),
+      });
+      assert.equal(res.status, 200);
+    }
+
+    // Snapshot antigo, gravado antes da correção: só leva a corrida registrada.
+    const oldSnapshot = {
+      schemaVersion: 1,
+      journeys: [{ id: 7, status: 'ACTIVE', endedAtMillis: null }],
+      rides: [{ id: 13, rideState: 'REGISTRADA', journeyId: 7 }],
+    };
+    const put = await fetch(`${baseUrl}/api/v1/backup`, {
+      method: 'PUT',
+      headers: jsonAuth,
+      body: JSON.stringify({ snapshot: oldSnapshot, clientUpdatedAt: 5000 }),
+    });
+    assert.equal(put.status, 200);
+
+    type BackupBody = { snapshot: { rides: Array<{ id: number; rideState: string }> } };
+    const openShift = (await (
+      await fetch(`${baseUrl}/api/v1/backup`, { headers: { Authorization: `Bearer ${token}` } })
+    ).json()) as BackupBody;
+    const openIds = openShift.snapshot.rides.map((r) => r.id).sort();
+    assert.deepEqual(openIds, [11, 13]);
+    assert.equal(oldSnapshot.rides.length, 1); // não muta o que está gravado
+    assert.equal(
+      openShift.snapshot.rides.find((r) => r.id === 11)!.rideState,
+      'TOCADA'
+    );
+
+    // Turno encerrado no snapshot: as tocadas dele não voltam mais.
+    const closedSnapshot = {
+      schemaVersion: 1,
+      journeys: [{ id: 7, status: 'FINISHED', endedAtMillis: Date.now() }],
+      rides: [{ id: 13, rideState: 'REGISTRADA', journeyId: 7 }],
+    };
+    await fetch(`${baseUrl}/api/v1/backup`, {
+      method: 'PUT',
+      headers: jsonAuth,
+      body: JSON.stringify({ snapshot: closedSnapshot, clientUpdatedAt: 6000 }),
+    });
+    const closed = (await (
+      await fetch(`${baseUrl}/api/v1/backup`, { headers: { Authorization: `Bearer ${token}` } })
+    ).json()) as BackupBody;
+    assert.deepEqual(closed.snapshot.rides.map((r) => r.id), [13]);
+
+    // Conta sem snapshot: a recuperação também inclui TOCADAS do turno aberto.
+    db.prepare(`UPDATE journeys SET status = 'ACTIVE', ended_at = NULL WHERE driver_id = 'drv-shift' AND local_id = 7`).run();
+    db.prepare(`DELETE FROM driver_snapshots WHERE driver_id = 'drv-shift'`).run();
+    const recovered = (await (
+      await fetch(`${baseUrl}/api/v1/backup`, { headers: { Authorization: `Bearer ${token}` } })
+    ).json()) as BackupBody & { reason: string };
+    assert.equal(recovered.reason, 'server_recovery');
+    assert.deepEqual(recovered.snapshot.rides.map((r) => r.id).sort(), [11, 13]);
+  } finally {
+    server.close();
+  }
+});
