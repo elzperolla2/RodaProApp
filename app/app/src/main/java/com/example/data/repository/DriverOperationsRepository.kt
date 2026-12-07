@@ -486,13 +486,16 @@ class DriverOperationsRepository(
                 originText = originText,
                 destinationText = destinationText
             ),
-            config = config,
+            // Aqui o valor já é o repasse líquido da plataforma; aplicar a
+            // taxa de novo descontaria a mesma despesa duas vezes.
+            config = config.copy(platformFeePercent = 0.0),
             fuelCostPerKmBrl = indicators.fuelCostPerKmBrl ?: 0.0,
             maintenanceCostPerKmBrl = indicators.maintenanceCostPerKmBrl +
                 indicators.tireCostPerKmBrl +
                 indicators.depreciationPerKmBrl,
-            dailyFixedCostPerRideBrl = ((vehicleProfile?.dailyFixedCostBrl ?: 0.0) / 15.0).coerceAtLeast(0.0),
-            neighborhoodRules = rules
+            dailyFixedCostPerRideBrl = 0.0,
+            neighborhoodRules = rules,
+            fixedCostPerHourBrl = financialEngine.fixedCostPerHour(vehicleProfile, config)
         )
 
         val openJourney = journeyDao.getCurrentOpenJourney(driverId)
@@ -568,10 +571,11 @@ class DriverOperationsRepository(
             maintenanceCostPerKmBrl = indicators.maintenanceCostPerKmBrl +
                 indicators.tireCostPerKmBrl +
                 indicators.depreciationPerKmBrl,
-            dailyFixedCostPerRideBrl = ((vehicleProfile?.dailyFixedCostBrl ?: 0.0) / 15.0).coerceAtLeast(0.0),
+            dailyFixedCostPerRideBrl = 0.0,
             neighborhoodRules = rules,
             referencePerKm = reference?.first,
-            referencePerHour = reference?.second
+            referencePerHour = reference?.second,
+            fixedCostPerHourBrl = financialEngine.fixedCostPerHour(vehicleProfile, config)
         )
 
         val shouldAutoRegister = promoteImmediatelyIfRobotAccepts &&

@@ -26,6 +26,8 @@ private val Context.overlayRobotConfigStore: DataStore<Preferences> by preferenc
 class OverlayRobotConfigStore(private val context: Context) {
 
     private object Keys {
+        /** Versão do schema de avaliação; 2 = faixas 2,20 / 2,50 / 3,00. */
+        val CONFIG_VERSION = intPreferencesKey("config_version")
         val OVERLAY_DURATION_SEC = intPreferencesKey("overlay_duration_sec")
         val OVERLAY_STYLE = stringPreferencesKey("overlay_style")
         val OVERLAY_OPACITY_PERCENT = intPreferencesKey("overlay_opacity_percent")
@@ -69,6 +71,13 @@ class OverlayRobotConfigStore(private val context: Context) {
         val ROBOT_MIN_PER_HOUR = doublePreferencesKey("robot_min_per_hour")
         val ROBOT_MIN_FARE = doublePreferencesKey("robot_min_fare")
         val ROBOT_MAX_PICKUP_KM = doublePreferencesKey("robot_max_pickup_km")
+        val MAX_PICKUP_MINUTES = intPreferencesKey("max_pickup_minutes")
+        val MIN_PROFIT_PER_RIDE = doublePreferencesKey("min_profit_per_ride")
+        val HOURS_WORKED_PER_DAY = intPreferencesKey("hours_worked_per_day")
+        val OTHER_VARIABLE_COST_PER_KM = doublePreferencesKey("other_variable_cost_per_km")
+        val PLATFORM_FEE_PERCENT = doublePreferencesKey("platform_fee_percent")
+        val REQUIRE_POSITIVE_PROFIT = booleanPreferencesKey("require_positive_profit")
+        val ENFORCE_PICKUP_LIMITS = booleanPreferencesKey("enforce_pickup_limits")
         val ROBOT_BLOCK_BAD_NEIGHBORHOOD = booleanPreferencesKey("robot_block_bad_neighborhood")
         val FLOATING_BOT_BUBBLE_ENABLED = booleanPreferencesKey("floating_bot_bubble_enabled")
         val ADMIN_SCREEN_CAPTURE_AUTHORIZED = booleanPreferencesKey("admin_screen_capture_authorized")
@@ -76,6 +85,20 @@ class OverlayRobotConfigStore(private val context: Context) {
     }
 
     val configFlow: Flow<RideEvaluationConfig> = context.overlayRobotConfigStore.data.map { p ->
+        val rawTargetKm = p[Keys.TARGET_PER_KM] ?: 2.20
+        val rawGoodKm = p[Keys.GOOD_PER_KM] ?: 2.50
+        val rawGreatKm = p[Keys.GREAT_PER_KM] ?: 3.00
+        val configVersion = p[Keys.CONFIG_VERSION] ?: 1
+        val legacyDefaultBands = kotlin.math.abs(rawTargetKm - 1.80) < 0.01 &&
+            kotlin.math.abs(rawGoodKm - 2.20) < 0.01 &&
+            kotlin.math.abs(rawGreatKm - 2.80) < 0.01
+        // Instalações antigas ficavam presas em 1,80/2,20/2,80. Migra só
+        // quando os três valores ainda são exatamente o padrão antigo;
+        // faixas personalizadas pelo motorista são preservadas.
+        val migrateBands = configVersion < 2 && legacyDefaultBands
+        val targetKm = if (migrateBands) 2.20 else rawTargetKm
+        val goodKm = if (migrateBands) 2.50 else rawGoodKm
+        val greatKm = if (migrateBands) 3.00 else rawGreatKm
         RideEvaluationConfig(
             overlayDurationSeconds = (p[Keys.OVERLAY_DURATION_SEC] ?: 25).coerceIn(5, 60),
             overlayStyle = p[Keys.OVERLAY_STYLE]
@@ -107,12 +130,12 @@ class OverlayRobotConfigStore(private val context: Context) {
                 ?: EvaluationCriterion.AUTOMATIC,
             includeFuelCost = p[Keys.INCLUDE_FUEL] ?: true,
             includeMaintenanceCost = p[Keys.INCLUDE_MAINTENANCE] ?: true,
-            includeFixedCost = p[Keys.INCLUDE_FIXED] ?: false,
-            targetPerKmBrl = p[Keys.TARGET_PER_KM] ?: 1.80,
-            goodPerKmBrl = p[Keys.GOOD_PER_KM] ?: 2.20,
-            greatPerKmBrl = p[Keys.GREAT_PER_KM] ?: 2.80,
+            includeFixedCost = if (configVersion < 2) true else p[Keys.INCLUDE_FIXED] ?: true,
+            targetPerKmBrl = targetKm,
+            goodPerKmBrl = goodKm,
+            greatPerKmBrl = greatKm,
             badPerKmBrl = p[Keys.BAD_PER_KM] ?: 1.30,
-            targetPerHourBrl = p[Keys.TARGET_PER_HOUR] ?: 45.0,
+            targetPerHourBrl = p[Keys.TARGET_PER_HOUR] ?: 40.0,
             dailyGoalBrl = p[Keys.DAILY_GOAL] ?: 200.0,
             monthlyGoalBrl = p[Keys.MONTHLY_GOAL] ?: 5200.0,
             plannedWorkDaysPerMonth = (p[Keys.PLANNED_WORK_DAYS] ?: 26).coerceIn(1, 31),
@@ -124,10 +147,17 @@ class OverlayRobotConfigStore(private val context: Context) {
             notificationQuietStartHour = (p[Keys.NOTIFICATION_QUIET_START] ?: 22).coerceIn(0, 23),
             notificationQuietEndHour = (p[Keys.NOTIFICATION_QUIET_END] ?: 7).coerceIn(0, 23),
             targetProfitMarginPercent = p[Keys.TARGET_PROFIT_MARGIN_PCT] ?: 30.0,
-            robotMinPerKmBrl = p[Keys.ROBOT_MIN_PER_KM] ?: 2.00,
-            robotMinPerHourBrl = p[Keys.ROBOT_MIN_PER_HOUR] ?: 50.0,
+            robotMinPerKmBrl = p[Keys.ROBOT_MIN_PER_KM] ?: 2.20,
+            robotMinPerHourBrl = p[Keys.ROBOT_MIN_PER_HOUR] ?: 40.0,
             robotMinFareBrl = p[Keys.ROBOT_MIN_FARE] ?: 10.0,
             robotMaxPickupKm = p[Keys.ROBOT_MAX_PICKUP_KM] ?: 3.0,
+            maxPickupMinutes = (p[Keys.MAX_PICKUP_MINUTES] ?: 10).coerceIn(1, 60),
+            minProfitPerRideBrl = (p[Keys.MIN_PROFIT_PER_RIDE] ?: 5.0).coerceIn(0.0, 200.0),
+            hoursWorkedPerDay = (p[Keys.HOURS_WORKED_PER_DAY] ?: 8).coerceIn(1, 24),
+            otherVariableCostPerKmBrl = (p[Keys.OTHER_VARIABLE_COST_PER_KM] ?: 0.0).coerceIn(0.0, 10.0),
+            platformFeePercent = (p[Keys.PLATFORM_FEE_PERCENT] ?: 0.0).coerceIn(0.0, 30.0),
+            requirePositiveProfit = p[Keys.REQUIRE_POSITIVE_PROFIT] ?: true,
+            enforcePickupLimits = p[Keys.ENFORCE_PICKUP_LIMITS] ?: true,
             robotBlockBadNeighborhood = p[Keys.ROBOT_BLOCK_BAD_NEIGHBORHOOD] ?: true,
             floatingBotBubbleEnabled = p[Keys.FLOATING_BOT_BUBBLE_ENABLED] ?: false,
             adminScreenCaptureAuthorized = p[Keys.ADMIN_SCREEN_CAPTURE_AUTHORIZED] ?: true,
@@ -141,6 +171,7 @@ class OverlayRobotConfigStore(private val context: Context) {
         val current = getCurrent()
         val next = transform(current)
         context.overlayRobotConfigStore.edit { p ->
+            p[Keys.CONFIG_VERSION] = 2
             p[Keys.OVERLAY_DURATION_SEC] = next.overlayDurationSeconds.coerceIn(5, 60)
             p[Keys.OVERLAY_STYLE] = next.overlayStyle.name
             p[Keys.OVERLAY_OPACITY_PERCENT] = next.overlayOpacityPercent.coerceIn(65, 100)
@@ -164,11 +195,14 @@ class OverlayRobotConfigStore(private val context: Context) {
             p[Keys.INCLUDE_FUEL] = next.includeFuelCost
             p[Keys.INCLUDE_MAINTENANCE] = next.includeMaintenanceCost
             p[Keys.INCLUDE_FIXED] = next.includeFixedCost
-            p[Keys.TARGET_PER_KM] = next.targetPerKmBrl
-            p[Keys.GOOD_PER_KM] = next.goodPerKmBrl
-            p[Keys.GREAT_PER_KM] = next.greatPerKmBrl
-            p[Keys.BAD_PER_KM] = next.badPerKmBrl
-            p[Keys.TARGET_PER_HOUR] = next.targetPerHourBrl
+            val safeTargetKm = next.targetPerKmBrl.coerceIn(0.50, 20.0)
+            val safeGoodKm = maxOf(next.goodPerKmBrl, safeTargetKm).coerceIn(0.50, 30.0)
+            val safeGreatKm = maxOf(next.greatPerKmBrl, safeGoodKm).coerceIn(0.50, 50.0)
+            p[Keys.TARGET_PER_KM] = safeTargetKm
+            p[Keys.GOOD_PER_KM] = safeGoodKm
+            p[Keys.GREAT_PER_KM] = safeGreatKm
+            p[Keys.BAD_PER_KM] = next.badPerKmBrl.coerceIn(0.0, safeTargetKm)
+            p[Keys.TARGET_PER_HOUR] = next.targetPerHourBrl.coerceIn(1.0, 500.0)
             p[Keys.DAILY_GOAL] = next.dailyGoalBrl
             p[Keys.MONTHLY_GOAL] = next.monthlyGoalBrl
             p[Keys.PLANNED_WORK_DAYS] = next.plannedWorkDaysPerMonth.coerceIn(1, 31)
@@ -179,11 +213,18 @@ class OverlayRobotConfigStore(private val context: Context) {
             p[Keys.NOTIFICATION_QUIET_ENABLED] = next.notificationQuietEnabled
             p[Keys.NOTIFICATION_QUIET_START] = next.notificationQuietStartHour.coerceIn(0, 23)
             p[Keys.NOTIFICATION_QUIET_END] = next.notificationQuietEndHour.coerceIn(0, 23)
-            p[Keys.TARGET_PROFIT_MARGIN_PCT] = next.targetProfitMarginPercent
-            p[Keys.ROBOT_MIN_PER_KM] = next.robotMinPerKmBrl
-            p[Keys.ROBOT_MIN_PER_HOUR] = next.robotMinPerHourBrl
-            p[Keys.ROBOT_MIN_FARE] = next.robotMinFareBrl
-            p[Keys.ROBOT_MAX_PICKUP_KM] = next.robotMaxPickupKm
+            p[Keys.TARGET_PROFIT_MARGIN_PCT] = next.targetProfitMarginPercent.coerceIn(1.0, 90.0)
+            p[Keys.ROBOT_MIN_PER_KM] = safeTargetKm
+            p[Keys.ROBOT_MIN_PER_HOUR] = next.targetPerHourBrl.coerceIn(1.0, 500.0)
+            p[Keys.ROBOT_MIN_FARE] = next.robotMinFareBrl.coerceIn(0.0, 200.0)
+            p[Keys.ROBOT_MAX_PICKUP_KM] = next.robotMaxPickupKm.coerceIn(0.1, 30.0)
+            p[Keys.MAX_PICKUP_MINUTES] = next.maxPickupMinutes.coerceIn(1, 60)
+            p[Keys.MIN_PROFIT_PER_RIDE] = next.minProfitPerRideBrl.coerceIn(0.0, 200.0)
+            p[Keys.HOURS_WORKED_PER_DAY] = next.hoursWorkedPerDay.coerceIn(1, 24)
+            p[Keys.OTHER_VARIABLE_COST_PER_KM] = next.otherVariableCostPerKmBrl.coerceIn(0.0, 10.0)
+            p[Keys.PLATFORM_FEE_PERCENT] = next.platformFeePercent.coerceIn(0.0, 30.0)
+            p[Keys.REQUIRE_POSITIVE_PROFIT] = next.requirePositiveProfit
+            p[Keys.ENFORCE_PICKUP_LIMITS] = next.enforcePickupLimits
             p[Keys.ROBOT_BLOCK_BAD_NEIGHBORHOOD] = next.robotBlockBadNeighborhood
             p[Keys.FLOATING_BOT_BUBBLE_ENABLED] = next.floatingBotBubbleEnabled
             p[Keys.ADMIN_SCREEN_CAPTURE_AUTHORIZED] = next.adminScreenCaptureAuthorized

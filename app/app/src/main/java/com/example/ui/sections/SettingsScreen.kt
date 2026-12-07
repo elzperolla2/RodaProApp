@@ -10,10 +10,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,40 +21,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Https
-import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.LocationCity
-import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -73,7 +57,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,21 +67,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
-import com.example.core.security.BiometricHardwareStatus
 import com.example.core.update.AppUpdateManager
-import com.example.core.update.AppUpdateStatus
 import com.example.data.local.VehiclePropulsionType
 import com.example.core.network.PlatformLogoCache
-import com.example.domain.rides.EvaluationCriterion
 import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.PlatformBotMode
 import com.example.domain.rides.PlatformCatalog
@@ -213,88 +190,9 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val profile = uiState.vehicleProfile
-    var propulsionType by remember(profile) {
-        mutableStateOf(
-            profile?.propulsionType
-                ?.let { runCatching { VehiclePropulsionType.valueOf(it) }.getOrNull() }
-                ?: VehiclePropulsionType.COMBUSTION
-        )
+    var blockBadNeighborhoodDraft by remember(config.robotBlockBadNeighborhood) {
+        mutableStateOf(config.robotBlockBadNeighborhood)
     }
-    var model by remember(profile) { mutableStateOf(profile?.vehicleModel ?: "") }
-    var plate by remember(profile) { mutableStateOf(profile?.plate ?: "") }
-    var currentOdometer by remember(profile) {
-        mutableStateOf(profile?.currentOdometerKm?.let { if (it > 0) "%.1f".format(it).replace(',', '.') else "" } ?: "")
-    }
-    var tankLiters by remember(profile) {
-        mutableStateOf(profile?.tankCapacityLiters?.let { if (it > 0) it.toString() else "50" } ?: "50")
-    }
-    var refConsumption by remember(profile) {
-        mutableStateOf(profile?.referenceConsumptionKmPerL?.let { if (it > 0) it.toString() else "" } ?: "")
-    }
-    var batteryCapacityKwh by remember(profile) {
-        mutableStateOf(profile?.batteryCapacityKwh?.let { if (it > 0) it.toString() else "60" } ?: "60")
-    }
-    var refEfficiencyKwh by remember(profile) {
-        mutableStateOf(profile?.referenceEfficiencyKmPerKwh?.let { if (it > 0) it.toString() else "6.5" } ?: "6.5")
-    }
-    var dailyFixed by remember(profile) {
-        mutableStateOf(profile?.dailyFixedCostBrl?.let { if (it > 0) it.toString() else "" } ?: "")
-    }
-    var maintenancePerKm by remember(profile) {
-        mutableStateOf(profile?.maintenanceCostPerKmBrl?.let { if (it > 0) it.toString() else "" } ?: "")
-    }
-    var tireCostPerKm by remember(profile) {
-        mutableStateOf(profile?.tireCostPerKmBrl?.let { if (it > 0) it.toString() else "" } ?: "")
-    }
-    var depreciationPerKm by remember(profile) {
-        mutableStateOf(profile?.depreciationPerKmBrl?.let { if (it > 0) it.toString() else "" } ?: "")
-    }
-    var fuelPricePerLiter by remember(profile) {
-        mutableStateOf(profile?.fuelPricePerLiterBrl?.let { if (it > 0) it.toString() else "" } ?: "")
-    }
-    var financingMonthly by remember(profile) {
-        mutableStateOf(profile?.financingMonthlyBrl?.let { if (it > 0) it.toString() else "" } ?: "")
-    }
-    var insuranceYearly by remember(profile) {
-        mutableStateOf(profile?.insuranceYearlyBrl?.let { if (it > 0) it.toString() else "" } ?: "")
-    }
-    var ipvaYearly by remember(profile) {
-        mutableStateOf(profile?.ipvaYearlyBrl?.let { if (it > 0) it.toString() else "" } ?: "")
-    }
-    var workDaysPerMonth by remember(profile) {
-        mutableStateOf((profile?.workDaysPerMonth ?: 26).toString())
-    }
-    var maintenanceMonthly by remember(profile) {
-        mutableStateOf(
-            profile?.maintenanceMonthlyBrl?.let { if (it > 0) "%.0f".format(it) else "" } ?: ""
-        )
-    }
-    var tiresYearly by remember(profile) {
-        mutableStateOf(
-            profile?.tiresYearlyBrl?.let { if (it > 0) "%.0f".format(it) else "" } ?: ""
-        )
-    }
-    var monthlyKm by remember(profile) {
-        mutableStateOf(
-            profile?.monthlyKm?.let { if (it > 0) "%.0f".format(it) else "3000" } ?: "3000"
-        )
-    }
-    var httpsInput by remember(uiState.configuredHttpsUrl) { mutableStateOf(uiState.configuredHttpsUrl) }
-
-    var minPerKmDraft by remember(config.robotMinPerKmBrl) { mutableStateOf("%.2f".format(config.robotMinPerKmBrl)) }
-    var minPerHourDraft by remember(config.robotMinPerHourBrl) { mutableStateOf("%.0f".format(config.robotMinPerHourBrl)) }
-    var minFareDraft by remember(config.robotMinFareBrl) { mutableStateOf("%.2f".format(config.robotMinFareBrl)) }
-    var maxPickupDraft by remember(config.robotMaxPickupKm) { mutableStateOf("%.1f".format(config.robotMaxPickupKm)) }
-    var goodPerHourDraft by remember(config.targetPerHourBrl) { mutableStateOf("%.0f".format(config.targetPerHourBrl)) }
-    var goodPerKmDraft by remember(config.greatPerKmBrl) { mutableStateOf("%.2f".format(config.greatPerKmBrl)) }
-    var criterionDraft by remember(config.evaluationCriterion) { mutableStateOf(config.evaluationCriterion) }
-    var shortMaxKmDraft by remember(config.shortMaxKm) { mutableStateOf("%.1f".format(config.shortMaxKm)) }
-    var longMinKmDraft by remember(config.longMinKm) { mutableStateOf("%.1f".format(config.longMinKm)) }
-    var shortRefKmDraft by remember(config.shortReferencePerKm) { mutableStateOf("%.2f".format(config.shortReferencePerKm)) }
-    var longRefKmDraft by remember(config.longReferencePerKm) { mutableStateOf("%.2f".format(config.longReferencePerKm)) }
-    var shortRefHourDraft by remember(config.shortReferencePerHour) { mutableStateOf("%.0f".format(config.shortReferencePerHour)) }
-    var longRefHourDraft by remember(config.longReferencePerHour) { mutableStateOf("%.0f".format(config.longReferencePerHour)) }
 
     var newNeighborhoodName by remember { mutableStateOf("") }
     var newNeighborhoodRisk by remember { mutableStateOf(NeighborhoodRisk.RUIM) }
@@ -313,7 +211,7 @@ fun SettingsScreen(
     }
 
     if (selectedPage == SettingsPage.VEHICLE) {
-        SettingsVehicleCostsPage(
+        SettingsCostsAndEvaluationPage(
             profile = uiState.vehicleProfile,
             config = config,
             onUpdateOverlayConfig = onUpdateOverlayConfig,
@@ -369,9 +267,13 @@ fun SettingsScreen(
                 SettingsHomeSections(
                     overlaySubtitle = "${config.overlayStyle.shortLabel} • ${config.overlayOpacityPercent}% • ${config.overlayDurationSeconds}s",
                     neighborhoodCount = uiState.neighborhoodRules.size,
-                    consumptionKmPerLiter = profile?.referenceConsumptionKmPerL,
-                    vehicleModel = profile?.vehicleModel,
-                    vehicleCostPerKm = uiState.vehicleIndicators.costPerKmBrl,
+                    vehicleCostPerKm = uiState.vehicleIndicators.costPerKmBrl?.let { cost ->
+                        cost + if (config.includeMaintenanceCost) {
+                            config.otherVariableCostPerKmBrl
+                        } else {
+                            0.0
+                        }
+                    },
                     config = config,
                     permissionsOk = permissionsSnapshot.allCriticalGranted,
                     robotEnabled = uiState.driver?.robotEnabled ?: true,
@@ -621,229 +523,40 @@ fun SettingsScreen(
                         }
 
                         if (robotTab == 1) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = minPerKmDraft,
-                                    onValueChange = { minPerKmDraft = it },
-                                    label = { Text("Mín. R$/km") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    colors = settingsFieldColors()
-                                )
-                                OutlinedTextField(
-                                    value = minPerHourDraft,
-                                    onValueChange = { minPerHourDraft = it },
-                                    label = { Text("Mín. R$/h") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    colors = settingsFieldColors()
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = minFareDraft,
-                                    onValueChange = { minFareDraft = it },
-                                    label = { Text("Valor mín. (R$)") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    colors = settingsFieldColors()
-                                )
-                                OutlinedTextField(
-                                    value = maxPickupDraft,
-                                    onValueChange = { maxPickupDraft = it },
-                                    label = { Text("Embarque máx (km)") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    colors = settingsFieldColors()
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            CostToggleRow(
-                                title = "Bloquear bairros classificados como RUIM",
-                                checked = config.robotBlockBadNeighborhood,
-                                onCheckedChange = { checked ->
-                                    onUpdateOverlayConfig { it.copy(robotBlockBadNeighborhood = checked) }
-                                }
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                "SEMÁFORO: O QUE É CORRIDA BOA",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = goodPerHourDraft,
-                                    onValueChange = { goodPerHourDraft = it },
-                                    label = { Text("Meta R$/h") },
-                                    supportingText = { Text("Ex.: 80", style = MaterialTheme.typography.labelSmall) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f).testTag("settings_semaphore_per_hour"),
-                                    colors = settingsFieldColors()
-                                )
-                                OutlinedTextField(
-                                    value = goodPerKmDraft,
-                                    onValueChange = { goodPerKmDraft = it },
-                                    label = { Text("Meta R$/km") },
-                                    supportingText = { Text("Ex.: 2,50", style = MaterialTheme.typography.labelSmall) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f).testTag("settings_semaphore_per_km"),
-                                    colors = settingsFieldColors()
-                                )
-                            }
-                            Text(
-                                "O semáforo cruza o R$/h e o R$/km já descontando o custo do veículo.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextMuted
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                "CRITÉRIO DE AVALIAÇÃO",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TextSecondary
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(
-                                    EvaluationCriterion.AUTOMATIC,
-                                    EvaluationCriterion.PER_KM,
-                                    EvaluationCriterion.PER_HOUR,
-                                    EvaluationCriterion.MINIMUM_PER_KM,
-                                    EvaluationCriterion.PROFIT_REFERENCE
-                                ).forEach { criterion ->
-                                    FilterChip(
-                                        selected = criterionDraft == criterion,
-                                        onClick = { criterionDraft = criterion },
-                                        label = {
-                                            Text(
-                                                criterion.label,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        },
-                                        modifier = Modifier.testTag(
-                                            "settings_robot_criterion_${criterion.name.lowercase()}"
-                                        ),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = RodaYellow,
-                                            selectedLabelColor = MidnightBg,
-                                            containerColor = MidnightBg,
-                                            labelColor = TextSecondary
-                                        )
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MidnightBg,
+                                border = BorderStroke(1.dp, BorderNavy),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        "CUSTOS E CRITÉRIOS",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = TextSecondary
+                                    )
+                                    Text(
+                                        "Pisos de R$/km, metas de R$/h, lucro mínimo, margem e limites de embarque ficam em Configurações > Custos e Avaliação de Corridas.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextMuted
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                "REFERÊNCIA CURTA / LONGA",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = TextSecondary
+                            Spacer(modifier = Modifier.height(10.dp))
+                            CostToggleRow(
+                                title = "Bloquear bairros classificados como RUIM",
+                                checked = blockBadNeighborhoodDraft,
+                                onCheckedChange = { blockBadNeighborhoodDraft = it },
+                                modifier = Modifier.testTag("settings_block_bad_neighborhood")
                             )
-                            Text(
-                                "Deixe em branco para calcular pela média das últimas 30 corridas.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextMuted
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = shortMaxKmDraft,
-                                    onValueChange = { shortMaxKmDraft = it },
-                                    label = { Text("Curta até (km)") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    colors = settingsFieldColors()
-                                )
-                                OutlinedTextField(
-                                    value = longMinKmDraft,
-                                    onValueChange = { longMinKmDraft = it },
-                                    label = { Text("Longa a partir (km)") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    colors = settingsFieldColors()
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = shortRefKmDraft,
-                                    onValueChange = { shortRefKmDraft = it },
-                                    label = { Text("Curta R$/km") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    colors = settingsFieldColors()
-                                )
-                                OutlinedTextField(
-                                    value = longRefKmDraft,
-                                    onValueChange = { longRefKmDraft = it },
-                                    label = { Text("Longa R$/km") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    colors = settingsFieldColors()
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = shortRefHourDraft,
-                                    onValueChange = { shortRefHourDraft = it },
-                                    label = { Text("Curta R$/h") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    colors = settingsFieldColors()
-                                )
-                                OutlinedTextField(
-                                    value = longRefHourDraft,
-                                    onValueChange = { longRefHourDraft = it },
-                                    label = { Text("Longa R$/h") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f),
-                                    colors = settingsFieldColors()
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
                             Button(
                                 onClick = {
-                                    onUpdateOverlayConfig { curr ->
-                                        val greatKm = goodPerKmDraft.replace(',', '.').toDoubleOrNull()
-                                            ?: curr.greatPerKmBrl
-                                        val shortMax = (shortMaxKmDraft.replace(',', '.').toDoubleOrNull()
-                                            ?: curr.shortMaxKm).coerceIn(1.0, 30.0)
-                                        val longMin = (longMinKmDraft.replace(',', '.').toDoubleOrNull()
-                                            ?: curr.longMinKm).coerceIn(shortMax + 0.1, 80.0)
-                                        curr.copy(
-                                            robotMinPerKmBrl = minPerKmDraft.replace(',', '.').toDoubleOrNull() ?: curr.robotMinPerKmBrl,
-                                            robotMinPerHourBrl = minPerHourDraft.replace(',', '.').toDoubleOrNull() ?: curr.robotMinPerHourBrl,
-                                            robotMinFareBrl = minFareDraft.replace(',', '.').toDoubleOrNull() ?: curr.robotMinFareBrl,
-                                            robotMaxPickupKm = maxPickupDraft.replace(',', '.').toDoubleOrNull() ?: curr.robotMaxPickupKm,
-                                            targetPerHourBrl = goodPerHourDraft.replace(',', '.').toDoubleOrNull() ?: curr.targetPerHourBrl,
-                                            targetPerKmBrl = greatKm,
-                                            greatPerKmBrl = greatKm,
-                                            goodPerKmBrl = (greatKm * 0.8).coerceAtLeast(0.1),
-                                            badPerKmBrl = (greatKm * 0.45).coerceAtLeast(0.1),
-                                            evaluationCriterion = criterionDraft,
-                                            shortMaxKm = shortMax,
-                                            longMinKm = longMin,
-                                            shortReferencePerKm = (shortRefKmDraft.replace(',', '.').toDoubleOrNull()
-                                                ?: curr.shortReferencePerKm).coerceIn(0.0, 50.0),
-                                            longReferencePerKm = (longRefKmDraft.replace(',', '.').toDoubleOrNull()
-                                                ?: curr.longReferencePerKm).coerceIn(0.0, 50.0),
-                                            shortReferencePerHour = (shortRefHourDraft.replace(',', '.').toDoubleOrNull()
-                                                ?: curr.shortReferencePerHour).coerceIn(0.0, 500.0),
-                                            longReferencePerHour = (longRefHourDraft.replace(',', '.').toDoubleOrNull()
-                                                ?: curr.longReferencePerHour).coerceIn(0.0, 500.0)
-                                        )
+                                    onUpdateOverlayConfig {
+                                        it.copy(robotBlockBadNeighborhood = blockBadNeighborhoodDraft)
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_save_robot_button"),
@@ -861,7 +574,6 @@ fun SettingsScreen(
                                 )
                             }
                         }
-
                         if (robotTab == 2) {
                             if (runtime.captureEvents.isEmpty()) {
                                 Text(

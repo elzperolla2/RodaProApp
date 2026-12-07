@@ -624,21 +624,18 @@ class AppSectionsViewModel(
             return
         }
         val clampedDays = plannedWorkDays.coerceIn(1, 31)
-        val safePerKm = targetPerKmBrl.coerceAtLeast(0.50)
-        val safePerHour = targetPerHourBrl.coerceAtLeast(10.0)
         viewModelScope.launch {
             operationsRepository.updateOverlayRobotConfig { curr ->
                 curr.copy(
                     monthlyGoalBrl = monthlyGoalBrl,
                     plannedWorkDaysPerMonth = clampedDays,
                     dailyGoalBrl = monthlyGoalBrl / clampedDays.toDouble(),
-                    enableGoalCarryover = enableCarryover,
-                    targetPerKmBrl = safePerKm,
-                    goodPerKmBrl = maxOf(curr.goodPerKmBrl, safePerKm + 0.30),
-                    targetPerHourBrl = safePerHour
+                    enableGoalCarryover = enableCarryover
+                    // Pisos de R$/km e R$/h pertencem à central de Custos e
+                    // Avaliação; salvar metas não pode sobrescrevê-los.
                 )
             }
-            _feedback.value = "Metas diária, mensal e de desempenho salvas." to false
+            _feedback.value = "Metas diária, mensal e de diluição salvas." to false
         }
     }
 
@@ -1189,67 +1186,6 @@ class AppSectionsViewModel(
     fun deleteFueling(fuelingId: Long) {
         viewModelScope.launch {
             applyFeedback(operationsRepository.deleteFueling(fuelingId))
-        }
-    }
-
-    fun updateMetricsVehicleConfigurator(
-        referenceConsumption: Double,
-        referenceFuelPriceBrl: Double,
-        maintenancePerKm: Double,
-        tireCostPerKm: Double,
-        depreciationPerKm: Double,
-        dailyFixedCost: Double,
-        targetPerKmBrl: Double,
-        targetPerHourBrl: Double,
-        targetKmEfficiencyPercent: Double
-    ) {
-        val state = uiState.value
-        val driverId = state.driver?.id ?: return
-        val existingProfile = state.vehicleProfile
-        val propulsion = existingProfile?.propulsionType
-            ?.let { runCatching { VehiclePropulsionType.valueOf(it) }.getOrNull() }
-            ?: VehiclePropulsionType.COMBUSTION
-        val isElectric = propulsion == VehiclePropulsionType.ELECTRIC
-
-        viewModelScope.launch {
-            operationsRepository.saveVehicleProfile(
-                VehicleProfileEntity(
-                    driverId = driverId,
-                    vehicleModel = existingProfile?.vehicleModel ?: "",
-                    plate = existingProfile?.plate ?: "",
-                    tankCapacityLiters = existingProfile?.tankCapacityLiters ?: 50.0,
-                    referenceConsumptionKmPerL = if (isElectric) {
-                        existingProfile?.referenceConsumptionKmPerL ?: 11.5
-                    } else {
-                        referenceConsumption.coerceAtLeast(0.1)
-                    },
-                    dailyFixedCostBrl = dailyFixedCost.coerceAtLeast(0.0),
-                    maintenanceCostPerKmBrl = maintenancePerKm.coerceAtLeast(0.0),
-                    propulsionType = propulsion.name,
-                    currentOdometerKm = existingProfile?.currentOdometerKm ?: 0.0,
-                    batteryCapacityKwh = existingProfile?.batteryCapacityKwh ?: 60.0,
-                    referenceEfficiencyKmPerKwh = if (isElectric) {
-                        referenceConsumption.coerceAtLeast(0.1)
-                    } else {
-                        existingProfile?.referenceEfficiencyKmPerKwh ?: 6.5
-                    },
-                    tireCostPerKmBrl = tireCostPerKm.coerceAtLeast(0.0),
-                    depreciationPerKmBrl = depreciationPerKm.coerceAtLeast(0.0)
-                )
-            )
-            operationsRepository.updateOverlayRobotConfig { curr ->
-                val cleanTargetKm = targetPerKmBrl.coerceAtLeast(0.5)
-                val cleanTargetHr = targetPerHourBrl.coerceAtLeast(10.0)
-                curr.copy(
-                    referenceFuelPriceBrl = referenceFuelPriceBrl.coerceAtLeast(0.0),
-                    targetPerKmBrl = cleanTargetKm,
-                    goodPerKmBrl = maxOf(cleanTargetKm, curr.badPerKmBrl + 0.15),
-                    targetPerHourBrl = cleanTargetHr,
-                    goodPerHourBrl = maxOf(cleanTargetHr, curr.badPerHourBrl + 2.0),
-                    targetKmEfficiencyPercent = targetKmEfficiencyPercent.coerceIn(50.0, 98.0)
-                )
-            }
-            _feedback.value = "Custos por km, metas de ganho e eficiência salvos." to false
         }
     }
 

@@ -65,8 +65,10 @@ object RideOfferNotifier {
         } else {
             "—"
         }
-        val perHour = if (evaluation.earningsPerHour > 0.0) {
-            String.format(BR, "%.1f", evaluation.earningsPerHour)
+        // Ganho por hora é líquido (lucro estimado ÷ tempo total), conforme a
+        // mesma fórmula usada na classificação e na tela de Corridas.
+        val perHour = if (evaluation.totalMinutes > 0) {
+            String.format(BR, "%.1f", evaluation.netPerHourBrl)
         } else {
             "—"
         }

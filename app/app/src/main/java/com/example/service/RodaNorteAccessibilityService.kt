@@ -333,7 +333,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     val onlyGood = config.onlyGoodOffers
                     val grade = outcome.evaluation.semaphoreGrade
                     if (onlyGood &&
-                        (grade == SemaphoreGrade.RUIM || grade == SemaphoreGrade.CATASTROFE)
+                        grade != SemaphoreGrade.BOA &&
+                        grade != SemaphoreGrade.OTIMA
                     ) {
                         runtime.recordCapture(
                             platformName = spec.name,

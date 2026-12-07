@@ -41,14 +41,14 @@ A tela principal é apenas navegação, sem formulários soltos:
 | Item | Subtítulo |
 |---|---|
 | Overlay & Semáforo | modelo • opacidade • tempo |
-| Robô & Filtros de Corrida | mínimo R$/km • quantidade de plataformas |
+| Robô & Filtros de Corrida | quantidade de plataformas • regras e bloqueios |
 | Bairros & Zonas | quantidade de bairros mapeados |
 
-### Veículo & Financeiro
+### Custos & Metas
 
 | Item | Subtítulo |
 |---|---|
-| Veículo, Consumo & Custos | modelo • consumo • custo por km |
+| Custos e Avaliação de Corridas | variável R$/km • mínimo R$/km • ideal R$/km |
 | Metas & Ritmo | meta/dia • dias ativos • diluição |
 
 ### Sistema
@@ -67,22 +67,29 @@ A tela principal é apenas navegação, sem formulários soltos:
 
 ### Robô & Filtros de Corrida
 - **Plataformas**: logo + nome amigável + seletor MANUAL/AUTO. Sem package names.
-- **Regras**: fonte única dos pisos do semáforo (R$/km, R$/h, valor mínimo,
-  embarque máximo), critério de avaliação, referência curta/longa e bloqueio de
-  bairros RUIM.
+- **Regras**: apenas bloqueio de bairros RUIM e um atalho visual para a central
+  de Custos e Avaliação. Pisos, faixas, metas de R$/h, lucro mínimo, margem e
+  limites de embarque não ficam mais aqui.
 - **Log**: capturas e eventos recentes.
 
-### Veículo, Consumo & Custos
-- Resumo fixo **CUSTO OPERACIONAL POR KM** com combustível, desgaste, fixos e
-  custo fixo diário.
-- Quatro abas: **Combustível**, **Manutenção**, **Fixos**, **Veículo**.
-- Custos considerados e exibição de lucro (percentual ou líquido).
+### Custos e Avaliação de Corridas
+- Resumo fixo do **custo real estimado por km**: combustível, manutenção,
+  pneus/desgaste/depreciação, outros variáveis e custo fixo rateado por hora.
+- Três abas: **Custos**, **Critérios** e **Preferências**.
+- Custos: gasolina/energia, consumo, manutenção/km, pneus e desgaste/km, outros
+  variáveis, fixos mensais, dias/mês, horas/dia e dados do veículo.
+- Critérios: faixas de valor bruto por km (mínimo, bom e ideal), ganho mínimo
+  por hora, lucro mínimo por corrida, tempo/distância máxima de embarque,
+  margem desejada, valor mínimo da oferta e taxa da plataforma.
+- Preferências: toggles de custos, trava de embarque, exibição do lucro, prévia
+  de classificação e restauração de padrões.
 - Rodapé único: **Salvar Alterações**.
-- Critério de avaliação e referência curta/longa **não ficam mais aqui**; foram
-  para Robô & Filtros de Corrida > Regras.
+- É a fonte única dos critérios e custos; Robô > Regras só bloqueia bairros.
 
 ### Metas & Ritmo
-- Meta diária, meta mensal, dias trabalhados/mês, diluição automática.
+- Meta diária, meta mensal e diluição automática.
+- Dias trabalhados/mês são exibidos como leitura; a edição fica em Custos e
+  Avaliação de Corridas para não duplicar a configuração.
 - Resumo com meta mensal, dias ativos e base de saída.
 - Rodapé único: **Salvar Metas & Ritmo**.
 
@@ -100,18 +107,21 @@ A tela principal é apenas navegação, sem formulários soltos:
 
 | Assunto | Onde fica |
 |---|---|
-| Custo do veículo, consumo e custos fixos | Veículo, Consumo & Custos |
-| Pisos, critério e referências do semáforo | Robô & Filtros > Regras |
-| Meta diária/mensal, dias e diluição | Metas & Ritmo |
+| Custo do veículo, consumo, custos fixos e dias/horas | Custos e Avaliação de Corridas |
+| Pisos, faixas, critério, margem e limites de embarque | Custos e Avaliação de Corridas |
+| Bloqueio de bairros RUIM | Robô & Filtros > Regras |
+| Meta diária/mensal e diluição | Metas & Ritmo |
 | Aparência, posição e dados do overlay | Overlay & Semáforo |
 | Classificação de bairros | Bairros & Zonas |
 | Permissões e licença | Sistema |
 
 ## 6. Pendências desta rodada
 
-- O botão “Salvar Configurações” do Robô ainda fica no fim da aba Regras; o
-  rodapé fixo em todas as abas é o próximo passo.
-- A tela de Veículo precisa de dados reais do perfil para exibir modelo,
+- O botão “Salvar Configurações” do Robô ainda fica no fim da aba Regras; ele
+  salva apenas o bloqueio de bairros. O rodapé fixo em todas as abas é o
+  próximo passo.
+- A tela de Custos precisa de dados reais do perfil para exibir modelo,
   consumo e custo no card de resumo.
-- Textos secundários agora usam cinza-azulado neutro (`#CBD5E1` e `#94A3B8`);
-  não restam tons de roxo/lilás nos controles.
+- A avaliação de ofertas está documentada em `docs/AVALIACAO-CORRIDAS.md`.
+- Textos secundários usam cinza-azulado neutro (`#CBD5E1` e `#94A3B8`); não
+  restam tons de roxo/lilás nos controles.

@@ -242,9 +242,36 @@ class FinancialEngine {
         if (costConfig.includeMaintenanceCost) {
             total += indicators.maintenanceCostPerKmBrl +
                 indicators.tireCostPerKmBrl +
-                indicators.depreciationPerKmBrl
+                indicators.depreciationPerKmBrl +
+                costConfig.otherVariableCostPerKmBrl
         }
         return total
+    }
+
+    /**
+     * Custo fixo mensal do veículo. Usa os componentes detalhados quando
+     * existem; senão cai no valor diário salvo por perfis antigos.
+     */
+    fun monthlyFixedCost(vehicleProfile: VehicleProfileEntity?): Double {
+        if (vehicleProfile == null) return 0.0
+        val detailed = vehicleProfile.financingMonthlyBrl.coerceAtLeast(0.0) +
+            (vehicleProfile.insuranceYearlyBrl.coerceAtLeast(0.0) +
+                vehicleProfile.ipvaYearlyBrl.coerceAtLeast(0.0)) / 12.0
+        if (detailed > 0.0) return detailed
+        val days = vehicleProfile.workDaysPerMonth.coerceIn(1, 31)
+        return vehicleProfile.dailyFixedCostBrl.coerceAtLeast(0.0) * days
+    }
+
+    /** Rateia o custo fixo mensal pelas horas efetivamente trabalhadas. */
+    fun fixedCostPerHour(
+        vehicleProfile: VehicleProfileEntity?,
+        config: RideEvaluationConfig
+    ): Double {
+        val monthly = monthlyFixedCost(vehicleProfile)
+        if (monthly <= 0.0) return 0.0
+        val days = config.plannedWorkDaysPerMonth.coerceIn(1, 31)
+        val hours = config.hoursWorkedPerDay.coerceIn(1, 24)
+        return monthly / (days * hours).toDouble()
     }
 
     fun calculateHomeSummary(

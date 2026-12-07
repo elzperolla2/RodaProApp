@@ -882,7 +882,7 @@ class RodaNorteOverlayService : Service() {
                 putExtra(EXTRA_PLATFORM_PACKAGE, PlatformCatalog.forPlatform(outcome.offer.platform)?.packageName.orEmpty())
                 putExtra(EXTRA_FARE_BRL, outcome.offer.fareBrl)
                 putExtra(EXTRA_PER_KM, outcome.evaluation.earningsPerKm)
-                putExtra(EXTRA_PER_HOUR, outcome.evaluation.earningsPerHour)
+                putExtra(EXTRA_PER_HOUR, outcome.evaluation.netPerHourBrl)
                 putExtra(EXTRA_PER_MINUTE, outcome.evaluation.earningsPerMinute)
                 putExtra(EXTRA_SHOW_PER_KM, outcome.config.overlayShowPerKm)
                 putExtra(EXTRA_SHOW_PER_HOUR, outcome.config.overlayShowPerHour)

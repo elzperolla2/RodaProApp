@@ -145,15 +145,13 @@ class RodaNorteDomainUnitTests {
         assertTrue(baseline != null)
         assertEquals(5, baseline!!.sampleSize)
 
-        // Oferta acima da média, mas ainda RUIM em números absolutos: sobe
-        // para MEDIA pelo comparativo.
+        // Oferta acima da média histórica, mas ainda RUIM em números
+        // absolutos: a referência não pode promover uma corrida de R$ 1,50/km.
         val offer = ride(100L, 15.0, 10.0, 0.0, 36)
         val metrics = SmartRideAdvisor.metrics(offer, config, baseline)
         assertTrue(metrics.perKm > 1.3)
         assertTrue(metrics.perHour > 18.0)
-        // 1,50/km e 25/h contra a média de 1,20/km e 18/h: acima da
-        // referência, então a nota sobe para ótima.
-        assertEquals(SemaphoreGrade.OTIMA, metrics.grade)
+        assertEquals(SemaphoreGrade.RUIM, metrics.grade)
 
         val shortLong = com.example.domain.rides.SmartRideBaseline(
             sampleSize = 10,
@@ -227,7 +225,7 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
-    fun `lucro por referencia transforma custo e margem em meta`() {
+    fun `lucro por referencia nao fura o piso de valor bruto por km`() {
         val config = RideEvaluationConfig(
             evaluationCriterion = EvaluationCriterion.PROFIT_REFERENCE,
             targetProfitMarginPercent = 30.0
@@ -251,10 +249,9 @@ class RodaNorteDomainUnitTests {
             referencePerKm = 2.0,
             referencePerHour = 50.0
         )
-        // Custo = R$ 10, líquido = R$ 10; com margem 30%, a referência
-        // de R$/km é 1,428 e a de R$/h é 42,85. A oferta (2,00 e 60)
-        // fica acima das duas.
-        assertEquals(SemaphoreGrade.OTIMA, evaluation.semaphoreGrade)
+        // Custo = R$ 10, líquido = R$ 10; mesmo com referência de lucro, os
+        // R$ 2,00/km brutos ficam abaixo do piso de R$ 2,20/km.
+        assertEquals(SemaphoreGrade.RUIM, evaluation.semaphoreGrade)
     }
 
     @Test
@@ -267,23 +264,26 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
-    fun `minimo por km usa a regua 100 e 85 do roda pro`() {
+    fun `minimo por km usa as faixas novas de valor bruto`() {
         val config = RideEvaluationConfig(
-            evaluationCriterion = EvaluationCriterion.MINIMUM_PER_KM,
-            robotMinPerKmBrl = 2.0
+            evaluationCriterion = EvaluationCriterion.MINIMUM_PER_KM
         )
         val engine = RideEvaluationEngine()
         assertEquals(
-            SemaphoreGrade.BOA,
-            engine.gradeFor(2.0, 30.0, 20, 40.0, 10.0, config)
+            SemaphoreGrade.RUIM,
+            engine.gradeFor(1.37, 30.0, 20, 40.0, 10.0, config)
         )
         assertEquals(
             SemaphoreGrade.MEDIA,
-            engine.gradeFor(1.8, 30.0, 20, 40.0, 10.0, config)
+            engine.gradeFor(2.20, 50.0, 20, 40.0, 10.0, config)
         )
         assertEquals(
-            SemaphoreGrade.RUIM,
-            engine.gradeFor(1.6, 30.0, 20, 40.0, 10.0, config)
+            SemaphoreGrade.BOA,
+            engine.gradeFor(2.50, 60.0, 20, 40.0, 10.0, config)
+        )
+        assertEquals(
+            SemaphoreGrade.OTIMA,
+            engine.gradeFor(3.00, 70.0, 20, 40.0, 10.0, config)
         )
     }
 
@@ -604,9 +604,9 @@ class RodaNorteDomainUnitTests {
         )
         assertEquals(NeighborhoodRisk.BOM, badEval.originNeighborhood.risk)
         assertEquals(NeighborhoodRisk.RUIM, badEval.destinationNeighborhood.risk)
-        // A nota segue o R$/km e o R$/h (como no RodaPro); o bairro RUIM
-        // continua no alerta e barra o robô.
-        assertEquals(SemaphoreGrade.OTIMA, badEval.semaphoreGrade)
+        // Bairro RUIM é risco operacional: a nota fica no máximo MÉDIA e o
+        // robô continua barrado.
+        assertEquals(SemaphoreGrade.MEDIA, badEval.semaphoreGrade)
         assertTrue(badEval.smartAlertMessage?.contains("risco", ignoreCase = true) == true)
         assertFalse(badEval.autoAcceptApproved)
 
@@ -2008,13 +2008,13 @@ class RodaNorteDomainUnitTests {
         val engine = RideEvaluationEngine()
         val offer = ParsedRideOffer(
             platform = RidePlatform.RAPIDOC,
-            fareBrl = 15.12,
+            fareBrl = 20.16,
             pickupDistanceKm = 1.0,
             tripDistanceKm = 6.2,
             durationMinutes = 16,
             originText = "Rua A",
             destinationText = "Rua B",
-            displayedRatePerKm = 2.10
+            displayedRatePerKm = 2.80
         )
         val config = RideEvaluationConfig(
             autoAcceptEnabled = true,
@@ -2457,7 +2457,7 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
-    fun `avaliacao automatica nao rebaixa oferta boa por embarque acima do limite`() {
+    fun `avaliacao automatica rebaixa oferta com embarque acima do limite`() {
         val engine = RideEvaluationEngine()
         val config = RideEvaluationConfig(
             evaluationCriterion = EvaluationCriterion.AUTOMATIC,
@@ -2486,14 +2486,15 @@ class RodaNorteDomainUnitTests {
             referencePerHour = 50.0
         )
 
-        // R$ 2,35/km e R$ 76,48/h: mesma nota "Boa" que o RodaPro mostra.
-        // O embarque de 2,9 km continua barrando o robô, mas não a nota.
-        assertEquals(SemaphoreGrade.BOA, result.semaphoreGrade)
+        // R$ 2,35/km e R$ 76,48/h são bons, mas o embarque de 2,9 km passa
+        // do limite de 2,0 km: a nota cai para MÉDIA e o robô recusa.
+        assertEquals(SemaphoreGrade.MEDIA, result.semaphoreGrade)
         assertFalse(result.autoAcceptApproved)
+        assertTrue(result.classificationReason.contains("embarque", ignoreCase = true))
     }
 
     @Test
-    fun `nota da lista acompanha o card sem rebaixar por embarque`() {
+    fun `nota da lista acompanha o card e rebaixa por embarque acima do limite`() {
         val config = RideEvaluationConfig(
             evaluationCriterion = EvaluationCriterion.AUTOMATIC,
             robotMaxPickupKm = 2.0
@@ -2515,8 +2516,9 @@ class RodaNorteDomainUnitTests {
         )
 
         val metrics = SmartRideAdvisor.metrics(ride, config, baseline = null)
-        assertEquals(SemaphoreGrade.BOA, metrics.grade)
+        assertEquals(SemaphoreGrade.MEDIA, metrics.grade)
         assertEquals(2.35, metrics.perKm, 0.01)
         assertEquals(76.48, metrics.perHour, 0.01)
+        assertTrue(metrics.reason.contains("embarque", ignoreCase = true))
     }
 }

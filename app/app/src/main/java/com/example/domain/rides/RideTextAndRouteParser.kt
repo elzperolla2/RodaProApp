@@ -405,11 +405,13 @@ class RideTextAndRouteParser {
         var pickupKm: Double
         var tripKm: Double
         val totalMin: Int
+        var pickupMin = 0
 
         when {
             rcLegs.size >= 2 -> {
                 pickupKm = rcLegs.first().first
                 tripKm = rcLegs.drop(1).sumOf { it.first }
+                pickupMin = rcLegs.first().second
                 totalMin = summaryMin ?: rcLegs.sumOf { it.second }
             }
             rcLegs.size == 1 -> {
@@ -464,7 +466,8 @@ class RideTextAndRouteParser {
             originText = origin,
             destinationText = destination,
             rawText = joinedRawText,
-            displayedRatePerKm = summaryRate
+            displayedRatePerKm = summaryRate,
+            pickupDurationMinutes = pickupMin.coerceIn(0, totalMin.coerceAtLeast(0))
         )
     }
 

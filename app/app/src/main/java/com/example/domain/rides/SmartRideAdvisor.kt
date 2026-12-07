@@ -1,7 +1,6 @@
 package com.example.domain.rides
 
 import com.example.data.local.RideEntity
-import com.example.data.local.RidePlatform
 
 data class SmartRideBaseline(
     val sampleSize: Int,
@@ -28,7 +27,11 @@ data class SmartRideMetrics(
     val grade: SemaphoreGrade,
     val baseline: SmartRideBaseline?,
     val relativePerKm: Double?,
-    val relativePerHour: Double?
+    val relativePerHour: Double?,
+    val score: Int = 0,
+    val reason: String = "",
+    val netProfitBrl: Double = 0.0,
+    val classification: RideClassification? = null
 )
 
 /**
@@ -208,25 +211,12 @@ object SmartRideAdvisor {
         }
         val risk = runCatching { NeighborhoodRisk.valueOf(ride.destinationRisk) }
             .getOrDefault(NeighborhoodRisk.DESCONHECIDO)
-        val base = engine.gradeFor(
-            perKm = perKm,
-            perHour = perHour,
-            totalMinutes = minutes,
-            marginPct = marginPct,
-            netProfit = ride.estimatedNetProfitBrl,
-            config = config
-        )
-        val absolute = when {
-            risk == NeighborhoodRisk.RUIM -> SemaphoreGrade.RUIM
-            ride.pickupDistanceKm > config.robotMaxPickupKm * 2 -> SemaphoreGrade.RUIM
-            ride.pickupDistanceKm > config.robotMaxPickupKm -> SemaphoreGrade.MEDIA
-            else -> base
-        }
+        // Fonte única: o mesmo classificador da oferta ao vivo.
+        val classification = engine.classifyStoredRide(ride, config)
+        val absolute = classification.grade
 
-        // Referência dinâmica: média das últimas 30 corridas, ajustada por
-        // distância (curta paga mais por km, longa paga menos). Valores fixos
-        // configurados têm prioridade, como no RodaPro. Sem histórico, usa a
-        // referência fixa de mercado: R$ 2,00/km e R$ 50,00/h.
+        // Referência dinâmica mantida apenas para o comparativo visual da
+        // lista; ela não decide mais a nota.
         val reference = when (config.evaluationCriterion) {
             EvaluationCriterion.AUTOMATIC ->
                 automaticReferenceFor(ride.platform, baseline)
@@ -243,33 +233,6 @@ object SmartRideAdvisor {
         val referenceHour = reference.second.takeIf { it > 0.0 } ?: DEFAULT_REF_HOUR
         val relativeKm = if (referenceKm > 0.0) perKm / referenceKm else null
         val relativeHour = if (referenceHour > 0.0) perHour / referenceHour else null
-        val referenceGrade = when (config.evaluationCriterion) {
-            EvaluationCriterion.PER_KM ->
-                relativeKm?.let(engine::gradeByRatio) ?: absolute
-            EvaluationCriterion.PER_HOUR ->
-                relativeHour?.let(engine::gradeByRatio) ?: absolute
-            EvaluationCriterion.NET_PROFIT -> absolute
-            EvaluationCriterion.AUTOMATIC ->
-                engine.gradeAutomatic(
-                    perKm = perKm,
-                    perHour = perHour,
-                    referencePerKm = referenceKm,
-                    referencePerHour = referenceHour,
-                    platform = runCatching { RidePlatform.valueOf(ride.platform) }
-                        .getOrDefault(RidePlatform.OUTRA)
-                )
-            EvaluationCriterion.MINIMUM_PER_KM ->
-                if (config.robotMinPerKmBrl > 0.0) {
-                    engine.gradeByRatio(perKm / config.robotMinPerKmBrl)
-                } else {
-                    absolute
-                }
-            EvaluationCriterion.PROFIT_REFERENCE ->
-                engine.gradeByReference(perKm, perHour, referenceKm, referenceHour)
-        }
-        // Bairro/embarque são alertas e gates do robô; a nota da lista
-        // precisa ser a mesma do card (sem rebaixamento extra).
-        val finalGrade = referenceGrade
         return SmartRideMetrics(
             totalKm = km,
             totalMinutes = minutes,
@@ -277,10 +240,14 @@ object SmartRideAdvisor {
             perHour = perHour,
             perMinute = perMinute,
             absoluteGrade = absolute,
-            grade = finalGrade,
+            grade = classification.grade,
             baseline = baseline,
             relativePerKm = relativeKm,
-            relativePerHour = relativeHour
+            relativePerHour = relativeHour,
+            score = classification.score,
+            reason = classification.reason,
+            netProfitBrl = ride.estimatedNetProfitBrl,
+            classification = classification
         )
     }
 }

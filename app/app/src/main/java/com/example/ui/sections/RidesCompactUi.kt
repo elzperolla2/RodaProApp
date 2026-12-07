@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Traffic
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
@@ -40,7 +39,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -287,7 +285,7 @@ internal fun RideCompactRow(
                 softWrap = false,
                 modifier = Modifier.widthIn(max = if (narrow) 88.dp else 120.dp)
             )
-            VerdictPill(grade = grade, accent = accent, compact = narrow)
+            VerdictPill(grade = grade, accent = accent, compact = narrow, score = metrics.score)
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
@@ -358,13 +356,18 @@ private fun PlatformMiniBadge(
 }
 
 @Composable
-private fun VerdictPill(grade: SemaphoreGrade, accent: Color, compact: Boolean = false) {
+private fun VerdictPill(
+    grade: SemaphoreGrade,
+    accent: Color,
+    compact: Boolean = false,
+    score: Int = 0
+) {
     Surface(
         shape = RoundedCornerShape(50),
         color = accent
     ) {
         Text(
-            text = gradeShortLabel(grade),
+            text = if (score > 0) "${gradeShortLabel(grade)} $score" else gradeShortLabel(grade),
             fontSize = if (compact) 9.sp else 10.sp,
             fontWeight = FontWeight.ExtraBold,
             color = Color.White,
@@ -404,6 +407,11 @@ internal fun RideDetailsBottomSheet(
     val totalMinutes = metrics.totalMinutes
     val perHour = metrics.perHour
     val perMin = metrics.perMinute
+    val netPerHour = if (totalMinutes > 0) {
+        ride.estimatedNetProfitBrl / (totalMinutes / 60.0)
+    } else {
+        0.0
+    }
     val touched = ride.rideState == RideRecordState.TOCADA.name
     val origin = cleanAddress(ride.originText).ifBlank { "Embarque não informado" }
     val destination = cleanAddress(ride.destinationText).ifBlank {
@@ -481,19 +489,54 @@ internal fun RideDetailsBottomSheet(
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricCell(
-                    label = "Distância / Tempo",
-                    value = "${RodaFormatters.km(totalKm)} • ${RodaFormatters.durationMinutes(totalMinutes)}",
+                    label = "Embarque",
+                    value = RodaFormatters.km(ride.pickupDistanceKm),
                     modifier = Modifier.weight(1f)
                 )
                 MetricCell(
-                    label = "Ganho / Hora",
-                    value = "${brlPlain(perHour)}/h",
+                    label = "Viagem",
+                    value = RodaFormatters.km(ride.distanceKm),
                     modifier = Modifier.weight(1f)
                 )
                 MetricCell(
-                    label = "Ganho / Min",
-                    value = "${brlPlain(perMin)}/min",
+                    label = "Total",
+                    value = RodaFormatters.km(totalKm),
                     modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricCell(
+                    label = "Tempo total",
+                    value = RodaFormatters.durationMinutes(totalMinutes),
+                    modifier = Modifier.weight(1f)
+                )
+                MetricCell(
+                    label = "Lucro / Hora",
+                    value = "${brlPlain(netPerHour)}/h",
+                    modifier = Modifier.weight(1f)
+                )
+                MetricCell(
+                    label = "Pontuação",
+                    value = "${metrics.score}/100",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = accent.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+            ) {
+                Text(
+                    text = metrics.reason.ifBlank {
+                        "${gradeShortLabel(grade)}: ${RodaFormatters.brl(ride.estimatedNetProfitBrl)} de lucro estimado."
+                    },
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accent,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                 )
             }
 

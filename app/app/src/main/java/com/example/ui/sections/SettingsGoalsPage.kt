@@ -83,14 +83,11 @@ internal fun SettingsGoalsPage(
     var monthlyDraft by rememberSaveable(config.monthlyGoalBrl) {
         mutableStateOf(formatMoney(config.monthlyGoalBrl))
     }
-    var daysDraft by rememberSaveable(config.plannedWorkDaysPerMonth) {
-        mutableStateOf(config.plannedWorkDaysPerMonth.coerceIn(1, 31).toString())
-    }
     var carryover by rememberSaveable(config.enableGoalCarryover) {
         mutableStateOf(config.enableGoalCarryover)
     }
 
-    val days = daysDraft.toIntOrNull()?.coerceIn(1, 31) ?: config.plannedWorkDaysPerMonth.coerceIn(1, 31)
+    val days = config.plannedWorkDaysPerMonth.coerceIn(1, 31)
     val daily = parseMoney(dailyDraft) ?: (parseMoney(monthlyDraft) ?: 0.0) / days
     val monthly = parseMoney(monthlyDraft) ?: daily * days
     val effectiveDaily = if (daily > 0.0) daily else monthly / days
@@ -109,13 +106,6 @@ internal fun SettingsGoalsPage(
         if (parsed != null && parsed > 0.0) {
             dailyDraft = formatMoney(parsed / days)
         }
-    }
-
-    fun updateDays(value: String) {
-        daysDraft = value.filter { it.isDigit() }.take(2)
-        val nextDays = daysDraft.toIntOrNull()?.coerceIn(1, 31) ?: return
-        val parsedDaily = parseMoney(dailyDraft) ?: return
-        monthlyDraft = formatMoney(parsedDaily * nextDays)
     }
 
     BackHandler { onBack() }
@@ -240,18 +230,37 @@ internal fun SettingsGoalsPage(
                         )
                     }
 
-                    OutlinedTextField(
-                        value = daysDraft,
-                        onValueChange = ::updateDays,
-                        label = { Text("Dias trabalhados / mês") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    Surface(
                         shape = RoundedCornerShape(12.dp),
-                        colors = goalFieldColors(),
+                        color = MidnightBg,
+                        border = BorderStroke(1.dp, GoalsBorder),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("settings_goal_days")
-                    )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Dias trabalhados / mês",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = GoalsMuted
+                                )
+                                Text(
+                                    "$days dias",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = GoalsText
+                                )
+                            }
+                            Text(
+                                "Ajuste em Custos e Avaliação",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = GoalsMuted
+                            )
+                        }
+                    }
 
                     Surface(
                         shape = RoundedCornerShape(12.dp),

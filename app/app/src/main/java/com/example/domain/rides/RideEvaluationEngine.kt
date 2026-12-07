@@ -1,9 +1,11 @@
 package com.example.domain.rides
 
 import com.example.data.local.NeighborhoodRuleEntity
+import com.example.data.local.RideEntity
 import com.example.data.local.RidePlatform
 import java.text.Normalizer
 import java.util.Locale
+import kotlin.math.roundToInt
 
 enum class SemaphoreGrade(val label: String) {
     CATASTROFE("Catástrofe"),
@@ -83,6 +85,32 @@ enum class EvaluationCriterion(val label: String) {
     PROFIT_REFERENCE("Lucro por referência")
 }
 
+enum class EvaluationDataQuality {
+    COMPLETA,
+    ESTIMADA,
+    INCOMPLETA
+}
+
+/** Pontuação 0-100 por critério. A soma sempre fecha em 100. */
+data class RideScoreBreakdown(
+    val perKm: Int = 0,
+    val perHour: Int = 0,
+    val netProfit: Int = 0,
+    val pickup: Int = 0,
+    val totalTime: Int = 0,
+    val margin: Int = 0
+) {
+    fun total(): Int = (perKm + perHour + netProfit + pickup + totalTime + margin).coerceIn(0, 100)
+}
+
+data class RideClassification(
+    val grade: SemaphoreGrade,
+    val score: Int,
+    val breakdown: RideScoreBreakdown,
+    val reason: String,
+    val dataQuality: EvaluationDataQuality
+)
+
 data class RideEvaluationConfig(
     val overlayDurationSeconds: Int = 25,
     val overlayStyle: SemaphoreOverlayStyle = SemaphoreOverlayStyle.CLASSICO_VERTICAL,
@@ -114,14 +142,32 @@ data class RideEvaluationConfig(
     val evaluationCriterion: EvaluationCriterion = EvaluationCriterion.AUTOMATIC,
     val includeFuelCost: Boolean = true,
     val includeMaintenanceCost: Boolean = true,
-    val includeFixedCost: Boolean = false,
-    val targetPerKmBrl: Double = 1.80,
-    val goodPerKmBrl: Double = 2.20,
-    val greatPerKmBrl: Double = 2.80,
+    val includeFixedCost: Boolean = true,
+    /** Faixas editáveis do valor bruto por km total (embarque + viagem). */
+    val targetPerKmBrl: Double = 2.20,
+    val goodPerKmBrl: Double = 2.50,
+    val greatPerKmBrl: Double = 3.00,
     val badPerKmBrl: Double = 1.30,
-    val targetPerHourBrl: Double = 45.0,
+    val targetPerHourBrl: Double = 40.0,
     val goodPerHourBrl: Double = 65.0,
     val badPerHourBrl: Double = 30.0,
+    /** Tempo máximo aceitável para chegar ao embarque. */
+    val maxPickupMinutes: Int = 10,
+    /** Lucro líquido mínimo esperado por corrida. */
+    val minProfitPerRideBrl: Double = 5.0,
+    /** Horas trabalhadas por dia, usadas para ratear o custo fixo. */
+    val hoursWorkedPerDay: Int = 8,
+    /** Outros custos variáveis por km (além de combustível, manutenção e pneus). */
+    val otherVariableCostPerKmBrl: Double = 0.0,
+    /**
+     * Taxa já retida pela plataforma. Deixe 0 quando o valor lido no card já é
+     * o repasse do motorista; assim nenhuma taxa é descontada duas vezes.
+     */
+    val platformFeePercent: Double = 0.0,
+    /** Trava de segurança: corrida com prejuízo nunca pode ser BOA/ÓTIMA. */
+    val requirePositiveProfit: Boolean = true,
+    /** Trava de segurança: embarque acima do limite rebaixa a classificação. */
+    val enforcePickupLimits: Boolean = true,
     val dailyGoalBrl: Double = 200.0,
     val monthlyGoalBrl: Double = 5200.0,
     val plannedWorkDaysPerMonth: Int = 26,
@@ -136,8 +182,8 @@ data class RideEvaluationConfig(
     val notificationQuietEndHour: Int = 7,
     /** Margem de lucro desejada no modo Lucro (%). */
     val targetProfitMarginPercent: Double = 30.0,
-    val robotMinPerKmBrl: Double = 2.00,
-    val robotMinPerHourBrl: Double = 50.0,
+    val robotMinPerKmBrl: Double = 2.20,
+    val robotMinPerHourBrl: Double = 40.0,
     val robotMinFareBrl: Double = 10.0,
     val robotMaxPickupKm: Double = 3.0,
     val robotMinPassengerRating: Double = 4.50,
@@ -185,7 +231,9 @@ data class ParsedRideOffer(
     /** R$/km que a propria plataforma imprimiu no card (para conferir a leitura). */
     val displayedRatePerKm: Double? = null,
     /** Nota do passageiro lida no card da oferta (quando disponível). */
-    val passengerRating: Double? = null
+    val passengerRating: Double? = null,
+    /** Tempo só do deslocamento até o embarque, quando o card informa. */
+    val pickupDurationMinutes: Int = 0
 )
 
 data class MatchedNeighborhood(
@@ -209,7 +257,22 @@ data class RideEvaluationResult(
     val autoAcceptReason: String,
     val rentabilityScore: Int = 70,
     val returnPotentialLabel: String = "Médio",
-    val smartAlertMessage: String? = null
+    val smartAlertMessage: String? = null,
+    /** Valor bruto por km total (embarque + viagem). */
+    val grossPerKmBrl: Double = earningsPerKm,
+    val netPerKmBrl: Double = 0.0,
+    /** Lucro líquido estimado dividido pelo tempo total. */
+    val netPerHourBrl: Double = 0.0,
+    val pickupMinutes: Int = 0,
+    val tripMinutes: Int = 0,
+    val totalMinutes: Int = 0,
+    val fuelCostBrl: Double = 0.0,
+    val variableCostBrl: Double = 0.0,
+    val fixedCostBrl: Double = 0.0,
+    val platformFeeBrl: Double = 0.0,
+    val dataQuality: EvaluationDataQuality = EvaluationDataQuality.COMPLETA,
+    val scoreBreakdown: RideScoreBreakdown = RideScoreBreakdown(),
+    val classificationReason: String = ""
 )
 
 object TextNormalizer {
@@ -327,29 +390,51 @@ class RideEvaluationEngine {
         dailyFixedCostPerRideBrl: Double,
         neighborhoodRules: List<NeighborhoodRuleEntity>,
         referencePerKm: Double? = null,
-        referencePerHour: Double? = null
+        referencePerHour: Double? = null,
+        fixedCostPerHourBrl: Double = 0.0
     ): RideEvaluationResult {
-        val hasDistance = (offer.tripDistanceKm + offer.pickupDistanceKm) > 0.0
         val totalKm = (offer.tripDistanceKm + offer.pickupDistanceKm).coerceAtLeast(0.0)
-        // O parser já soma os minutos do embarque e da viagem em
-        // offer.durationMinutes. Somar o embarque de novo aqui inflava o
-        // denominador e derrubava o R$/h de ofertas boas.
-        val totalMinutes = offer.durationMinutes.coerceAtLeast(0)
+        val hasDistance = totalKm > 0.0
 
-        val perKm = if (hasDistance && totalKm > 0.0) offer.fareBrl / totalKm else 0.0
-        val perHour = if (totalMinutes > 0) offer.fareBrl / (totalMinutes / 60.0) else 0.0
+        // O parser já soma o embarque e a viagem em durationMinutes. Quando o
+        // card informa o tempo do embarque, usamos esse valor; senão ele é
+        // estimado pela distância a 30 km/h e a avaliação fica marcada como
+        // estimada (nunca inventamos um valor exato).
+        val estimatedPickupMinutes = estimateMinutes(offer.pickupDistanceKm)
+        val pickupMinutes = offer.pickupDurationMinutes.takeIf { it > 0 }
+            ?: estimatedPickupMinutes
+        var timeEstimated = offer.etaEstimated || offer.pickupDurationMinutes <= 0
+        var totalMinutes = offer.durationMinutes.coerceAtLeast(0)
+        if (totalMinutes <= 0 && hasDistance) {
+            totalMinutes = estimateMinutes(totalKm)
+            timeEstimated = true
+        }
+        var tripMinutes = (totalMinutes - pickupMinutes).coerceAtLeast(0)
+        if (tripMinutes <= 0 && offer.tripDistanceKm > 0.0) {
+            tripMinutes = estimateMinutes(offer.tripDistanceKm)
+            if (totalMinutes <= 0) totalMinutes = pickupMinutes + tripMinutes
+            timeEstimated = true
+        }
+        if (totalMinutes <= 0) totalMinutes = pickupMinutes + tripMinutes
+        val hasTime = totalMinutes > 0
+
+        val dataQuality = when {
+            !hasDistance || !hasTime || offer.pickupDistanceKm <= 0.0 ->
+                EvaluationDataQuality.INCOMPLETA
+            timeEstimated -> EvaluationDataQuality.ESTIMADA
+            else -> EvaluationDataQuality.COMPLETA
+        }
+
+        val grossPerKm = if (hasDistance) offer.fareBrl / totalKm else 0.0
+        val grossPerHour = if (hasTime) offer.fareBrl / (totalMinutes / 60.0) else 0.0
         val perMinute = if (totalMinutes > 0) offer.fareBrl / totalMinutes else 0.0
 
-        // Conferencia independente: o card imprime o R$/km. Se a conta do app
-        // nao bater com o que a plataforma mostrou, a leitura esta errada
-        // (pernas trocadas/perdidas) e o robo nao pode aceitar.
+        // Conferência independente: o card imprime o R$/km. Se a conta do app
+        // não bater com o total OU com a perna da viagem, a leitura está errada
+        // e o robô não pode aceitar.
         val displayedRate = offer.displayedRatePerKm
-        // A plataforma costuma imprimir o R$/km APENAS da viagem (sem o
-        // deslocamento ate o embarque). Comparar so com o total recusava
-        // ofertas boas quando o embarque era relevante. Aceita se bater com
-        // o total OU com a viagem.
         val dataConsistent = if (displayedRate != null && displayedRate > 0.0 && totalKm > 0.0) {
-            val totalDelta = kotlin.math.abs(perKm - displayedRate) / displayedRate
+            val totalDelta = kotlin.math.abs(grossPerKm - displayedRate) / displayedRate
             val tripOnlyRate = if (offer.tripDistanceKm > 0.0) {
                 offer.fareBrl / offer.tripDistanceKm
             } else {
@@ -365,143 +450,351 @@ class RideEvaluationEngine {
             true
         }
 
-        var cost = 0.0
-        if (config.includeFuelCost) {
-            cost += totalKm * fuelCostPerKmBrl.coerceAtLeast(0.0)
+        val platformFee = offer.fareBrl *
+            (config.platformFeePercent.coerceIn(0.0, 30.0) / 100.0)
+        val netFare = (offer.fareBrl - platformFee).coerceAtLeast(0.0)
+        val fuelCost = if (config.includeFuelCost) {
+            totalKm * fuelCostPerKmBrl.coerceAtLeast(0.0)
+        } else {
+            0.0
         }
-        if (config.includeMaintenanceCost) {
-            cost += totalKm * maintenanceCostPerKmBrl.coerceAtLeast(0.0)
+        val variableCost = if (config.includeMaintenanceCost) {
+            totalKm * (
+                maintenanceCostPerKmBrl.coerceAtLeast(0.0) +
+                    config.otherVariableCostPerKmBrl.coerceAtLeast(0.0)
+                )
+        } else {
+            0.0
         }
-        if (config.includeFixedCost) {
-            cost += dailyFixedCostPerRideBrl.coerceAtLeast(0.0)
+        val fixedCost = if (config.includeFixedCost) {
+            val perHour = if (fixedCostPerHourBrl > 0.0) {
+                fixedCostPerHourBrl
+            } else {
+                dailyFixedCostPerRideBrl
+            }
+            perHour.coerceAtLeast(0.0) * (totalMinutes / 60.0)
+        } else {
+            0.0
         }
-
-        val netProfit = offer.fareBrl - cost
+        val cost = fuelCost + variableCost + fixedCost
+        val netProfit = netFare - cost
         val marginPct = if (offer.fareBrl > 0.0) (netProfit / offer.fareBrl) * 100.0 else 0.0
+        val netPerKm = if (hasDistance) netProfit / totalKm else 0.0
+        val netPerHour = if (hasTime) netProfit / (totalMinutes / 60.0) else 0.0
+        val costPerKm = if (hasDistance) cost / totalKm else 0.0
 
         val originMatch = matchNeighborhood(offer.originText, neighborhoodRules)
         val destinationMatch = matchNeighborhood(offer.destinationText, neighborhoodRules)
 
-        val profitReference = profitReferenceFor(
-            config = config,
-            costBrl = cost,
+        val classification = classifyRide(
+            grossFareBrl = offer.fareBrl,
             totalKm = totalKm,
-            totalMinutes = totalMinutes
+            totalMinutes = totalMinutes,
+            pickupKm = offer.pickupDistanceKm,
+            pickupMinutes = pickupMinutes,
+            netProfitBrl = netProfit,
+            costPerKmBrl = costPerKm,
+            config = config,
+            destinationRisk = destinationMatch.risk,
+            dataQuality = dataQuality
         )
-        val hasReference = referencePerKm != null && referencePerHour != null &&
-            referencePerKm > 0.0 && referencePerHour > 0.0
-        val baseGrade = when {
-            config.evaluationCriterion == EvaluationCriterion.AUTOMATIC && hasReference ->
-                gradeAutomatic(
-                    perKm = perKm,
-                    perHour = perHour,
-                    referencePerKm = referencePerKm!!,
-                    referencePerHour = referencePerHour!!,
-                    platform = offer.platform
-                )
-            config.evaluationCriterion == EvaluationCriterion.PROFIT_REFERENCE &&
-                profitReference != null ->
-                gradeByReference(
-                    perKm,
-                    perHour,
-                    profitReference.first,
-                    profitReference.second
-                )
-            hasReference ->
-                gradeByReference(perKm, perHour, referencePerKm!!, referencePerHour!!)
-            else -> gradeFor(
-                perKm = perKm,
-                perHour = perHour,
-                totalMinutes = totalMinutes,
-                marginPct = marginPct,
-                netProfit = netProfit,
-                config = config
-            )
-        }
-
-        // A nota principal segue o critério escolhido (automático, manual,
-        // curta/longa, lucro...). Bairro de risco e embarque longo continuam
-        // valendo como alerta e como gate do robô, mas não rebaixam a nota:
-        // era isso que fazia a mesma oferta aparecer como "Média" aqui e
-        // "Boa/Ótima" no RodaPro.
-        val finalGrade = baseGrade
 
         val (approved, reason) = evaluateAutoAccept(
             offer = offer,
-            perKm = perKm,
-            perHour = perHour,
+            grossPerKm = grossPerKm,
+            netPerHour = netPerHour,
+            netProfit = netProfit,
+            pickupMinutes = pickupMinutes,
+            grade = classification.grade,
             destinationRisk = destinationMatch.risk,
             destinationName = destinationMatch.name,
             dataConsistent = dataConsistent,
             config = config
         )
 
-        val score = computeRentabilityScore(
-            perKm = perKm,
-            perHour = perHour,
-            marginPct = marginPct,
-            destinationRisk = destinationMatch.risk,
-            pickupDistanceKm = offer.pickupDistanceKm,
-            config = config
-        )
         val returnLabel = computeReturnPotential(
             destinationRisk = destinationMatch.risk,
-            score = score
+            score = classification.score
         )
         val alertMessage = buildSmartAlertMessage(
             offer = offer,
-            perKm = perKm,
+            perKm = grossPerKm,
             destinationMatch = destinationMatch,
-            grade = finalGrade,
+            grade = classification.grade,
             config = config
         )
 
         return RideEvaluationResult(
-            earningsPerKm = perKm,
-            earningsPerHour = perHour,
+            earningsPerKm = grossPerKm,
+            earningsPerHour = grossPerHour,
             earningsPerMinute = perMinute,
             totalDistanceKm = totalKm,
             estimatedCostBrl = cost,
-            costPerKmBrl = if (totalKm > 0.0) cost / totalKm else 0.0,
+            costPerKmBrl = costPerKm,
             estimatedNetProfitBrl = netProfit,
             profitMarginPercent = marginPct,
-            semaphoreGrade = finalGrade,
+            semaphoreGrade = classification.grade,
             originNeighborhood = originMatch,
             destinationNeighborhood = destinationMatch,
             autoAcceptApproved = approved,
             autoAcceptReason = reason,
-            rentabilityScore = score,
+            rentabilityScore = classification.score,
             returnPotentialLabel = returnLabel,
-            smartAlertMessage = alertMessage
+            smartAlertMessage = alertMessage,
+            grossPerKmBrl = grossPerKm,
+            netPerKmBrl = netPerKm,
+            netPerHourBrl = netPerHour,
+            pickupMinutes = pickupMinutes,
+            tripMinutes = tripMinutes,
+            totalMinutes = totalMinutes,
+            fuelCostBrl = fuelCost,
+            variableCostBrl = variableCost,
+            fixedCostBrl = fixedCost,
+            platformFeeBrl = platformFee,
+            dataQuality = dataQuality,
+            scoreBreakdown = classification.breakdown,
+            classificationReason = classification.reason
         )
     }
 
-    private fun computeRentabilityScore(
-        perKm: Double,
-        perHour: Double,
-        marginPct: Double,
-        destinationRisk: NeighborhoodRisk,
-        pickupDistanceKm: Double,
-        config: RideEvaluationConfig
-    ): Int {
-        val kmRatio = (perKm / config.greatPerKmBrl.coerceAtLeast(1.0)).coerceIn(0.0, 1.15)
-        val hrRatio = (perHour / (config.targetPerHourBrl * 1.45).coerceAtLeast(10.0)).coerceIn(0.0, 1.15)
-        val marginRatio = (marginPct / 80.0).coerceIn(0.0, 1.0)
-        val raw = (kmRatio * 42.0) + (hrRatio * 34.0) + (marginRatio * 24.0)
-        val neighborhoodAdjustment = when (destinationRisk) {
-            NeighborhoodRisk.BOM -> 6.0
-            NeighborhoodRisk.MEDIO -> -8.0
-            NeighborhoodRisk.RUIM -> -28.0
-            NeighborhoodRisk.DESCONHECIDO -> 0.0
-        }
-        // Deslocamento longo ate o embarque corrói o lucro: pune a nota.
-        val pickupCap = config.robotMaxPickupKm
-        val pickupPenalty = if (pickupCap > 0.0 && pickupDistanceKm > pickupCap) {
-            (((pickupDistanceKm - pickupCap) / pickupCap) * 14.0).coerceIn(0.0, 32.0)
+    private fun estimateMinutes(km: Double): Int {
+        if (km <= 0.0 || !km.isFinite()) return 0
+        return kotlin.math.ceil(km * 60.0 / 30.0).toInt().coerceAtLeast(1)
+    }
+
+    /**
+     * Classificador único, usado tanto na oferta ao vivo quanto no histórico.
+     * A nota 0-100 mede rentabilidade; as travas de segurança impedem que uma
+     * corrida barata ou com prejuízo seja promovida a BOA/ÓTIMA.
+     */
+    fun classifyRide(
+        grossFareBrl: Double,
+        totalKm: Double,
+        totalMinutes: Int,
+        pickupKm: Double,
+        pickupMinutes: Int,
+        netProfitBrl: Double,
+        costPerKmBrl: Double,
+        config: RideEvaluationConfig,
+        destinationRisk: NeighborhoodRisk = NeighborhoodRisk.DESCONHECIDO,
+        dataQuality: EvaluationDataQuality = EvaluationDataQuality.COMPLETA
+    ): RideClassification {
+        val safeKm = totalKm.coerceAtLeast(0.0)
+        val safeMinutes = totalMinutes.coerceAtLeast(0)
+        val grossPerKm = if (safeKm > 0.0) grossFareBrl / safeKm else 0.0
+        val netPerKm = if (safeKm > 0.0) netProfitBrl / safeKm else 0.0
+        val netPerHour = if (safeMinutes > 0) netProfitBrl / (safeMinutes / 60.0) else 0.0
+        val marginPct = if (grossFareBrl > 0.0) (netProfitBrl / grossFareBrl) * 100.0 else 0.0
+
+        val targetKm = config.targetPerKmBrl.coerceAtLeast(0.10)
+        val goodKm = maxOf(config.goodPerKmBrl, targetKm)
+        val greatKm = maxOf(config.greatPerKmBrl, goodKm)
+        val badKm = config.badPerKmBrl.coerceIn(0.0, targetKm)
+        val targetHour = config.targetPerHourBrl.coerceAtLeast(1.0)
+        val idealNetPerKm = (greatKm - costPerKmBrl).coerceAtLeast(0.10)
+        val perKmPoints = (30.0 * (netPerKm / idealNetPerKm).coerceIn(0.0, 1.0)).roundToInt()
+        val hourTarget = (targetHour * 1.4).coerceAtLeast(1.0)
+        val perHourPoints = (20.0 * (netPerHour / hourTarget).coerceIn(0.0, 1.0)).roundToInt()
+        val profitTarget = (config.minProfitPerRideBrl * 2.0).coerceAtLeast(1.0)
+        val netProfitPoints = (20.0 * (netProfitBrl / profitTarget).coerceIn(0.0, 1.0)).roundToInt()
+
+        val maxPickupKm = config.robotMaxPickupKm
+        val pickupKmPoints = if (maxPickupKm <= 0.0) {
+            7.5
         } else {
-            0.0
+            (7.5 * (1.0 - (pickupKm / (maxPickupKm * 2.0)).coerceIn(0.0, 1.0)))
         }
-        return (raw + neighborhoodAdjustment - pickupPenalty).toInt().coerceIn(8, 99)
+        val maxPickupMin = config.maxPickupMinutes
+        val pickupTimePoints = if (maxPickupMin <= 0) {
+            7.5
+        } else {
+            (7.5 * (1.0 - (pickupMinutes.toDouble() / (maxPickupMin * 2.0)).coerceIn(0.0, 1.0)))
+        }
+        val pickupPoints = (pickupKmPoints + pickupTimePoints).roundToInt().coerceIn(0, 15)
+
+        // Tempo total: 10 pontos até 20 min; zero a partir de 90 min.
+        val timePoints = (10.0 * ((90.0 - safeMinutes) / 70.0).coerceIn(0.0, 1.0)).roundToInt()
+        val marginTarget = config.targetProfitMarginPercent.coerceAtLeast(1.0)
+        val marginPoints = (5.0 * (marginPct / marginTarget).coerceIn(0.0, 1.0)).roundToInt()
+
+        val breakdown = RideScoreBreakdown(
+            perKm = perKmPoints.coerceIn(0, 30),
+            perHour = perHourPoints.coerceIn(0, 20),
+            netProfit = netProfitPoints.coerceIn(0, 20),
+            pickup = pickupPoints,
+            totalTime = timePoints.coerceIn(0, 10),
+            margin = marginPoints.coerceIn(0, 5)
+        )
+        val score = breakdown.total()
+
+        val scoreGrade = when {
+            score >= 85 -> SemaphoreGrade.OTIMA
+            score >= 65 -> SemaphoreGrade.BOA
+            score >= 45 -> SemaphoreGrade.MEDIA
+            score >= 20 -> SemaphoreGrade.RUIM
+            else -> SemaphoreGrade.CATASTROFE
+        }
+
+        // Trava 1: faixa do valor bruto por km total. É uma trava, não a nota.
+        val grossCap = when {
+            grossPerKm <= 0.0 -> SemaphoreGrade.RUIM
+            grossPerKm < badKm -> SemaphoreGrade.CATASTROFE
+            grossPerKm < targetKm -> SemaphoreGrade.RUIM
+            grossPerKm < goodKm -> SemaphoreGrade.MEDIA
+            grossPerKm < greatKm -> SemaphoreGrade.BOA
+            else -> SemaphoreGrade.OTIMA
+        }
+        var finalGrade = worseGrade(scoreGrade, grossCap)
+
+        // Trava 2 (não desativável): prejuízo nunca pode ser BOA/ÓTIMA.
+        val profitCap = when {
+            netProfitBrl <= 0.0 -> SemaphoreGrade.RUIM
+            netProfitBrl < config.minProfitPerRideBrl -> SemaphoreGrade.MEDIA
+            else -> SemaphoreGrade.OTIMA
+        }
+        finalGrade = worseGrade(finalGrade, profitCap)
+
+        // Trava 3: embarque distante rebaixa, mesmo que o R$/km seja bom.
+        if (config.enforcePickupLimits) {
+            val pickupCap = when {
+                maxPickupKm > 0.0 && pickupKm > maxPickupKm * 1.5 -> SemaphoreGrade.RUIM
+                maxPickupKm > 0.0 && pickupKm > maxPickupKm -> SemaphoreGrade.MEDIA
+                maxPickupMin > 0 && pickupMinutes > maxPickupMin * 1.5 -> SemaphoreGrade.RUIM
+                maxPickupMin > 0 && pickupMinutes > maxPickupMin -> SemaphoreGrade.MEDIA
+                else -> SemaphoreGrade.OTIMA
+            }
+            finalGrade = worseGrade(finalGrade, pickupCap)
+        }
+
+        // Bairro RUIM é risco operacional: no máximo MÉDIA.
+        if (destinationRisk == NeighborhoodRisk.RUIM) {
+            finalGrade = worseGrade(finalGrade, SemaphoreGrade.MEDIA)
+        }
+
+        // Sem dados confiáveis não inventamos uma nota alta. Tempo de
+        // embarque estimado continua marcado, mas não impede uma oferta
+        // excelente quando distância e tempo total são confiáveis.
+        when (dataQuality) {
+            EvaluationDataQuality.INCOMPLETA ->
+                finalGrade = worseGrade(finalGrade, SemaphoreGrade.MEDIA)
+            EvaluationDataQuality.ESTIMADA,
+            EvaluationDataQuality.COMPLETA -> Unit
+        }
+
+        return RideClassification(
+            grade = finalGrade,
+            score = score,
+            breakdown = breakdown,
+            reason = buildClassificationReason(
+                grade = finalGrade,
+                grossPerKm = grossPerKm,
+                targetPerKm = targetKm,
+                netProfit = netProfitBrl,
+                minProfit = config.minProfitPerRideBrl,
+                netPerHour = netPerHour,
+                targetPerHour = targetHour,
+                pickupKm = pickupKm,
+                maxPickupKm = maxPickupKm,
+                pickupMinutes = pickupMinutes,
+                maxPickupMinutes = maxPickupMin,
+                marginPct = marginPct,
+                targetMargin = config.targetProfitMarginPercent,
+                destinationRisk = destinationRisk,
+                dataQuality = dataQuality
+            ),
+            dataQuality = dataQuality
+        )
+    }
+
+    /**
+     * Classifica uma corrida já salva no histórico usando exatamente o mesmo
+     * classificador da oferta ao vivo. Assim a cor/nota da lista não diverge
+     * do card do robô.
+     */
+    fun classifyStoredRide(
+        ride: RideEntity,
+        config: RideEvaluationConfig
+    ): RideClassification {
+        val totalKm = (ride.distanceKm + ride.pickupDistanceKm).coerceAtLeast(0.0)
+        val totalMinutes = ride.durationMinutes.coerceAtLeast(0)
+        val pickupMinutes = estimateMinutes(ride.pickupDistanceKm)
+        val costPerKm = if (totalKm > 0.0) ride.estimatedCostBrl / totalKm else 0.0
+        val risk = runCatching { NeighborhoodRisk.valueOf(ride.destinationRisk) }
+            .getOrDefault(NeighborhoodRisk.DESCONHECIDO)
+        val quality = when {
+            totalKm <= 0.0 || totalMinutes <= 0 -> EvaluationDataQuality.INCOMPLETA
+            ride.pickupDistanceKm <= 0.0 -> EvaluationDataQuality.ESTIMADA
+            else -> EvaluationDataQuality.COMPLETA
+        }
+        return classifyRide(
+            grossFareBrl = ride.grossAmount,
+            totalKm = totalKm,
+            totalMinutes = totalMinutes,
+            pickupKm = ride.pickupDistanceKm,
+            pickupMinutes = pickupMinutes,
+            netProfitBrl = ride.estimatedNetProfitBrl,
+            costPerKmBrl = costPerKm,
+            config = config,
+            destinationRisk = risk,
+            dataQuality = quality
+        )
+    }
+
+    private fun buildClassificationReason(
+        grade: SemaphoreGrade,
+        grossPerKm: Double,
+        targetPerKm: Double,
+        netProfit: Double,
+        minProfit: Double,
+        netPerHour: Double,
+        targetPerHour: Double,
+        pickupKm: Double,
+        maxPickupKm: Double,
+        pickupMinutes: Int,
+        maxPickupMinutes: Int,
+        marginPct: Double,
+        targetMargin: Double,
+        destinationRisk: NeighborhoodRisk,
+        dataQuality: EvaluationDataQuality
+    ): String {
+        val problems = mutableListOf<String>()
+        if (grossPerKm <= 0.0) {
+            problems += "sem distância confiável"
+        } else if (grossPerKm < targetPerKm) {
+            problems += "valor por quilômetro abaixo do mínimo (${"%.2f".format(grossPerKm).replace('.', ',')}/km)"
+        }
+        if (netProfit <= 0.0) {
+            problems += "prejuízo estimado"
+        } else if (netProfit < minProfit) {
+            problems += "lucro abaixo do mínimo por corrida"
+        }
+        if (netPerHour < targetPerHour) {
+            problems += "ganho por hora abaixo do mínimo"
+        }
+        if (maxPickupKm > 0.0 && pickupKm > maxPickupKm) {
+            problems += "embarque distante"
+        } else if (maxPickupMinutes > 0 && pickupMinutes > maxPickupMinutes) {
+            problems += "tempo de embarque alto"
+        }
+        if (destinationRisk == NeighborhoodRisk.RUIM) {
+            problems += "bairro de risco"
+        }
+        if (marginPct < targetMargin && netProfit > 0.0) {
+            problems += "margem abaixo do desejado"
+        }
+        if (dataQuality == EvaluationDataQuality.INCOMPLETA) {
+            problems += "dados incompletos"
+        } else if (dataQuality == EvaluationDataQuality.ESTIMADA) {
+            problems += "avaliação estimada"
+        }
+        val positive = when (grade) {
+            SemaphoreGrade.OTIMA -> "excelente rentabilidade"
+            SemaphoreGrade.BOA -> "rentável e interessante"
+            SemaphoreGrade.MEDIA -> "aceitável, mas exige atenção"
+            SemaphoreGrade.RUIM, SemaphoreGrade.CATASTROFE -> "baixa rentabilidade"
+        }
+        val body = if (problems.isEmpty()) positive else problems.joinToString(", ")
+        return "${grade.label.uppercase()}: $body."
     }
 
     private fun computeReturnPotential(
@@ -564,19 +857,30 @@ class RideEvaluationEngine {
     ): SemaphoreGrade {
         val kmGrade = gradeByPerKm(perKm, config)
         val hrGrade = if (totalMinutes > 0) gradeByPerHour(perHour, config) else kmGrade
-        return when (config.evaluationCriterion) {
+        val base = when (config.evaluationCriterion) {
             EvaluationCriterion.PER_KM -> kmGrade
             EvaluationCriterion.PER_HOUR -> hrGrade
             EvaluationCriterion.NET_PROFIT,
             EvaluationCriterion.PROFIT_REFERENCE -> gradeByMargin(marginPct, netProfit, config)
             EvaluationCriterion.AUTOMATIC -> worseGrade(kmGrade, hrGrade)
-            EvaluationCriterion.MINIMUM_PER_KM ->
-                if (config.robotMinPerKmBrl > 0.0) {
-                    gradeByRatio(perKm / config.robotMinPerKmBrl)
-                } else {
-                    kmGrade
-                }
+            EvaluationCriterion.MINIMUM_PER_KM -> kmGrade
         }
+        // Mesmas travas do classificador novo: valor bruto baixo e prejuízo
+        // não podem resultar em BOA/ÓTIMA.
+        val grossCap = when {
+            perKm <= 0.0 -> SemaphoreGrade.RUIM
+            perKm < config.badPerKmBrl -> SemaphoreGrade.CATASTROFE
+            perKm < config.targetPerKmBrl -> SemaphoreGrade.RUIM
+            perKm < config.goodPerKmBrl -> SemaphoreGrade.MEDIA
+            perKm < config.greatPerKmBrl -> SemaphoreGrade.BOA
+            else -> SemaphoreGrade.OTIMA
+        }
+        val profitCap = when {
+            netProfit <= 0.0 -> SemaphoreGrade.RUIM
+            netProfit < config.minProfitPerRideBrl -> SemaphoreGrade.MEDIA
+            else -> SemaphoreGrade.OTIMA
+        }
+        return worseGrade(worseGrade(base, grossCap), profitCap)
     }
 
     /**
@@ -685,8 +989,11 @@ class RideEvaluationEngine {
 
     private fun evaluateAutoAccept(
         offer: ParsedRideOffer,
-        perKm: Double,
-        perHour: Double,
+        grossPerKm: Double,
+        netPerHour: Double,
+        netProfit: Double,
+        pickupMinutes: Int,
+        grade: SemaphoreGrade,
         destinationRisk: NeighborhoodRisk,
         destinationName: String,
         dataConsistent: Boolean,
@@ -717,35 +1024,37 @@ class RideEvaluationEngine {
         if (offer.pickupDistanceKm <= 0.0) {
             return false to "Recusada: nao foi possivel ler o deslocamento ate o passageiro."
         }
-        if (offer.pickupDistanceKm > config.robotMaxPickupKm) {
+        if (config.enforcePickupLimits && offer.pickupDistanceKm > config.robotMaxPickupKm) {
             return false to "Recusada: ${"%.1f".format(offer.pickupDistanceKm)} km de deslocamento (limite configurado ${"%.1f".format(config.robotMaxPickupKm)} km)."
         }
+        if (config.enforcePickupLimits &&
+            config.maxPickupMinutes > 0 &&
+            pickupMinutes > config.maxPickupMinutes
+        ) {
+            return false to "Recusada: embarque estimado em $pickupMinutes min (limite ${config.maxPickupMinutes} min)."
+        }
         // Regra de ouro: buscar o passageiro mais longe do que a propria
-        // viagem nao compensa, MAS se o R$/km global for realmente bom a
-        // corrida paga o deslocamento. Antes a regra era fixa e recusava
-        // ofertas boas (ex.: embarque 2,0 km / viagem 2,0 km com R$ 12).
-        // O limite de embarque configurado continua valendo acima.
+        // viagem nao compensa, a menos que o R$/km total pague o deslocamento.
         if (offer.pickupDistanceKm > 1.5 &&
             offer.pickupDistanceKm >= offer.tripDistanceKm &&
-            perKm < config.goodPerKmBrl
+            grossPerKm < config.goodPerKmBrl
         ) {
             return false to "Recusada: deslocamento (${"%.1f".format(offer.pickupDistanceKm)} km) maior que a viagem (${"%.1f".format(offer.tripDistanceKm)} km) sem R$/km que compense."
         }
-        // O card da plataforma costuma mostrar o R$/km APENAS da viagem. O
-        // embarque ja tem limite proprio, entao o minimo de R$/km usa o
-        // melhor dos dois calculos para nao recusar oferta boa.
-        val tripOnlyPerKm = if (offer.tripDistanceKm > 0.0) {
-            offer.fareBrl / offer.tripDistanceKm
-        } else {
-            0.0
+        // O classificador único é a porta de entrada: só BOA/ÓTIMA pode ser
+        // aceita automaticamente. Uma corrida de R$ 1,37/km não passa.
+        if (severity(grade) > severity(SemaphoreGrade.BOA)) {
+            return false to "Recusada: classificação ${grade.label} abaixo de BOA."
         }
-        val effectivePerKm = maxOf(perKm, tripOnlyPerKm)
-        if ((offer.tripDistanceKm + offer.pickupDistanceKm) > 0.0 && effectivePerKm < config.robotMinPerKmBrl) {
-            return false to "Recusada: R$/km (${"%.2f".format(effectivePerKm)}) abaixo do minimo."
+        if (grossPerKm <= 0.0 || grossPerKm < config.targetPerKmBrl) {
+            return false to "Recusada: R$/km total (${"%.2f".format(grossPerKm)}) abaixo do mínimo (${"%.2f".format(config.targetPerKmBrl)})."
         }
-        if (perHour > 0.0 && perHour < config.robotMinPerHourBrl) {
-            return false to "Recusada: R$/h (${"%.0f".format(perHour)}) abaixo do mínimo."
+        if (netPerHour <= 0.0 || netPerHour < config.targetPerHourBrl) {
+            return false to "Recusada: lucro/h (${"%.0f".format(netPerHour)}) abaixo do mínimo (${"%.0f".format(config.targetPerHourBrl)})."
         }
-        return true to "Aprovada pelo robô: atende metas de R$/km, R$/h e segurança do bairro."
+        if (netProfit < config.minProfitPerRideBrl) {
+            return false to "Recusada: lucro estimado (${"%.2f".format(netProfit)}) abaixo do mínimo por corrida (${"%.2f".format(config.minProfitPerRideBrl)})."
+        }
+        return true to "Aprovada pelo robô: classificação ${grade.label}, R$/km total e lucro acima dos mínimos."
     }
 }

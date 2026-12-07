@@ -15,11 +15,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Https
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
@@ -56,7 +56,7 @@ private val SettingsCardBorder = Color(0xFF1E293B)
 
 enum class SettingsSection(val label: String) {
     OPERATION("OPERAÇÃO & SEMÁFORO"),
-    VEHICLE("VEÍCULO & FINANCEIRO"),
+    VEHICLE("CUSTOS & METAS"),
     SYSTEM("SISTEMA")
 }
 
@@ -86,8 +86,8 @@ enum class SettingsPage(
     ),
     VEHICLE(
         SettingsSection.VEHICLE,
-        "Veículo, Consumo & Custos",
-        Icons.Filled.LocalGasStation,
+        "Custos e Avaliação de Corridas",
+        Icons.Filled.Calculate,
         ProfitGreen
     ),
     METAS(
@@ -137,8 +137,6 @@ fun SettingsHomeHeader(onBack: () -> Unit) {
 fun SettingsHomeSections(
     overlaySubtitle: String,
     neighborhoodCount: Int,
-    consumptionKmPerLiter: Double?,
-    vehicleModel: String?,
     vehicleCostPerKm: Double?,
     config: RideEvaluationConfig,
     permissionsOk: Boolean,
@@ -153,7 +151,7 @@ fun SettingsHomeSections(
     val operationItems = listOf(
         SettingsPage.OVERLAY to overlaySubtitle,
         SettingsPage.ROBOT to if (robotEnabled) {
-            "Mín. R$ ${String.format(br, "%.2f", config.robotMinPerKmBrl)}/km • ${PlatformCatalog.allSpecs.size} plataformas"
+            "${PlatformCatalog.allSpecs.size} plataformas • regras e bloqueios"
         } else {
             "Robô desativado • ${PlatformCatalog.allSpecs.size} plataformas"
         },
@@ -161,22 +159,19 @@ fun SettingsHomeSections(
     )
     val vehicleItems = listOf(
         SettingsPage.VEHICLE to buildString {
-            append(vehicleModel?.takeIf { it.isNotBlank() } ?: "Veículo")
-            append(" • ")
-            if (consumptionKmPerLiter != null && consumptionKmPerLiter > 0.0) {
-                append(String.format(br, "%.1f", consumptionKmPerLiter))
-                append(" km/L")
-            } else {
-                append("consumo a definir")
-            }
-            append(" • ")
             if (vehicleCostPerKm != null && vehicleCostPerKm > 0.0) {
-                append("R$ ")
+                append("Variável R$ ")
                 append(String.format(br, "%.2f", vehicleCostPerKm))
                 append("/km")
             } else {
-                append("custo a definir")
+                append("Custo a definir")
             }
+            append(" • mínimo R$ ")
+            append(String.format(br, "%.2f", config.targetPerKmBrl))
+            append("/km")
+            append(" • ideal R$ ")
+            append(String.format(br, "%.2f", config.greatPerKmBrl))
+            append("/km")
         },
         SettingsPage.METAS to buildString {
             append("R$ ")
@@ -199,7 +194,7 @@ fun SettingsHomeSections(
 
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         SettingsSectionGroup("OPERAÇÃO & SEMÁFORO", operationItems, onSelect)
-        SettingsSectionGroup("VEÍCULO & FINANCEIRO", vehicleItems, onSelect)
+        SettingsSectionGroup("CUSTOS & METAS", vehicleItems, onSelect)
         SettingsSectionGroup("SISTEMA", systemItems, onSelect, permissionsOk = permissionsOk)
     }
 }
