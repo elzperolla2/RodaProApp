@@ -2675,6 +2675,63 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
+    fun `card parcial ja sustenta o semaforo provisorio`() {
+        val parser = RideTextAndRouteParser()
+        // Card do inDrive ainda montando: só embarque e tarifa, sem endereços.
+        // O card provisório precisa sair com isso; o resto chega depois.
+        val nodes = listOf("Online", "~570 m", "R$ 15")
+        val offer = parser.parseNodes(nodes, "sinet.startup.inDriver")
+        assertNotNull(offer)
+        assertEquals(0.57, offer!!.pickupDistanceKm, 0.001)
+        assertEquals(15.0, offer.fareBrl, 0.01)
+        assertTrue(offer.originText.isBlank())
+        // O tempo é estimado (30 km/h) porque o card ainda não trouxe.
+        assertTrue(offer.etaEstimated)
+    }
+
+    @Test
+    fun `decisao completa parse mais avaliacao fica abaixo de 5ms`() {
+        val parser = RideTextAndRouteParser()
+        val engine = RideEvaluationEngine()
+        val nodes = listOf(
+            "Online",
+            "~570 m",
+            "R$ 15",
+            "Kel",
+            "4.86",
+            "(11)",
+            "Agora mesmo",
+            "A Avenida Transcontinental 1853",
+            "(Riachuelo)",
+            "B Rua Antônio Gomes de Amorim, 4393 (Ji-Paraná, RO)",
+            "PIX",
+            "Aceitar por R$ 15",
+            "Ofereça sua tarifa",
+            "R$ 17",
+            "R$ 18",
+            "Pular"
+        )
+        val config = RideEvaluationConfig()
+
+        // Aquece JIT/regex para medir regime permanente.
+        repeat(30) {
+            val offer = parser.parseNodes(nodes, "sinet.startup.inDriver")!!
+            engine.evaluateOffer(offer, config, 0.60, 0.10, 0.0, emptyList(), 0.0)
+        }
+        val samplesMicros = mutableListOf<Long>()
+        repeat(60) {
+            val t0 = System.nanoTime()
+            val offer = parser.parseNodes(nodes, "sinet.startup.inDriver")!!
+            engine.evaluateOffer(offer, config, 0.60, 0.10, 0.0, emptyList(), 0.0)
+            samplesMicros += (System.nanoTime() - t0) / 1_000L
+        }
+        val medianMicros = samplesMicros.sorted()[samplesMicros.size / 2]
+        // A decisão inteira (parse + travas + nota) é submilissegundo em
+        // regime: a latência do card nunca foi o cálculo, era o agendamento.
+        assertTrue("mediana ${medianMicros}us acima do teto", medianMicros < 5_000L)
+    }
+
+    @Test
     fun `snapshot da conta preserva manutencao e configuracoes do robo`() {
         val moshi = com.squareup.moshi.Moshi.Builder()
             .add(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory())

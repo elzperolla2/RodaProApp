@@ -83,6 +83,35 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     private val lastProcessedAtByPlatform = mutableMapOf<String, Long>()
     /** Dedupe por assinatura de oferta (nao global). */
     private val offerSignatureTimestamps = mutableMapOf<String, Long>()
+    /**
+     * Momento do PRIMEIRO evento da rajada atual por pacote: o settle tem
+     * teto (SETTLE_MS) contado daqui, nao do ultimo evento. Sem isso a
+     * leitura era adiada indefinidamente enquanto o card montava.
+     */
+    private val firstBurstEventAtByPkg = mutableMapOf<String, Long>()
+
+    /**
+     * Timestamps de latencia da oferta em processamento (medicao obrigatoria
+     * do fluxo card). Escrito em main e em IO; campos volatile.
+     */
+    private class OfferPerf(val platformId: String) {
+        @Volatile var eventAt = 0L
+        @Volatile var detectAt = 0L
+        @Volatile var evalAt = 0L
+        @Volatile var overlayReqAt = 0L
+        @Volatile var cardShownAt = 0L
+        fun summary(): String {
+            fun d(t: Long) = if (t > 0 && eventAt > 0) "+${t - eventAt}ms" else "—"
+            val total = if (cardShownAt > 0 && eventAt > 0) cardShownAt - eventAt else -1
+            return "$platformId evt${d(eventAt)} det${d(detectAt)} eval${d(evalAt)} " +
+                "req${d(overlayReqAt)} shown${d(cardShownAt)}" +
+                if (total >= 0) " TOTAL=${total}ms" else ""
+        }
+        fun partial(): String {
+            fun d(t: Long) = if (t > 0 && eventAt > 0) "+${t - eventAt}ms" else "—"
+            return "perf evt${d(eventAt)} det${d(detectAt)} eval${d(evalAt)}"
+        }
+    }
 
     @Volatile
     private var adminCaptureAuthorizedCache: Boolean = true
@@ -161,28 +190,48 @@ class RodaNorteAccessibilityService : AccessibilityService() {
 
         val pkg = rootPkg
 
-        // Settle curto para o card da plataforma terminar de renderizar.
-        // Cada pacote tem seu proprio timer: duas plataformas com ofertas
-        // quase simultaneas NAO cancelam uma a outra.
+        // Latencia: o card do RodaNorte precisa aparecer junto com a oferta.
+        // 1) Sinal de oferta ja presente no texto coletado -> processa JÁ,
+        //    sem esperar settle nenhum.
+        // 2) Sem sinal -> settle curto, mas com TETO por rajada de eventos:
+        //    antes, cada CONTENT_CHANGED adiava o settle em mais 150ms e a
+        //    leitura só acontecia quando a rajada acabava (as vezes depois
+        //    de a oferta sumir da tela). Agora o burst inteiro tem no máximo
+        //    SETTLE_MS a partir do PRIMEIRO evento.
         val texts = mutableListOf<String>()
         collectTexts(rawRoot, texts, depth = 0)
         if (texts.isNotEmpty()) {
             pendingNodeTexts[pkg] = texts
         }
+        if (hasQuickOfferSignal(texts)) {
+            pendingSettleRunnables.remove(pkg)?.let { mainHandler.removeCallbacks(it) }
+            firstBurstEventAtByPkg[pkg] = now
+            processSettledWindow(pkg, retry = false, cachedTexts = texts, eventAtMillis = now)
+            return
+        }
+        val firstAt = firstBurstEventAtByPkg[pkg]?.takeIf { now - it < 1_000L } ?: now.also {
+            firstBurstEventAtByPkg[pkg] = it
+        }
+        val delay = (SETTLE_MS - (now - firstAt)).coerceAtLeast(0L)
         pendingSettleRunnables.remove(pkg)?.let { mainHandler.removeCallbacks(it) }
-        val runnable = Runnable { processSettledWindow(pkg, retry = false) }
+        val runnable = Runnable { processSettledWindow(pkg, retry = false, eventAtMillis = firstAt) }
         pendingSettleRunnables[pkg] = runnable
-        mainHandler.postDelayed(runnable, SETTLE_MS)
+        mainHandler.postDelayed(runnable, delay)
     }
 
     private fun processSettledWindow(
         expectedPkg: String,
         retry: Boolean,
         cachedTexts: List<String>? = null,
-        retryCount: Int = 0
+        retryCount: Int = 0,
+        eventAtMillis: Long = 0L
     ) {
         val expectedSpec = resolvePlatformSpec(expectedPkg) ?: candidateSpec(expectedPkg) ?: return
         if (!isCandidateSpec(expectedSpec) && !isMonitoredNow(expectedSpec.id)) return
+        // Medicao obrigatoria: cada etapa do card ganha timestamp. O resumo
+        // vai para o Logcat (tag RodaPerf) e para o Log do Robo.
+        val perf = OfferPerf(expectedSpec.id)
+        perf.eventAt = if (eventAtMillis > 0L) eventAtMillis else System.currentTimeMillis()
         val root = rootInActiveWindow
         val activePkg = root?.packageName?.toString()
         // Usa a tela atual apenas se ela ainda for da mesma plataforma. Caso
@@ -234,7 +283,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             (lenient.tripDistanceKm > 0.0 || lenient.pickupDistanceKm > 0.0))
                     )
                 if (lenient != null && looksLikeOffer) {
-                    recordAndShowLenientOffer(spec, lenient, duringRide, container, runtime)
+                    perf.detectAt = System.currentTimeMillis()
+                    recordAndShowLenientOffer(spec, lenient, duringRide, container, runtime, perf)
                     return
                 }
                 if (!looksLikeOffer) {
@@ -276,6 +326,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
 
             is OfferGateResult.Allowed -> {
                 val offer = gated.offer
+                perf.detectAt = System.currentTimeMillis()
                 if (isDuplicateOrTooSoon(spec.id, offer)) return
 
                 // Package ainda não cadastrado: não mostra overlay nem cria
@@ -344,6 +395,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         // Antes o app gravava ACEITA mesmo sem clicar.
                         promoteImmediatelyIfRobotAccepts = false
                     )
+                    perf.evalAt = System.currentTimeMillis()
                     registerCandidateIfNeeded(spec, offer, container)
 
                     val onlyGood = config.onlyGoodOffers
@@ -382,7 +434,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     // aceitar, ele segue a regra de ouro e toca normalmente.
                     if (mapsActive && !shouldAutoTap) {
                         mainHandler.post {
-                            showCardOrRecord(outcome, offer, spec, runtime)
+                            perf.overlayReqAt = System.currentTimeMillis()
+                            showCardOrRecord(outcome, offer, spec, runtime, perf)
                         }
                         // Print depois do card: o encode JPEG/Base64 não pode
                         // competir com a primeira renderização do overlay.
@@ -402,6 +455,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     }
 
                     mainHandler.post {
+                        perf.overlayReqAt = System.currentTimeMillis()
                         if (shouldAutoTap && !runtime.isBlockedByHardLock()) {
                             val activeRoot = rootInActiveWindow
                             // So toca se a tela ativa ainda for da plataforma da
@@ -457,7 +511,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                     action = "FALHA_ACEITE",
                                     reason = "Aprovada pelo robô, mas o toque de aceite não foi executado. Sem Hard-Lock; decisão manual." + offerDiagnostics(offer)
                                 )
-                                showCardOrRecord(outcome, offer, spec, runtime)
+                                showCardOrRecord(outcome, offer, spec, runtime, perf)
                                 container.driverRepository.rememberBairrosAsync(offer.originText, offer.destinationText)
                                 startPendingAcceptProbe(spec, outcome)
                             }
@@ -487,9 +541,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                     "Plataforma em modo Manual • Semáforo exibido"
                                 } else {
                                     outcome.evaluation.autoAcceptReason
-                                }) + offerDiagnostics(offer)
+                                }) + offerDiagnostics(offer) + " • " + perf.partial()
                             )
-                            showCardOrRecord(outcome, offer, spec, runtime)
+                            showCardOrRecord(outcome, offer, spec, runtime, perf)
                             container.driverRepository.rememberBairrosAsync(offer.originText, offer.destinationText)
                             if (outcome.savedState == RideRecordState.TOCADA) {
                                 startPendingAcceptProbe(spec, outcome)
@@ -885,6 +939,24 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         }
 
     /**
+     * Sinal de oferta COMPLETA o suficiente para mostrar o card já: valor +
+     * distância no texto coletado. Sem isso a leitura espera o settle; com
+     * isso o card sai praticamente junto com a oferta. O gate estrito e o
+     * dedupe continuam valendo: falso positivo custa só uma tentativa de
+     * parse (microssegundos), nunca um card duplicado.
+     */
+    private fun hasQuickOfferSignal(nodes: List<String>): Boolean {
+        var hasMoney = false
+        var hasDistance = false
+        for (text in nodes) {
+            if (!hasMoney && text.contains("R$", ignoreCase = true)) hasMoney = true
+            if (!hasDistance && QUICK_DIST_REGEX.containsMatchIn(text)) hasDistance = true
+            if (hasMoney && hasDistance) return true
+        }
+        return false
+    }
+
+    /**
      * Manda para o painel os dados do card de um app desconhecido. Sem print,
      * para não depender da autorização de captura; o print (quando liberado)
      * vai em paralelo pelo captureAndUpload.
@@ -924,7 +996,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         outcome: DetectedOfferOutcome,
         offer: ParsedRideOffer,
         spec: PlatformSpec,
-        runtime: com.example.domain.rides.RobotRuntimeController
+        runtime: com.example.domain.rides.RobotRuntimeController,
+        perf: OfferPerf? = null
     ): Boolean {
         runCatching {
             getSharedPreferences("rodanorte_onboarding", MODE_PRIVATE)
@@ -933,9 +1006,17 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 .apply()
         }
         val shown = RodaNorteOverlayService.showOffer(this, outcome)
-        // Notificação discreta com detalhes e atalhos de mapa. O card flutuante
-        // continua sendo o alerta principal.
-        runCatching { RideOfferNotifier.notifyOffer(this, spec.name, outcome) }
+        if (shown) {
+            // Card efetivamente exibido: fecha a medicao da oferta.
+            perf?.cardShownAt = System.currentTimeMillis()
+            perf?.let { android.util.Log.i("RodaPerf", it.summary()) }
+        }
+        // Notificacao discreta com detalhes e atalhos de mapa. AGORA depois do
+        // card e fora da main thread: o binder do NotificationManager nao pode
+        // competir com a primeira renderizacao do overlay.
+        scope.launch {
+            runCatching { RideOfferNotifier.notifyOffer(this@RodaNorteAccessibilityService, spec.name, outcome) }
+        }
         if (!shown) {
             // Repescagem única: o FGS pode estar terminando de subir quando o
             // card chega (comum no Android 15 depois de um reinício).
@@ -967,7 +1048,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         offer: ParsedRideOffer,
         duringRide: Boolean,
         container: AppContainer,
-        runtime: RobotRuntimeController
+        runtime: RobotRuntimeController,
+        perf: OfferPerf? = null
     ) {
         if (isCandidateSpec(spec)) {
             registerCandidateIfNeeded(spec, offer, container)
@@ -997,6 +1079,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     promoteImmediatelyIfRobotAccepts = false
                 )
             }.getOrNull() ?: return@launch
+            perf?.evalAt = System.currentTimeMillis()
             runtime.recordCapture(
                 platformName = spec.name,
                 fareBrl = offer.fareBrl,
@@ -1005,10 +1088,11 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 etaEstimated = offer.etaEstimated,
                 action = if (duringRide) "TOCADA_EM_CORRIDA" else "TOCADA_GATE",
                 reason = "Oferta registrada e exibida (gate estrito nao reconheceu)." +
-                    offerDiagnostics(offer)
+                    offerDiagnostics(offer) + (perf?.let { " • " + it.partial() } ?: "")
             )
             mainHandler.post {
-                showCardOrRecord(outcome, offer, spec, runtime)
+                perf?.overlayReqAt = System.currentTimeMillis()
+                showCardOrRecord(outcome, offer, spec, runtime, perf)
                 container.driverRepository.rememberBairrosAsync(offer.originText, offer.destinationText)
                 if (outcome.savedState == RideRecordState.TOCADA) {
                     startPendingAcceptProbe(spec, outcome)
@@ -1061,8 +1145,15 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         // ficam isoladas em ScreenshotCaptureApi30 (Android 11+).
         if (!adminCaptureAuthorizedCache) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val captureStart = System.currentTimeMillis()
         ScreenshotCaptureApi30.capture(this) { encoded, width, height ->
             if (encoded.isNullOrBlank()) return@capture
+            // Medicao: captura concluida. O print roda DEPOIS do card e nunca
+            // entra no caminho critico visual.
+            android.util.Log.i(
+                "RodaPerf",
+                "print $platformName concluido +${System.currentTimeMillis() - captureStart}ms"
+            )
             scope.launch {
                 runCatching {
                     val app = application as? RodaNorteApp ?: return@launch
@@ -1373,9 +1464,17 @@ class RodaNorteAccessibilityService : AccessibilityService() {
 
     companion object {
         const val SETTLE_MS = 150L
-        const val RETRY_MS = 300L
+        // Releitura rapida: cards que montam em pedacos precisam de uma nova
+        // chance logo, nao 300ms depois. 120ms + 240ms cobre o pior caso sem
+        // segurar o semaforo.
+        const val RETRY_MS = 120L
         const val MIN_INTERVAL_MS = 300L
         const val DEDUPE_WINDOW_MS = 60_000L
+        // Sinal rápido de distância para o caminho imediato do card.
+        private val QUICK_DIST_REGEX = Regex(
+            """\d+(?:[.,]\d+)?\s*(?:km|metros?|m(?![a-zA-Z/]))""",
+            RegexOption.IGNORE_CASE
+        )
         const val PENDING_PROBE_MS = 600L
         const val PENDING_TIMEOUT_MS = 150_000L
         const val AUTO_CONFIRM_TIMEOUT_MS = 12_000L
