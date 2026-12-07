@@ -1581,12 +1581,27 @@ class RodaNorteDomainUnitTests {
         assertTrue(validMove.shouldPersistPoint)
         assertTrue("Expected ~50 m movement, got ${validMove.deltaKm}", validMove.deltaKm in 0.04..0.06)
 
-        // Implausible GPS teleport (> 2 km in one 4 s tick): rejected
+        // Implausible GPS teleport (> 2 km in one 4 s tick): rejected, but the
+        // new point must become the anchor so the next fixes can count again.
         val teleport = com.example.core.location.LiveJourneyGpsTracker.evaluateGpsStepDeltaKm(
             prevLat = -10.8853, prevLon = -61.9517, newLat = -10.8000, newLon = -61.9517, accuracyMeters = 15f
         )
         assertFalse(teleport.shouldPersistPoint)
         assertEquals(0.0, teleport.deltaKm, 0.0001)
+        assertTrue("Teleport must re-anchor to avoid freezing the km", teleport.reanchor)
+
+        // Noise and poor accuracy keep the anchor (accumulate small moves).
+        assertFalse(poorAcc.reanchor)
+        assertFalse(validMove.reanchor)
+        assertFalse(jitter.reanchor)
+
+        // After re-anchoring on the teleport point, real movement counts again.
+        val afterReanchor = com.example.core.location.LiveJourneyGpsTracker.evaluateGpsStepDeltaKm(
+            prevLat = -10.8000, prevLon = -61.9517, newLat = -10.79955, newLon = -61.9517,
+            accuracyMeters = 15f
+        )
+        assertTrue(afterReanchor.shouldPersistPoint)
+        assertTrue(afterReanchor.deltaKm in 0.04..0.06)
 
         // A 1.1 km gap is plausible after 60 s between fixes, but not after 4 s.
         val longGap = com.example.core.location.LiveJourneyGpsTracker.evaluateGpsStepDeltaKm(

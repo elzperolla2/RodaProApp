@@ -187,6 +187,12 @@ RodaNorte já calcula boa parte disso em `PerformanceCalendarEngine` e
 | Notificação de abastecimento | após N dias (padrão 4) | falta |
 | Notificação de manutenção | limiar % (padrão 80%) | falta |
 
+**Pausa/retomada do GPS:** pausar a jornada encerra o rastreamento (o km para,
+como esperado). Ao retomar, a **primeira posição atual vira a nova âncora** — o
+trecho rodado durante a pausa não entra — e a contagem continua dali. Saltos
+maiores que o limite plausível (túnel, pausa longa, drift) também reancoram em
+vez de manter o ponto antigo e congelar o km para sempre.
+
 ## 8. Notificações
 
 RodaPro:

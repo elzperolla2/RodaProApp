@@ -77,6 +77,16 @@ class LiveJourneyGpsTracker(
     @Volatile
     private var isStarted: Boolean = false
 
+    /**
+     * Marca o primeiro fix depois de (re)iniciar o rastreamento como nova
+     * âncora. Sem isso, ao retomar a jornada o primeiro ponto era comparado com
+     * a última posição de ANTES da pausa; se o motorista tivesse andado mais que
+     * o salto máximo, o passo era recusado e o ponto antigo ficava para sempre
+     * como referência — o km congelava e nunca mais voltava a contar.
+     */
+    @Volatile
+    private var reanchorOnNextFix: Boolean = false
+
     private val fusedCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             result.locations.forEach { loc -> processIncomingLocation(loc) }
@@ -113,6 +123,10 @@ class LiveJourneyGpsTracker(
         if (isStarted) {
             return true
         }
+
+        // (Re)início do rastreamento: o próximo fix vira a nova âncora, para a
+        // retomada continuar contando de onde o motorista está agora.
+        reanchorOnNextFix = true
 
         val hasFine = SystemPermissionsHelper.hasFineLocationPermission(context)
         val priority = if (hasFine) {
@@ -194,6 +208,7 @@ class LiveJourneyGpsTracker(
         runCatching { platformLocationManager?.removeUpdates(platformListener) }
         if (resetSessionCounters) {
             lastValidLocation = null
+            reanchorOnNextFix = false
             _telemetry.value = LiveGpsTelemetry(
                 isTracking = false,
                 isProviderEnabled = DriverLocationHelper.isAnyLocationProviderEnabled(context),
@@ -254,6 +269,9 @@ class LiveJourneyGpsTracker(
             runCatching {
                 val activeJourney = database.journeyDao().getAnyActiveJourney()
                 if (activeJourney == null) {
+                    // Sem jornada ativa (pausada ou encerrada): não soma km e
+                    // deixa o próximo fix virar âncora quando retomar.
+                    reanchorOnNextFix = true
                     _telemetry.value = _telemetry.value.copy(
                         isTracking = isStarted,
                         hasGpsFix = true,
@@ -269,6 +287,24 @@ class LiveJourneyGpsTracker(
 
                 val prevLat = lastValidLocation?.latitude ?: activeJourney.lastGpsLatitude
                 val prevLon = lastValidLocation?.longitude ?: activeJourney.lastGpsLongitude
+
+                // Ao retomar, só uma posição ATUAL pode virar âncora. O
+                // lastLocation em cache pode ser de antes da pausa e faria o
+                // trecho rodado durante a pausa entrar no km.
+                if (reanchorOnNextFix &&
+                    System.currentTimeMillis() - location.time > REANCHOR_MAX_FIX_AGE_MS
+                ) {
+                    _telemetry.value = _telemetry.value.copy(
+                        isTracking = isStarted,
+                        hasGpsFix = false,
+                        currentSpeedKmh = speedKmh,
+                        accuracyMeters = location.accuracy,
+                        lastUpdateMillis = System.currentTimeMillis(),
+                        statusMessage = "Aguardando GPS atual"
+                    )
+                    return@runCatching
+                }
+
                 val elapsedSeconds = lastValidLocation?.let { previous ->
                     if (location.elapsedRealtimeNanos > previous.elapsedRealtimeNanos) {
                         (location.elapsedRealtimeNanos - previous.elapsedRealtimeNanos) / 1_000_000_000.0
@@ -277,16 +313,31 @@ class LiveJourneyGpsTracker(
                     }
                 } ?: 4.0
 
-                val stepDecision = evaluateGpsStepDeltaKm(
-                    prevLat = prevLat,
-                    prevLon = prevLon,
-                    newLat = location.latitude,
-                    newLon = location.longitude,
-                    accuracyMeters = location.accuracy,
-                    elapsedSeconds = elapsedSeconds
-                )
+                val stepDecision = if (reanchorOnNextFix) {
+                    // Primeiro fix depois de retomar: vira a nova âncora sem
+                    // somar o trecho percorrido durante a pausa.
+                    reanchorOnNextFix = false
+                    GpsStepDecision(shouldPersistPoint = true, deltaKm = 0.0, reanchor = true)
+                } else {
+                    evaluateGpsStepDeltaKm(
+                        prevLat = prevLat,
+                        prevLon = prevLon,
+                        newLat = location.latitude,
+                        newLon = location.longitude,
+                        accuracyMeters = location.accuracy,
+                        elapsedSeconds = elapsedSeconds
+                    )
+                }
 
                 if (!stepDecision.shouldPersistPoint) {
+                    if (stepDecision.reanchor) {
+                        // Salto maior que o plausível (pausa longa, túnel ou
+                        // drift): assume a posição atual como âncora, sem somar
+                        // o trecho. Sem isso o ponto velho ficava preso como
+                        // referência e TODO fix seguinte era recusado — o km
+                        // congelava de vez.
+                        lastValidLocation = location
+                    }
                     // Atualiza telemetria ao vivo (velocidade/fix) sem acumular ruído parado
                     _telemetry.value = _telemetry.value.copy(
                         isTracking = true,
@@ -351,7 +402,9 @@ class LiveJourneyGpsTracker(
 
     data class GpsStepDecision(
         val shouldPersistPoint: Boolean,
-        val deltaKm: Double
+        val deltaKm: Double,
+        /** Salto implausível: usar este ponto como nova âncora, sem somar km. */
+        val reanchor: Boolean = false
     )
 
     companion object {
@@ -361,6 +414,8 @@ class LiveJourneyGpsTracker(
         const val MAX_SINGLE_STEP_KM = 2.5 // teto absoluto de segurança
         const val MAX_SPEED_MPS = 50.0 // 180 km/h: nenhum salto acima disso é plausível
         const val MAX_LOCATION_AGE_MS = 90_000L
+        /** Fix em cache mais velho que isso não serve de âncora ao retomar. */
+        const val REANCHOR_MAX_FIX_AGE_MS = 10_000L
 
         fun evaluateGpsStepDeltaKm(
             prevLat: Double?,
@@ -385,7 +440,11 @@ class LiveJourneyGpsTracker(
                 .coerceIn(0.05, MAX_SINGLE_STEP_KM)
             return when {
                 distKm < minMovementKm -> GpsStepDecision(shouldPersistPoint = false, deltaKm = 0.0)
-                distKm > maxStepKm -> GpsStepDecision(shouldPersistPoint = false, deltaKm = 0.0)
+                distKm > maxStepKm -> GpsStepDecision(
+                    shouldPersistPoint = false,
+                    deltaKm = 0.0,
+                    reanchor = true
+                )
                 else -> GpsStepDecision(shouldPersistPoint = true, deltaKm = distKm)
             }
         }
