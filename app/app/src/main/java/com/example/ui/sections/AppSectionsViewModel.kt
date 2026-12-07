@@ -1092,10 +1092,15 @@ class AppSectionsViewModel(
 
     fun unlockRobot(reason: String = "Destravado manualmente no painel") {
         val unlocked = robotRuntimeController.forceUnlock(reason)
+        if (unlocked) {
+            // Destravar é ação explícita: bot volta ligado (bolha verde) para
+            // capturar a próxima oferta, sem precisar religar na mão.
+            updateOverlayConfig { it.copy(autoAcceptEnabled = true) }
+        }
         _feedback.value = if (unlocked) {
-            "Bot destravado. Ative o bot para aceitar novas ofertas." to false
+            "Bot destravado e ativado. Monitorando novas ofertas." to false
         } else {
-            "O robô já está livre. Ative o bot para aceitar novas ofertas." to false
+            "O robô já está livre." to false
         }
     }
 

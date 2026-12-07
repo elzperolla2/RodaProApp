@@ -117,7 +117,7 @@ Tela `Configurações` com chip **"⚠ Permissões"** no topo e **4 abas**: `Ove
 - **Robô de Aceite Automático** — toggle
   - Desativado: "Apenas análise visual"
   - Ativado: **"Ativo para corridas dentro das metas"**
-- **Bolha Flutuante do Robô (48dp)** — toggle; "Verde = ativo • Vermelho = travado (toque p/ destravar)"; "Segure 3s p/ ocultar"
+- **Bolha Flutuante do Robô (48dp)** — toggle; "Verde = ativo • Vermelho = travado (toque p/ destravar e voltar a monitorar) • Cinza = desligado"; "Segure 3s p/ ocultar"
 - **Catálogo de Plataformas (Auto vs Manual)** - "Plataformas cadastradas no painel"
   - Texto: *"Escolha por app: AUTO (toca e aceita sozinho + Hard-Lock) ou MANUAL (exibe semáforo e detecta aceite)."*
   - Lista (nome + package + toggle):

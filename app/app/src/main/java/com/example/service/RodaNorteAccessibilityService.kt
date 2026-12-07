@@ -917,7 +917,12 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         LOST_ANCHORS.any { anchor -> line.contains(anchor, ignoreCase = true) }
                     }
                     if (lost) {
-                        runtime.forceUnlock("Corrida nao confirmada (outro motorista)")
+                        // Corrida perdida não pode deixar o bot em OFF: destrava
+                        // e volta a monitorar para pegar a próxima oferta.
+                        RobotUnlock.unlockAndMonitor(
+                            this@RodaNorteAccessibilityService,
+                            "Corrida nao confirmada (outro motorista)"
+                        )
                         runtime.recordCapture(
                             platformName = spec.name,
                             fareBrl = 0.0,

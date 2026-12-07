@@ -581,10 +581,17 @@ class HomeViewModel(
 
     fun unlockRobot() {
         val unlocked = robotRuntimeController.forceUnlock("Destravado manualmente na tela inicial")
+        if (unlocked) {
+            // Destravar é ação explícita: o bot volta ligado para capturar a
+            // próxima oferta em vez de ficar em OFF.
+            viewModelScope.launch {
+                operationsRepository.updateOverlayRobotConfig { it.copy(autoAcceptEnabled = true) }
+            }
+        }
         _feedback.value = if (unlocked) {
-            "Bot destravado. Ative o bot para aceitar novas corridas." to false
+            "Bot destravado e ativado. Monitorando novas corridas." to false
         } else {
-            "O robô já está livre. Ative o bot para aceitar novas corridas." to false
+            "O robô já está livre." to false
         }
     }
 

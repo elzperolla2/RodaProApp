@@ -334,10 +334,10 @@ class RodaNorteOverlayService : Service() {
         val runtime = (application as? RodaNorteApp)?.container?.robotRuntimeController ?: return
         if (!runtime.isBlockedByHardLock()) return
         if (!Settings.canDrawOverlays(this)) {
-            runtime.forceUnlock(reason.ifBlank { "Destravado (sem permissão de overlay)" })
+            RobotUnlock.unlockAndMonitor(this, reason.ifBlank { "Destravado (sem permissão de overlay)" })
             Toast.makeText(
                 this,
-                "BOT DESTRAVADO — ative o bot para novas corridas",
+                "BOT DESTRAVADO — monitorando novas corridas",
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -359,7 +359,7 @@ class RodaNorteOverlayService : Service() {
                 setStroke(dp(2), danger)
             }
             isClickable = true
-            contentDescription = "O bot será destravado em 5 segundos. Toque para manter travado."
+            contentDescription = "O bot será destravado em 5 segundos e voltará a monitorar. Toque para manter travado."
         }
 
         val header = LinearLayout(this).apply {
@@ -408,7 +408,7 @@ class RodaNorteOverlayService : Service() {
         card.addView(progress)
 
         val hint = TextView(this).apply {
-            text = "Toque para manter o bot travado"
+            text = "Toque para manter travado. Sem toque, o bot volta a monitorar."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
             setTextColor(textSecondary)
             gravity = Gravity.CENTER_HORIZONTAL
@@ -437,10 +437,10 @@ class RodaNorteOverlayService : Service() {
             unlockCountdownProgress = progress
         }.onFailure { err ->
             Log.e(TAG, "Falha ao exibir aviso de destravamento", err)
-            runtime.forceUnlock(unlockWarningReason)
+            RobotUnlock.unlockAndMonitor(this, unlockWarningReason)
             Toast.makeText(
                 this,
-                "BOT DESTRAVADO — ative o bot para novas corridas",
+                "BOT DESTRAVADO — monitorando novas corridas",
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -462,8 +462,9 @@ class RodaNorteOverlayService : Service() {
                 unlockCountdownLabel?.text = "${remaining.coerceAtLeast(0)}s"
                 unlockCountdownProgress?.progress = (remaining.coerceAtLeast(0) * 1000)
                 if (remaining <= 0) {
-                    runtime.forceUnlock(unlockWarningReason)
-                    showBotNotice("BOT DESTRAVADO\nAtive o bot para novas corridas", positive = false)
+                    // Destrava e volta a monitorar: o aviso "BOT ATIVADO" sai
+                    // do observador da configuração, que vê o auto-aceite ligar.
+                    RobotUnlock.unlockAndMonitor(this@RodaNorteOverlayService, unlockWarningReason)
                     playBeep(ToneGenerator.TONE_PROP_ACK)
                     mainHandler.postDelayed({ removeUnlockWarning() }, 350L)
                 } else {
@@ -1048,14 +1049,11 @@ class RodaNorteOverlayService : Service() {
         }
 
         fun requestUnlock(context: Context, reason: String) {
-            val runtime = (context.applicationContext as? RodaNorteApp)
-                ?.container
-                ?.robotRuntimeController
             if (!Settings.canDrawOverlays(context)) {
-                runtime?.forceUnlock(reason)
+                RobotUnlock.unlockAndMonitor(context, reason)
                 Toast.makeText(
                     context,
-                    "BOT DESTRAVADO — ative o bot para novas corridas",
+                    "BOT DESTRAVADO — monitorando novas corridas",
                     Toast.LENGTH_LONG
                 ).show()
                 return
@@ -1065,10 +1063,10 @@ class RodaNorteOverlayService : Service() {
                 putExtra(EXTRA_UNLOCK_REASON, reason)
             }
             if (!startCompat(context, intent)) {
-                runtime?.forceUnlock(reason)
+                RobotUnlock.unlockAndMonitor(context, reason)
                 Toast.makeText(
                     context,
-                    "BOT DESTRAVADO — ative o bot para novas corridas",
+                    "BOT DESTRAVADO — monitorando novas corridas",
                     Toast.LENGTH_LONG
                 ).show()
             }

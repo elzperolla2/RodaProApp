@@ -245,7 +245,8 @@ separada. No RodaNorte o robô é mais conservador:
 
 - Exige mínimo absoluto de R$/km, R$/h, valor, embarque, nota e bairro.
 - Hard-lock imediato ao toque em Aceitar e ao iniciar o app.
-- Auto-aceite desligado por padrão.
+- Auto-aceite desligado por padrão. Ao destravar (fim da corrida ou botão
+  Destravar), o bot **volta ligado** já monitorando a próxima oferta.
 - No Maps: espera 5 s, aceita se estiver dentro das regras; senão recusa e volta ao
   Maps sem diálogo.
 - "Mostrar só corridas boas" filtra RUIM/CATASTROFE do card, mas mantém o registro.
