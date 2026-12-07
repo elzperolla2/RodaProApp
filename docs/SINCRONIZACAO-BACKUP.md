@@ -104,12 +104,17 @@ As corridas REGISTRADAS permanecem no histórico e alimentam o financeiro.
 4. Se já existe snapshot gravado, o servidor ainda acrescenta ao retorno as
    TOCADAS do turno aberto que estiverem faltando em `rides` — assim um snapshot
    antigo não faz o histórico desaparecer.
-5. Se o banco local estiver vazio (reinstalação), o snapshot é gravado em uma
+5. Ao abrir o app com turno aberto, uma importação única por turno traz do
+   snapshot as TOCADAS que estiverem faltando localmente (dedupe por horário +
+   plataforma + valor). O marcador `touched_import_journey_id` impede que uma
+   tocada apagada de propósito volte a cada abertura.
+6. Se o banco local estiver vazio (reinstalação), o snapshot é gravado em uma
    transação Room.
-6. Configurações são reaplicadas, mas `autoAcceptEnabled` é forçado para
+7. Configurações são reaplicadas, mas `autoAcceptEnabled` é forçado para
    `false`.
-7. Se o banco local já tiver corridas/jornadas/abastecimentos/despesas, a
-   restauração é ignorada para não duplicar.
+8. Se o banco local já tiver corridas/jornadas/abastecimentos/despesas, a
+   restauração completa é ignorada para não duplicar (a importação de TOCADAS
+   acima continua valendo).
 
 ## Limitações e riscos conhecidos
 

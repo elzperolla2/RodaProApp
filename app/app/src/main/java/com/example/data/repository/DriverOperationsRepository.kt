@@ -73,6 +73,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 sealed class OperationFeedback {
     data class Success(val message: String) : OperationFeedback()
@@ -1270,9 +1271,17 @@ class DriverOperationsRepository(
      * deduplica por horário + plataforma + valor. Cobre o caso de o app ter
      * sido reinstalado antes de o snapshot passar a incluir as tocadas.
      */
-    suspend fun importMissingTouchedRides(driverId: String): OperationFeedback {
+    private val touchedImportMutex = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun importMissingTouchedRides(driverId: String): OperationFeedback =
+        touchedImportMutex.withLock { importMissingTouchedRidesInternal(driverId) }
+
+    private suspend fun importMissingTouchedRidesInternal(driverId: String): OperationFeedback {
         val openJourney = journeyDao.getCurrentOpenJourney(driverId)
             ?: return OperationFeedback.Success("Sem turno aberto: nada a importar.")
+        if (daySessionStore?.getTouchedImportJourney() == openJourney.id) {
+            return OperationFeedback.Success("Ofertas tocadas deste turno já foram importadas.")
+        }
         if (!networkMonitor.hasActiveInternet()) {
             return OperationFeedback.Error("Sem internet para recuperar ofertas tocadas.")
         }
@@ -1308,6 +1317,7 @@ class DriverOperationsRepository(
                 )
             }
             imported.forEach { rideDao.insertRide(it) }
+            daySessionStore?.setTouchedImportJourney(openJourney.id)
             if (imported.isEmpty()) {
                 OperationFeedback.Success("Histórico de ofertas tocadas já está completo.")
             } else {

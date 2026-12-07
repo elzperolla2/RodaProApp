@@ -29,6 +29,7 @@ class DaySessionStore(private val context: Context) {
         .stringPreferencesKey("pending_backup_reason")
     private val pendingTouchedCleanupKey = androidx.datastore.preferences.core
         .booleanPreferencesKey("pending_touched_cleanup")
+    private val touchedImportJourneyKey = longPreferencesKey("touched_import_journey_id")
 
     val dayViewStartMillisFlow: Flow<Long> =
         context.rodanorteDaySessionDataStore.data.map { prefs ->
@@ -80,5 +81,21 @@ class DaySessionStore(private val context: Context) {
 
     suspend fun clearPendingTouchedCleanup() {
         context.rodanorteDaySessionDataStore.edit { it.remove(pendingTouchedCleanupKey) }
+    }
+
+    /**
+     * Turno para o qual as ofertas TOCADAS já foram importadas do snapshot.
+     * Evita reimportar uma tocada que o motorista apagou de propósito.
+     */
+    suspend fun getTouchedImportJourney(): Long =
+        context.rodanorteDaySessionDataStore.data
+            .map { it[touchedImportJourneyKey] ?: 0L }
+            .first()
+
+    suspend fun setTouchedImportJourney(journeyId: Long) {
+        if (journeyId <= 0L) return
+        context.rodanorteDaySessionDataStore.edit { prefs ->
+            prefs[touchedImportJourneyKey] = journeyId
+        }
     }
 }

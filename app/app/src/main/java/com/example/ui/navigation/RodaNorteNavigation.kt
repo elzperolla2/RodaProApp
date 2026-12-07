@@ -350,6 +350,16 @@ fun RodaNorteRoot(
         }
     }
 
+    // Recupera, uma vez por turno, as ofertas TOCADAS do painel que não
+    // estejam no banco local (atualização vinda de versão sem esse backup).
+    LaunchedEffect(activeSession?.driver?.id) {
+        val session = activeSession ?: return@LaunchedEffect
+        if (session.accessToken.startsWith("dev-")) return@LaunchedEffect
+        runCatching {
+            container.driverRepository.importMissingTouchedRides(session.driver.id)
+        }
+    }
+
     // Dados e pendências a cada 5 min, separados do heartbeat de kill-switch.
     // O overlay nunca espera esta rotina: tudo roda em IO e em background.
     LaunchedEffect(activeSession?.driver?.id) {
