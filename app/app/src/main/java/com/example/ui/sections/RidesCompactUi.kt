@@ -415,7 +415,9 @@ internal fun RideDetailsBottomSheet(
     }
     val touched = ride.rideState == RideRecordState.TOCADA.name
     val rawOrigin = cleanAddress(ride.originText)
-    val originMapQuery = rawOrigin.takeIf { it.isNotBlank() && !isDistanceOnlyAddress(it) }
+        .takeUnless { isDistanceOnlyAddress(it) }
+        .orEmpty()
+    val originMapQuery = rawOrigin.takeIf { it.isNotBlank() }
     val origin = rawOrigin.ifBlank {
         ride.originNeighborhood.takeIf { it.isNotBlank() }?.let { "Bairro $it" }
             ?: if (ride.pickupDistanceKm > 0.0) {
@@ -677,7 +679,7 @@ internal fun RideDetailsBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
-                    onClick = { openFullRoute(context, origin, destination) },
+                    onClick = { openFullRoute(context, originMapQuery.orEmpty(), destination) },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
@@ -988,10 +990,10 @@ private fun openFullRoute(context: Context, origin: String, destination: String)
     val pickup = origin.trim()
     val url = buildString {
         append("https://www.google.com/maps/dir/?api=1")
+        // Sem origin: o Maps parte da localização atual do motorista.
+        // O embarque entra como waypoint e o desembarque como destino.
         if (pickup.isNotBlank()) {
-            // Embarque é a origem da rota, não um waypoint: o mapa precisa
-            // mostrar A (embarque) → B (desembarque) no mesmo trajeto.
-            append("&origin=").append(Uri.encode(pickup))
+            append("&waypoints=").append(Uri.encode(pickup))
         }
         append("&destination=").append(Uri.encode(dest))
         append("&travelmode=driving")

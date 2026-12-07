@@ -175,7 +175,12 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         mainHandler.postDelayed(runnable, SETTLE_MS)
     }
 
-    private fun processSettledWindow(expectedPkg: String, retry: Boolean, cachedTexts: List<String>? = null) {
+    private fun processSettledWindow(
+        expectedPkg: String,
+        retry: Boolean,
+        cachedTexts: List<String>? = null,
+        retryCount: Int = 0
+    ) {
         val expectedSpec = resolvePlatformSpec(expectedPkg) ?: candidateSpec(expectedPkg) ?: return
         if (!isCandidateSpec(expectedSpec) && !isMonitoredNow(expectedSpec.id)) return
         val root = rootInActiveWindow
@@ -254,7 +259,18 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 // O card pode ainda estar montando: uma releitura rapida resolve
                 // sem segurar o semaforo por 650ms em toda oferta.
                 if (!retry) {
-                    mainHandler.postDelayed({ processSettledWindow(expectedPkg, retry = true) }, RETRY_MS)
+                    mainHandler.postDelayed(
+                        { processSettledWindow(expectedPkg, retry = true, retryCount = 1) },
+                        RETRY_MS
+                    )
+                } else if (retryCount < 2) {
+                    // Cards de algumas plataformas montam depois de 300 ms.
+                    // Mais uma releitura curta evita perder a oferta sem
+                    // segurar todas as ofertas boas.
+                    mainHandler.postDelayed(
+                        { processSettledWindow(expectedPkg, retry = true, retryCount = retryCount + 1) },
+                        RETRY_MS * 2L
+                    )
                 }
             }
 
@@ -1346,7 +1362,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     companion object {
         const val SETTLE_MS = 150L
         const val RETRY_MS = 300L
-        const val MIN_INTERVAL_MS = 900L
+        const val MIN_INTERVAL_MS = 300L
         const val DEDUPE_WINDOW_MS = 60_000L
         const val PENDING_PROBE_MS = 600L
         const val PENDING_TIMEOUT_MS = 150_000L
