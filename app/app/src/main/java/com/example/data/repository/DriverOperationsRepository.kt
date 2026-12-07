@@ -101,6 +101,8 @@ data class AccountSnapshot(
     val expenses: List<ExpenseEntity> = emptyList(),
     val vehicleProfile: VehicleProfileEntity? = null,
     val neighborhoods: List<NeighborhoodRuleEntity> = emptyList(),
+    val maintenanceItems: List<MaintenanceItemEntity> = emptyList(),
+    val maintenanceLogs: List<MaintenanceLogEntity> = emptyList(),
     val config: RideEvaluationConfig? = null
 )
 
@@ -1126,6 +1128,8 @@ class DriverOperationsRepository(
             expenses = expenseDao.getExpensesOnce(driverId),
             vehicleProfile = vehicleProfileDao.getVehicleProfileOnce(driverId),
             neighborhoods = neighborhoodRuleDao.getRulesOnce(),
+            maintenanceItems = maintenanceDao.getItemsOnce(driverId),
+            maintenanceLogs = maintenanceDao.getLogsOnce(driverId),
             config = overlayRobotConfigStore.getCurrent()
         )
     }
@@ -1148,6 +1152,8 @@ class DriverOperationsRepository(
                 snapshot.rides.isEmpty() &&
                 snapshot.fuelings.isEmpty() &&
                 snapshot.expenses.isEmpty() &&
+                snapshot.maintenanceItems.isEmpty() &&
+                snapshot.maintenanceLogs.isEmpty() &&
                 snapshot.vehicleProfile == null
             ) {
                 return@runCatching OperationFeedback.Error("Sem dados locais para backup.")
@@ -1174,8 +1180,10 @@ class DriverOperationsRepository(
     }
 
     /**
-     * Restaura apenas quando o banco local está vazio (reinstalação). Isso
-     * evita mesclar IDs antigos com dados novos e duplicar corridas.
+     * Restaura o snapshot completo apenas quando o banco local está vazio
+     * (reinstalação), para não mesclar IDs antigos e duplicar corridas.
+     * Se já existe dado local, ainda tenta importar as TOCADAS do turno
+     * aberto que estejam faltando.
      */
     suspend fun restoreAccountSnapshot(driverId: String): OperationFeedback {
         // Checa o banco inteiro, não só o motorista atual: evita sobrescrever
@@ -1185,7 +1193,9 @@ class DriverOperationsRepository(
             fuelingDao.countAllFuelings() > 0 ||
             expenseDao.countAllExpenses() > 0
         ) {
-            return OperationFeedback.Error("Já existem dados locais; restauração ignorada para não duplicar.")
+            // Banco já tem dados: não restaura tudo (evita duplicar), mas
+            // recupera as TOCADAS do turno aberto que estejam faltando.
+            return importMissingTouchedRides(driverId)
         }
         if (!networkMonitor.hasActiveInternet()) {
             return OperationFeedback.Error("Sem internet para restaurar a conta.")
@@ -1228,6 +1238,12 @@ class DriverOperationsRepository(
                 snapshot.neighborhoods.forEach { rule ->
                     neighborhoodRuleDao.insertRule(rule)
                 }
+                snapshot.maintenanceItems.forEach { item ->
+                    maintenanceDao.insertItem(item.copy(driverId = driverId))
+                }
+                snapshot.maintenanceLogs.forEach { log ->
+                    maintenanceDao.insertLog(log.copy(driverId = driverId))
+                }
             }
             snapshot.config?.let { restored ->
                 // Segurança: restaurar preferências nunca pode religar o
@@ -1242,6 +1258,65 @@ class DriverOperationsRepository(
             )
         }.getOrElse {
             OperationFeedback.Error("Falha ao restaurar a conta: ${it.message ?: "erro de rede"}.")
+        }
+    }
+
+    private fun rideImportKey(ride: RideEntity): String =
+        "${ride.timestampMillis}|${ride.platform}|${Math.round(ride.grossAmount * 100)}"
+
+    /**
+     * Recupera do snapshot apenas as ofertas TOCADAS do turno aberto que não
+     * existem localmente. Não apaga nem sobrescreve nada: usa id novo e
+     * deduplica por horário + plataforma + valor. Cobre o caso de o app ter
+     * sido reinstalado antes de o snapshot passar a incluir as tocadas.
+     */
+    suspend fun importMissingTouchedRides(driverId: String): OperationFeedback {
+        val openJourney = journeyDao.getCurrentOpenJourney(driverId)
+            ?: return OperationFeedback.Success("Sem turno aberto: nada a importar.")
+        if (!networkMonitor.hasActiveInternet()) {
+            return OperationFeedback.Error("Sem internet para recuperar ofertas tocadas.")
+        }
+        val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
+        if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) {
+            return OperationFeedback.Error("Servidor HTTPS não configurado.")
+        }
+        return runCatching {
+            val response = httpsClientFactory.createService(baseUrl).getAccountBackup()
+            if (!response.isSuccessful) {
+                return@runCatching OperationFeedback.Success("Sem backup para importar.")
+            }
+            val body = response.body() ?: return@runCatching OperationFeedback.Error("Backup vazio.")
+            val json = body.snapshot?.let { anyAdapter.toJson(it) }
+                ?: return@runCatching OperationFeedback.Error("Snapshot inválido.")
+            val snapshot = snapshotAdapter.fromJson(json)
+                ?: return@runCatching OperationFeedback.Error("Snapshot inválido.")
+
+            val known = rideDao.getAllRidesOnce(driverId)
+                .map { rideImportKey(it) }
+                .toHashSet()
+            val imported = mutableListOf<RideEntity>()
+            snapshot.rides.forEach { ride ->
+                val isTouchedOfOpenShift =
+                    ride.rideState == RideRecordState.TOCADA.name &&
+                        ride.journeyId == openJourney.id
+                if (!isTouchedOfOpenShift) return@forEach
+                if (!known.add(rideImportKey(ride))) return@forEach
+                imported += ride.copy(
+                    id = 0,
+                    driverId = driverId,
+                    syncStatus = SyncStatus.SYNCED.name
+                )
+            }
+            imported.forEach { rideDao.insertRide(it) }
+            if (imported.isEmpty()) {
+                OperationFeedback.Success("Histórico de ofertas tocadas já está completo.")
+            } else {
+                OperationFeedback.Success(
+                    "${imported.size} ofertas tocadas recuperadas do painel."
+                )
+            }
+        }.getOrElse {
+            OperationFeedback.Error("Falha ao recuperar tocadas: ${it.message ?: "erro de rede"}.")
         }
     }
 

@@ -175,6 +175,12 @@ interface MaintenanceDao {
     @Query("SELECT * FROM maintenance_logs WHERE driverId = :driverId ORDER BY timestampMillis DESC")
     fun observeLogs(driverId: String): Flow<List<MaintenanceLogEntity>>
 
+    @Query("SELECT * FROM maintenance_items WHERE driverId = :driverId")
+    suspend fun getItemsOnce(driverId: String): List<MaintenanceItemEntity>
+
+    @Query("SELECT * FROM maintenance_logs WHERE driverId = :driverId")
+    suspend fun getLogsOnce(driverId: String): List<MaintenanceLogEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertItem(item: MaintenanceItemEntity): Long
 

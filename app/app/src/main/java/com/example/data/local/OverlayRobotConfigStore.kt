@@ -97,6 +97,7 @@ class OverlayRobotConfigStore(private val context: Context) {
         val ADMIN_SCREEN_CAPTURE_AUTHORIZED = booleanPreferencesKey("admin_screen_capture_authorized")
         val PLATFORM_MODE_OVERRIDES = stringPreferencesKey("platform_mode_overrides")
         val PLATFORM_ROBOT_FILTERS = stringPreferencesKey("platform_robot_filters")
+        val MONITORED_PLATFORMS = stringPreferencesKey("monitored_platforms")
     }
 
     private val backupMoshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
@@ -199,7 +200,13 @@ class OverlayRobotConfigStore(private val context: Context) {
             platformModeOverrides = PlatformCatalog.parseOverrides(p[Keys.PLATFORM_MODE_OVERRIDES]),
             platformRobotFilters = p[Keys.PLATFORM_ROBOT_FILTERS]
                 ?.let { text -> runCatching { platformFilterAdapter.fromJson(text) }.getOrNull() }
-                ?: emptyMap()
+                ?: emptyMap(),
+            monitoredPlatforms = p[Keys.MONITORED_PLATFORMS]
+                ?.split(',')
+                ?.map { it.trim().lowercase() }
+                ?.filter { it.isNotEmpty() }
+                ?.toSet()
+                ?: emptySet()
         )
     }
 
@@ -278,6 +285,11 @@ class OverlayRobotConfigStore(private val context: Context) {
             p[Keys.ADMIN_SCREEN_CAPTURE_AUTHORIZED] = next.adminScreenCaptureAuthorized
             p[Keys.PLATFORM_MODE_OVERRIDES] = PlatformCatalog.serializeOverrides(next.platformModeOverrides)
             p[Keys.PLATFORM_ROBOT_FILTERS] = platformFilterAdapter.toJson(next.platformRobotFilters)
+            p[Keys.MONITORED_PLATFORMS] = next.monitoredPlatforms
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .toSortedSet()
+                .joinToString(",")
         }
     }
 }

@@ -61,7 +61,9 @@ Cada motorista mantém os 30 fechamentos mais recentes.
 - despesas;
 - perfil do veículo;
 - bairros;
-- configurações de avaliação/robô.
+- manutenção (itens e registros);
+- configurações de avaliação/robô/overlay, metas, horário silencioso e
+  plataformas monitoradas.
 
 Não contém tokens, senha, licença, Keystore ou estado de sessão.
 

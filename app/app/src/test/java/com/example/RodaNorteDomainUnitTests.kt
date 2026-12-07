@@ -2560,4 +2560,50 @@ class RodaNorteDomainUnitTests {
         assertEquals(76.48, metrics.perHour, 0.01)
         assertTrue(metrics.reason.contains("embarque", ignoreCase = true))
     }
+
+    @Test
+    fun `snapshot da conta preserva manutencao e configuracoes do robo`() {
+        val moshi = com.squareup.moshi.Moshi.Builder()
+            .add(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory())
+            .build()
+        val adapter = moshi.adapter(com.example.data.repository.AccountSnapshot::class.java)
+        val snapshot = com.example.data.repository.AccountSnapshot(
+            maintenanceItems = listOf(
+                com.example.data.local.MaintenanceItemEntity(
+                    driverId = "d1",
+                    title = "Óleo do motor",
+                    intervalKm = 10_000.0,
+                    lastServiceOdometerKm = 42_000.0
+                )
+            ),
+            maintenanceLogs = listOf(
+                com.example.data.local.MaintenanceLogEntity(
+                    driverId = "d1",
+                    title = "Óleo do motor",
+                    category = "GERAL",
+                    odometerKm = 42_000.0,
+                    costBrl = 180.0,
+                    timestampMillis = 1_000L
+                )
+            ),
+            config = RideEvaluationConfig(
+                monitoredPlatforms = setOf("uber", "rapidocar"),
+                robotUseCustomFilters = true,
+                robotAcceptMinPerKmBrl = 2.80
+            )
+        )
+
+        val back = adapter.fromJson(adapter.toJson(snapshot))!!
+        assertEquals(1, back.maintenanceItems.size)
+        assertEquals("Óleo do motor", back.maintenanceItems.first().title)
+        assertEquals(1, back.maintenanceLogs.size)
+        assertEquals(setOf("uber", "rapidocar"), back.config?.monitoredPlatforms)
+        assertTrue(back.config?.robotUseCustomFilters == true)
+        assertEquals(2.80, back.config?.robotAcceptMinPerKmBrl ?: 0.0, 0.001)
+
+        // Snapshot antigo, sem os campos novos, continua desserializando.
+        val legacy = adapter.fromJson("""{"schemaVersion":1,"journeys":[],"rides":[]}""")!!
+        assertTrue(legacy.maintenanceItems.isEmpty())
+        assertTrue(legacy.maintenanceLogs.isEmpty())
+    }
 }
