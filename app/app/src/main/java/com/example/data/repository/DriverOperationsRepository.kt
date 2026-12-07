@@ -107,7 +107,13 @@ data class AccountSnapshot(
     val config: RideEvaluationConfig? = null
 )
 
-private val backgroundScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+// P2 (sync, mural, prints de candidato, backup) roda com concorrência
+// limitada: nunca disputa as threads de IO com o caminho crítico.
+@kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+private val backgroundScope = kotlinx.coroutines.CoroutineScope(
+    kotlinx.coroutines.SupervisorJob() +
+        kotlinx.coroutines.Dispatchers.IO.limitedParallelism(2)
+)
 
 class DriverOperationsRepository(
     private val journeyDao: JourneyDao,

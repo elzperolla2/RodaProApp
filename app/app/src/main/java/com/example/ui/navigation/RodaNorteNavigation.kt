@@ -369,6 +369,9 @@ fun RodaNorteRoot(
         while (true) {
             runCatching { container.driverRepository.refreshPlatformLogos() }
             runCatching { container.driverRepository.syncMuralAndNotifications(driverId) }
+            // P2 rearma a fila de prints (P1) a cada ciclo: cobre o caso de
+            // o app reabrir sem evento de conectividade.
+            runCatching { container.printUploadQueue.kickDrain() }
             delay(5 * 60_000L)
         }
     }

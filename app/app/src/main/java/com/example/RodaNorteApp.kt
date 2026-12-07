@@ -86,6 +86,45 @@ class AppContainer(application: Application) {
         daySessionStore = daySessionStore,
         onPanelNotifications = { items -> PanelNotificationHelper.notify(application, items) }
     )
+
+    /**
+     * Fila P1 de prints (prioridade menor que detecção/robô/card):
+     * persistente em disco, thread única de prioridade mínima, retentativa
+     * com backoff e respeto ao P0. O upload NUNCA está no caminho crítico.
+     */
+    val printUploadQueue = com.example.data.local.PrintUploadQueue(
+        queueDir = java.io.File(application.filesDir, "print_queue"),
+        networkOnline = { networkMonitor.hasActiveInternet() },
+        uploader = { job, jpeg ->
+            if (job.candidatePackage != null) {
+                driverRepository.uploadPlatformCandidate(
+                    packageName = job.candidatePackage,
+                    appLabel = job.candidateAppLabel ?: job.platformName,
+                    rawText = job.candidateRawText.orEmpty(),
+                    fareBrl = job.fareBrl,
+                    totalKm = job.totalKm,
+                    durationMinutes = job.durationMinutes,
+                    width = job.width,
+                    height = job.height,
+                    imageJpegBase64 = jpeg,
+                    capturedAtMillis = job.capturedAtMillis
+                )
+            } else {
+                driverRepository.uploadScreenCapture(
+                    platformName = job.platformName,
+                    fareBrl = job.fareBrl,
+                    totalKm = job.totalKm,
+                    durationMinutes = job.durationMinutes,
+                    action = job.action,
+                    reason = job.reason,
+                    width = job.width,
+                    height = job.height,
+                    imageJpegBase64 = jpeg,
+                    capturedAtMillis = job.capturedAtMillis
+                )
+            }
+        }
+    )
 }
 
 class RodaNorteApp : Application() {

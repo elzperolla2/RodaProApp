@@ -14,6 +14,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.example.AppContainer
 import com.example.RodaNorteApp
+import com.example.data.local.PrintJob
 import com.example.data.local.RidePlatform
 import com.example.data.repository.DetectedOfferOutcome
 import com.example.domain.rides.OfferGateResult
@@ -132,6 +133,15 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             app.container.overlayRobotConfigStore.configFlow.collect { cfg ->
                 adminCaptureAuthorizedCache = cfg.adminScreenCaptureAuthorized
                 monitoredPlatformIdsCache = cfg.monitoredPlatforms
+            }
+        }
+        // P1: retoma prints que ficaram pendentes (app fechado no meio do
+        // envio) e reage à internet voltando. Nada disso toca o caminho
+        // crítico do robô.
+        app.container.printUploadQueue.kickDrain()
+        scope.launch {
+            app.container.networkMonitor.isOnline.collect { online ->
+                if (online) app.container.printUploadQueue.kickDrain()
             }
         }
     }
@@ -284,6 +294,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     )
                 if (lenient != null && looksLikeOffer) {
                     perf.detectAt = System.currentTimeMillis()
+                    container.printUploadQueue.markP0Busy()
                     recordAndShowLenientOffer(spec, lenient, duringRide, container, runtime, perf)
                     return
                 }
@@ -328,6 +339,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 val offer = gated.offer
                 perf.detectAt = System.currentTimeMillis()
                 if (isDuplicateOrTooSoon(spec.id, offer)) return
+                // P0 em atividade: a fila de prints (P1) suspende o envio
+                // enquanto a oferta é lida, avaliada e o card vai à tela.
+                container.printUploadQueue.markP0Busy()
 
                 // Package ainda não cadastrado: não mostra overlay nem cria
                 // corrida local. Apenas manda texto/print para o ADM cadastrar
@@ -1154,36 +1168,29 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 "RodaPerf",
                 "print $platformName concluido +${System.currentTimeMillis() - captureStart}ms"
             )
-            scope.launch {
-                runCatching {
-                    val app = application as? RodaNorteApp ?: return@launch
-                    if (candidatePackage != null) {
-                        app.container.driverRepository.uploadPlatformCandidate(
-                            packageName = candidatePackage,
-                            appLabel = candidateAppLabel ?: platformName,
-                            rawText = candidateRawText.orEmpty(),
-                            fareBrl = fareBrl,
-                            totalKm = totalKm,
-                            durationMinutes = durationMinutes,
-                            width = width,
-                            height = height,
-                            imageJpegBase64 = encoded
-                        )
-                    } else {
-                        app.container.driverRepository.uploadScreenCapture(
-                            platformName = platformName,
-                            fareBrl = fareBrl,
-                            totalKm = totalKm,
-                            durationMinutes = durationMinutes,
-                            action = action,
-                            reason = reason,
-                            width = width,
-                            height = height,
-                            imageJpegBase64 = encoded
-                        )
-                    }
-                }
-            }
+            // P1: o print NÃO é enviado aqui. Vai para a fila persistente
+            // (disco + thread única de prioridade mínima, com retry). O
+            // leitor, o robô e o overlay nunca esperam rede, túnel ou
+            // servidor por causa de print.
+            val app = application as? RodaNorteApp ?: return@capture
+            app.container.printUploadQueue.enqueue(
+                PrintJob(
+                    id = java.util.UUID.randomUUID().toString().substring(0, 8),
+                    capturedAtMillis = captureStart,
+                    platformName = platformName,
+                    fareBrl = fareBrl,
+                    totalKm = totalKm,
+                    durationMinutes = durationMinutes,
+                    action = action,
+                    reason = reason.take(500),
+                    width = width,
+                    height = height,
+                    candidatePackage = candidatePackage,
+                    candidateAppLabel = candidateAppLabel,
+                    candidateRawText = candidateRawText
+                ),
+                encoded
+            )
         }
     }
 

@@ -131,8 +131,10 @@ internal fun RidesCompactHeader(
             )
             if (baseline != null) {
                 Text(
+                    // Sem prefixo "R$ " no segundo valor: em tela estreita a
+                    // linha inteira caía no "…" antes de mostrar o /h.
                     text = "Média ${baseline.sampleSize}: ${brlPlain(baseline.avgPerKm)}/km • " +
-                        "${brlPlain(baseline.avgPerHour)}/h",
+                        brlPlain(baseline.avgPerHour).removePrefix("R$ ") + "/h",
                     fontSize = 9.sp,
                     color = TextSlate,
                     maxLines = 1,
@@ -236,7 +238,7 @@ internal fun RideCompactRow(
         label = "ride-arrow"
     )
     val narrow = LocalConfiguration.current.screenWidthDp < 420
-    val gap = if (narrow) 5.dp else 8.dp
+    val gap = if (narrow) 4.dp else 8.dp
 
     Surface(
         modifier = modifier
@@ -251,14 +253,15 @@ internal fun RideCompactRow(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(gap)
         ) {
             PlatformMiniBadge(
                 platform = platform,
-                width = if (narrow) 68.dp else 84.dp,
-                fontSize = if (narrow) 9.sp else 10.sp
+                width = if (narrow) 54.dp else 76.dp,
+                fontSize = if (narrow) 8.sp else 10.sp,
+                compactLabel = narrow
             )
             Text(
                 text = RodaFormatters.brl(ride.grossAmount),
@@ -272,19 +275,20 @@ internal fun RideCompactRow(
             )
             Text(
                 text = RodaFormatters.timeOnly(ride.timestampMillis),
-                fontSize = if (narrow) 10.sp else 12.sp,
+                fontSize = if (narrow) 9.sp else 12.sp,
                 color = TextSlate,
                 maxLines = 1,
                 softWrap = false
             )
             Text(
                 text = perKmLabel(perKm),
-                fontSize = if (narrow) 12.sp else 15.sp,
+                fontSize = if (narrow) 11.sp else 15.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = accent,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.widthIn(max = if (narrow) 88.dp else 120.dp)
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = if (narrow) 64.dp else 110.dp)
             )
             VerdictPill(grade = grade, accent = accent, compact = narrow, score = metrics.score)
             Icon(
@@ -304,7 +308,8 @@ private fun PlatformMiniBadge(
     platform: RidePlatform,
     modifier: Modifier = Modifier,
     width: androidx.compose.ui.unit.Dp = 84.dp,
-    fontSize: androidx.compose.ui.unit.TextUnit = 10.sp
+    fontSize: androidx.compose.ui.unit.TextUnit = 10.sp,
+    compactLabel: Boolean = false
 ) {
     val accent = platformBadgeColor(platform)
     val textColor = when (platform) {
@@ -324,7 +329,7 @@ private fun PlatformMiniBadge(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 6.dp),
+                .padding(horizontal = if (compactLabel) 3.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val packageName = PlatformCatalog.forPlatform(platform)?.packageName
@@ -333,27 +338,43 @@ private fun PlatformMiniBadge(
                 Image(
                     bitmap = logo.asImageBitmap(),
                     contentDescription = null,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(13.dp)
                 )
             } else {
                 Icon(
                     imageVector = Icons.Filled.DirectionsCar,
                     contentDescription = null,
                     tint = textColor,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(12.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(3.dp))
             Text(
-                text = shortPlatformName(platform),
+                // Em tela estreita o monograma (RC, iD, U6) garante que o
+                // valor da corrida tenha espaço: "RápidoC." truncava o card
+                // inteiro e o R$ sumia.
+                text = if (compactLabel) monogramOf(platform) else shortPlatformName(platform),
                 fontSize = fontSize,
                 fontWeight = FontWeight.Bold,
                 color = textColor,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis
             )
         }
     }
+}
+
+private fun monogramOf(platform: RidePlatform): String = when (platform) {
+    RidePlatform.UBER -> "Uber"
+    RidePlatform.NINE_NINE -> "99"
+    RidePlatform.INDRIVE -> "iD"
+    RidePlatform.LAMOVE -> "LM"
+    RidePlatform.RAPIDOC -> "RC"
+    RidePlatform.URBAN66 -> "U6"
+    RidePlatform.URBANO -> "Urb"
+    RidePlatform.PARTICULAR -> "Part"
+    RidePlatform.OUTRA -> "Outra"
 }
 
 @Composable
@@ -368,18 +389,34 @@ private fun VerdictPill(
         color = accent
     ) {
         Text(
-            text = if (score > 0) "${gradeShortLabel(grade)} $score" else gradeShortLabel(grade),
-            fontSize = if (compact) 9.sp else 10.sp,
+            // No card da lista "EXCELENTE 96" comia ~90dp e o valor da
+            // corrida sumia. Rótulo curto só na linha compacta; o card
+            // expandido continua com o nome completo da categoria.
+            text = if (score > 0) {
+                "${if (compact) rowGradeLabel(grade) else gradeShortLabel(grade)} $score"
+            } else {
+                if (compact) rowGradeLabel(grade) else gradeShortLabel(grade)
+            },
+            fontSize = if (compact) 8.sp else 10.sp,
             fontWeight = FontWeight.ExtraBold,
             color = Color.White,
             modifier = Modifier.padding(
-                horizontal = if (compact) 6.dp else 8.dp,
+                horizontal = if (compact) 5.dp else 8.dp,
                 vertical = 3.dp
             ),
             maxLines = 1,
             softWrap = false
         )
     }
+}
+
+private fun rowGradeLabel(grade: SemaphoreGrade): String = when (grade) {
+    SemaphoreGrade.EXTRAORDINARIA -> "EXTRA"
+    SemaphoreGrade.OTIMA -> "EXC."
+    SemaphoreGrade.BOA -> "BOA"
+    SemaphoreGrade.MEDIA -> "MÉDIA"
+    SemaphoreGrade.RUIM -> "RUIM"
+    SemaphoreGrade.CATASTROFE -> "PÉSS."
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
