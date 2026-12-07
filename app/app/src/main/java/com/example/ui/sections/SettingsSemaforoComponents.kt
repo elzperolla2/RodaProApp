@@ -28,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -120,7 +119,7 @@ internal fun SemaforoPlatformTile(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(36.dp)
+                    .height(44.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable { onToggleMonitored() }
                     .testTag("semaforo_app_toggle_${spec.id}"),
@@ -658,14 +657,7 @@ internal fun RangeEditDialog(
 }
 
 @Composable
-internal fun semaforoFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = ProfitGreen,
-    unfocusedBorderColor = RodaPurpleBorder,
-    focusedTextColor = TextPrimary,
-    unfocusedTextColor = TextPrimary,
-    focusedLabelColor = ProfitGreen,
-    unfocusedLabelColor = TextMuted
-)
+internal fun semaforoFieldColors() = com.example.ui.theme.rodaFieldColors()
 
 @Composable
 internal fun CostToggleRow(

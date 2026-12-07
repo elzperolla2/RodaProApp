@@ -91,17 +91,22 @@ import com.example.service.RodaNorteOverlayService
 import com.example.service.SystemPermissionsHelper
 import com.example.ui.components.SemaphoreOverlayCard
 import com.example.ui.components.semaphoreAccentColor
+import com.example.ui.theme.BorderNavy
+import com.example.ui.theme.CardNavy
 import com.example.ui.theme.MidnightBg
+import com.example.ui.theme.RodaDimens
+import com.example.ui.theme.RodaYellow
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val OverlayScreenBg = Color(0xFF0B1021)
-private val OverlayCardBg = Color(0xFF131A2E)
-private val OverlayCardBorder = Color(0xFF1E293B)
-private val OverlayAccent = Color(0xFFF5B800)
+// Tokens do design system (antes hex duplicados).
+private val OverlayScreenBg = MidnightBg
+private val OverlayCardBg = CardNavy
+private val OverlayCardBorder = BorderNavy
+private val OverlayAccent = RodaYellow
 
 @Composable
 private fun overlaySliderColors() = SliderDefaults.colors(
@@ -169,7 +174,7 @@ fun OverlaySettingsScreen(
                     onClick = { showPreviewDrawer = !showPreviewDrawer },
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp)
+                        .height(RodaDimens.ButtonHeroHeight)
                         .testTag("settings_toggle_preview_button"),
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, OverlayCardBorder)
@@ -199,7 +204,7 @@ fun OverlaySettingsScreen(
                     },
                     modifier = Modifier
                         .weight(1.2f)
-                        .height(50.dp)
+                        .height(RodaDimens.ButtonHeroHeight)
                         .testTag("settings_test_floating_overlay_button"),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(

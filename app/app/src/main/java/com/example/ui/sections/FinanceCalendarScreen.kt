@@ -92,19 +92,27 @@ import com.example.domain.financial.MonthlyGoalAnalytics
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.ui.components.RodaFormatters
 import com.example.ui.components.RodaNorteTowersEmblem
+import com.example.ui.theme.AlertAmber
+import com.example.ui.theme.AlertRed
+import com.example.ui.theme.BorderNavy
+import com.example.ui.theme.CardNavy
 import com.example.ui.theme.MidnightBg
+import com.example.ui.theme.ProfitGreen
+import com.example.ui.theme.RodaYellow
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import java.util.Calendar
 import kotlin.math.roundToInt
 
-private val FinBg = Color(0xFF0B1021)
-private val FinCard = Color(0xFF131A2E)
-private val FinBorder = Color(0xFF1E293B)
-private val FinYellow = Color(0xFFF5B800)
-private val FinGreen = Color(0xFF10B981)
-private val FinAmber = Color(0xFFF59E0B)
-private val FinRed = Color(0xFFEF4444)
-private val FinTextSecondary = Color(0xFF94A3B8)
+// Tokens do design system (antes hex duplicados).
+private val FinBg = MidnightBg
+private val FinCard = CardNavy
+private val FinBorder = BorderNavy
+private val FinYellow = RodaYellow
+private val FinGreen = ProfitGreen
+private val FinAmber = AlertAmber
+private val FinRed = AlertRed
+private val FinTextSecondary = TextMuted
 
 enum class FinanceSubTab(val label: String, val tag: String, val icon: ImageVector) {
     AGENDA("Agenda", "finance_subtab_agenda", Icons.Filled.CalendarMonth),

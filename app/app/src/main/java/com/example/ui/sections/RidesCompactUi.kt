@@ -827,15 +827,22 @@ private fun RouteLine(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (mapQuery != null) {
                     val context = LocalContext.current
-                    Icon(
-                        imageVector = Icons.Filled.Map,
-                        contentDescription = "Abrir " + label.removeSuffix(":").lowercase() + " no Maps",
-                        tint = ProfitGreen,
+                    // Alvo de toque de 48dp com ícone de 18dp: área confortável
+                    // sem inflar o card visualmente.
+                    Box(
                         modifier = Modifier
-                            .size(18.dp)
-                            .clickable { openAddressOnMap(context, mapQuery) }
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
+                            .size(48.dp)
+                            .clickable { openAddressOnMap(context, mapQuery) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Map,
+                            contentDescription = "Abrir " + label.removeSuffix(":").lowercase() + " no Maps",
+                            tint = ProfitGreen,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(2.dp))
                 }
                 Text(
                     text = address,

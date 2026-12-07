@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LocationCity
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -107,6 +108,12 @@ enum class SettingsPage(
         "Licença & Conexão",
         Icons.Filled.Https,
         Color(0xFF22D3EE)
+    ),
+    UPDATES(
+        SettingsSection.SYSTEM,
+        "Atualizações do App",
+        Icons.Filled.SystemUpdate,
+        Color(0xFF38BDF8)
     )
 }
 
@@ -189,7 +196,8 @@ fun SettingsHomeSections(
             append(if (isOnline) "ativo" else "offline")
             append(" • Chave ")
             append(if (subscriptionStatus != null) "validada" else "pendente")
-        }
+        },
+        SettingsPage.UPDATES to "Verificar, baixar e instalar novas versões"
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -234,7 +242,9 @@ private fun SettingsSectionGroup(
                         HorizontalDivider(
                             color = SettingsCardBorder.copy(alpha = 0.7f),
                             thickness = 1.dp,
-                            modifier = Modifier.padding(start = 64.dp)
+                            // Alinha com o início do texto: 14 (padding) +
+                            // 36 (ícone) + 12 (espaço) = 62dp.
+                            modifier = Modifier.padding(start = 62.dp)
                         )
                     }
                 }

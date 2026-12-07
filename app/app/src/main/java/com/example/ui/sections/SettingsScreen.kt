@@ -46,7 +46,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -1228,8 +1227,7 @@ fun SettingsScreen(
             }
 
             SettingsPage.LICENSE -> {
-                if (uiState.driver?.subscriptionStatus != null) {
-                    item {
+                if (uiState.driver?.subscriptionStatus != null) {                    item {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
                             color = ProfitGreenContainer.copy(alpha = 0.45f),
@@ -1293,9 +1291,12 @@ fun SettingsScreen(
                         }
                     }
                 }
+            }
 
-
+            SettingsPage.UPDATES -> {
                 item {
+                    // Antes embutido no fim de "Licença & Conexão": agora tem
+                    // página própria, sem misturar assinatura com instalador.
                     AppUpdateSettingsCard(manager = appUpdateManager)
                 }
             }
@@ -1338,9 +1339,4 @@ private fun PermissionStatusRow(
 }
 
 @Composable
-private fun settingsFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = RodaYellow,
-    unfocusedBorderColor = RodaPurpleBorder,
-    focusedTextColor = TextPrimary,
-    unfocusedTextColor = TextPrimary
-)
+private fun settingsFieldColors() = com.example.ui.theme.rodaFieldColors()

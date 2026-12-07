@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -32,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,17 +62,22 @@ import com.example.domain.rides.RideEvaluationResult
 import com.example.domain.rides.SemaphoreGrade
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertRed
+import com.example.ui.theme.BorderNavy
+import com.example.ui.theme.CardNavy
 import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.ProfitGreen
+import com.example.ui.theme.RodaDimens
+import com.example.ui.theme.RodaYellow
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import java.util.Locale
 
-private val EvalBg = Color(0xFF0B1021)
-private val EvalCard = Color(0xFF131A2E)
-private val EvalBorder = Color(0xFF1E293B)
-private val EvalYellow = Color(0xFFF5B800)
+// Tokens do design system: antes eram hex duplicados em quatro arquivos.
+private val EvalBg = MidnightBg
+private val EvalCard = CardNavy
+private val EvalBorder = BorderNavy
+private val EvalYellow = RodaYellow
 
 private enum class EvalTab(val label: String) {
     COSTS("Custos"),
@@ -388,7 +391,7 @@ fun SettingsCostsAndEvaluationPage(
                         .fillMaxWidth()
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .heightIn(min = 52.dp)
+                        .height(RodaDimens.ButtonHeroHeight)
                         .testTag("evaluation_save_button"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -973,17 +976,7 @@ private fun EvalNumberField(
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         shape = RoundedCornerShape(12.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = TextPrimary,
-            unfocusedTextColor = TextPrimary,
-            focusedContainerColor = EvalBg,
-            unfocusedContainerColor = EvalBg,
-            focusedBorderColor = EvalYellow,
-            unfocusedBorderColor = EvalBorder,
-            focusedLabelColor = EvalYellow,
-            unfocusedLabelColor = TextMuted,
-            cursorColor = EvalYellow
-        ),
+        colors = com.example.ui.theme.rodaFieldColors(),
         modifier = modifier.testTag(testTag)
     )
 }

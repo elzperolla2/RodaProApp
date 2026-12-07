@@ -1,6 +1,7 @@
 package com.example.ui.sections
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -64,7 +65,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.local.RidePlatform
 import com.example.data.local.VehiclePropulsionType
 import com.example.domain.financial.HeatmapMetricMode
@@ -219,6 +219,16 @@ fun MetricsScreen(
                 ) {
                     MetricsMainSubTab.entries.forEach { tab ->
                         val selected = selectedMainTab == tab
+                        val tabColor by animateColorAsState(
+                            targetValue = if (selected) RodaYellow else Color.Transparent,
+                            animationSpec = tween(150),
+                            label = "metrics_tab_bg_${tab.name}"
+                        )
+                        val tabLabelColor by animateColorAsState(
+                            targetValue = if (selected) MidnightBg else TextSecondary,
+                            animationSpec = tween(150),
+                            label = "metrics_tab_label_${tab.name}"
+                        )
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
@@ -226,19 +236,20 @@ fun MetricsScreen(
                                 .clickable { selectedMainTab = tab }
                                 .testTag("metrics_subtab_${tab.name.lowercase()}"),
                             shape = RoundedCornerShape(10.dp),
-                            color = if (selected) RodaYellow else Color.Transparent
+                            color = tabColor
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
+                                modifier = Modifier
+                                    .height(40.dp)
+                                    .padding(horizontal = 4.dp)
                             ) {
                                 Text(
                                     text = tab.label,
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 11.5.sp,
                                         fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
                                     ),
-                                    color = if (selected) MidnightBg else TextSecondary,
+                                    color = tabLabelColor,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis

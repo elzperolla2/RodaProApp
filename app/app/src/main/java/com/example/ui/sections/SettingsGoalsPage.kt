@@ -29,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -388,19 +387,7 @@ private fun GoalSummary(label: String, value: String, modifier: Modifier = Modif
 }
 
 @Composable
-private fun goalFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = GoalsText,
-    unfocusedTextColor = GoalsText,
-    focusedContainerColor = MidnightBg,
-    unfocusedContainerColor = MidnightBg,
-    focusedBorderColor = GoalsYellow,
-    unfocusedBorderColor = GoalsBorder,
-    focusedLabelColor = GoalsYellow,
-    unfocusedLabelColor = GoalsMuted,
-    cursorColor = GoalsYellow,
-    focusedPrefixColor = GoalsText,
-    unfocusedPrefixColor = GoalsMuted
-)
+private fun goalFieldColors() = com.example.ui.theme.rodaFieldColors()
 
 private fun parseMoney(text: String): Double? =
     text.replace('.', ',').replace(",", ".").toDoubleOrNull()
