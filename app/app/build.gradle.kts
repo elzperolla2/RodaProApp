@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.rodanorte.jiparana"
     minSdk = 24
     targetSdk = 36
-    versionCode = 290
-    versionName = "2.9.4"
+    versionCode = 291
+    versionName = "2.9.5"
 
     // URL do backend definida no build. Sem RODANORTE_API_BASE_URL o app
     // instala sem servidor padrao e exige configuracao em Configuracoes.
@@ -49,7 +49,9 @@ android {
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      // Ofuscação contra engenharia reversa: R8 renomeia classes/métodos e
+      // remove código não usado. Regras de keep em proguard-rules.pro.
+      isMinifyEnabled = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.

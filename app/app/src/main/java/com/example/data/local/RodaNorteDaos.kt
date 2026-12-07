@@ -111,6 +111,13 @@ interface RideDao {
     )
     suspend fun promoteTouchedToRegistered(rideId: Long, captureSource: String, autoAccepted: Boolean)
 
+    /** Viagem estimada por rota (inDrive e afins): atualiza a distância. */
+    @Query(
+        "UPDATE rides SET distanceKm = :tripKm, notes = :notes, " +
+            "syncStatus = 'PENDING_SYNC' WHERE id = :rideId"
+    )
+    suspend fun updateRideTripDistance(rideId: Long, tripKm: Double, notes: String)
+
     @Query("DELETE FROM rides WHERE id = :rideId")
     suspend fun deleteRideById(rideId: Long)
 

@@ -1,21 +1,45 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
+# RodaNorte — regras R8/ofuscação (release).
 #
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Objetivo: ofuscar o app contra engenharia reversa sem quebrar nada em
+# runtime. Compose, Retrofit, OkHttp, Room, Firebase e kotlinx.serialization
+# trazem regras próprias (consumer rules) e não precisam de nada aqui.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# ---------------------------------------------------------------
+# 1) Moshi por REFLEXÃO (KotlinJsonAdapterFactory).
+# Os DTOs de rede usam @JsonClass(generateAdapter = true) — codegen,
+# seguros sob R8. Mas o snapshot da conta e a config do robô são
+# serializados com KotlinJsonAdapterFactory (kotlin-reflect): essas classes
+# precisam ficar intactas, senão backup/restauração quebram em runtime.
+# ---------------------------------------------------------------
+-keep class com.example.data.repository.AccountSnapshot { *; }
+-keep class com.example.data.repository.AccountSnapshot$* { *; }
+-keep class com.example.data.local.JourneyEntity { *; }
+-keep class com.example.data.local.RideEntity { *; }
+-keep class com.example.data.local.FuelingEntity { *; }
+-keep class com.example.data.local.ExpenseEntity { *; }
+-keep class com.example.data.local.VehicleProfileEntity { *; }
+-keep class com.example.data.local.NeighborhoodRuleEntity { *; }
+-keep class com.example.data.local.MaintenanceItemEntity { *; }
+-keep class com.example.data.local.MaintenanceLogEntity { *; }
+-keep class com.example.domain.rides.RideEvaluationConfig { *; }
+-keep class com.example.domain.rides.RideEvaluationConfig$* { *; }
+-keep class com.example.domain.rides.RobotPlatformFilter { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Enumerações lidas por valueOf em DataStore/parser: mantém os nomes.
+-keepclassmembers enum com.example.domain.rides.** { *; }
+-keepclassmembers enum com.example.data.local.** { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# ---------------------------------------------------------------
+# 2) Diagnóstico de crash sem entregar o código.
+# Nomes de arquivo ofuscados + mapping em build/outputs/mapping/ para
+# retrace quando necessário.
+# ---------------------------------------------------------------
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
+# Não ofuscar o nome do modelo de impressão (facilita suporte via adb).
+-keepnames class com.example.data.local.PrintJob
+-keepnames class com.example.data.local.PrintUploadQueue
+
+# Ofuscação agressiva do resto (default R8 já renomeia classes/métodos).
+# Nada mais a declarar: bibliotecas cuidam de si.

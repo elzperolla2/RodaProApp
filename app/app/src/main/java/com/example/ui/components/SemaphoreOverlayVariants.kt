@@ -112,6 +112,23 @@ internal fun CompleteAnimatedOverlay(
                 }
             }
 
+            // Motivo da cor direto no card ("MÉDIA: lucro abaixo do mínimo
+            // por corrida"). Sem isso o motorista vê 88 laranja e não sabe
+            // por quê.
+            if (evaluation.classificationReason.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = evaluation.classificationReason,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = accent.copy(alpha = 0.95f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
             Spacer(modifier = Modifier.height(10.dp))
 
             Row(
@@ -334,6 +351,23 @@ internal fun PremiumAnimatedOverlay(
                         if (config.overlayShowPlatformLogo) PlatformChip(platform)
                         if (onDismiss != null) DismissIcon(onDismiss)
                     }
+                }
+
+                // Motivo da cor direto no card ("MÉDIA: lucro abaixo do
+                // mínimo por corrida"). Sem isso o motorista vê 88 laranja e
+                // não sabe por quê.
+                if (evaluation.classificationReason.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = evaluation.classificationReason,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = accent.copy(alpha = 0.95f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))

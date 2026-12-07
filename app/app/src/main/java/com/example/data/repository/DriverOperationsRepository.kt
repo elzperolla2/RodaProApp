@@ -595,12 +595,58 @@ class DriverOperationsRepository(
         return OperationFeedback.Success("Corrida registrada no histórico.")
     }
 
+    /**
+     * Reavalia uma oferta SEM gravar nada: usada pelo enriquecimento por rota
+     * (inDrive e afins). O card já foi exibido; quando a distância estimada
+     * chega em segundo plano, o card é reexibido com a nota completa.
+     */
+    suspend fun evaluateOfferForCard(
+        driverId: String,
+        offer: ParsedRideOffer
+    ): com.example.domain.rides.RideEvaluationResult {
+        val config = overlayRobotConfigStore.getCurrent()
+        val rules = neighborhoodRuleDao.getRulesOnce()
+        val fuelings = fuelingDao.getFuelingsOnce(driverId)
+        val vehicleProfile = vehicleProfileDao.getVehicleProfileOnce(driverId)
+        val indicators = financialEngine.calculateVehicleIndicators(
+            fuelings = fuelings,
+            vehicleProfile = vehicleProfile,
+            fallbackFuelPricePerL = config.referenceFuelPriceBrl
+        )
+        return rideEvaluationEngine.evaluateOffer(
+            offer = offer,
+            config = config,
+            fuelCostPerKmBrl = indicators.fuelCostPerKmBrl ?: 0.0,
+            maintenanceCostPerKmBrl = indicators.maintenanceCostPerKmBrl +
+                indicators.tireCostPerKmBrl +
+                indicators.depreciationPerKmBrl,
+            dailyFixedCostPerRideBrl = 0.0,
+            neighborhoodRules = rules,
+            fixedCostPerHourBrl = financialEngine.fixedCostPerHour(vehicleProfile, config)
+        )
+    }
+
+    /** Registra a viagem estimada por rota na corrida já salva (tocada). */
+    suspend fun applyEstimatedTripDistance(
+        rideId: Long,
+        tripKm: Double,
+        providerNote: String
+    ): OperationFeedback {
+        val existing = rideDao.getRideById(rideId)
+            ?: return OperationFeedback.Error("Corrida não encontrada para estimativa.")
+        rideDao.updateRideTripDistance(
+            rideId = rideId,
+            tripKm = tripKm.coerceAtLeast(0.0),
+            notes = existing.notes.take(200) + " • $providerNote"
+        )
+        return OperationFeedback.Success("Viagem estimada por rota aplicada.")
+    }
+
     suspend fun processDetectedOffer(
         driverId: String,
         offer: ParsedRideOffer,
         promoteImmediatelyIfRobotAccepts: Boolean = true
-    ): DetectedOfferOutcome {
-        val config = overlayRobotConfigStore.getCurrent()
+    ): DetectedOfferOutcome {        val config = overlayRobotConfigStore.getCurrent()
         val rules = neighborhoodRuleDao.getRulesOnce()
         val fuelings = fuelingDao.getFuelingsOnce(driverId)
         val vehicleProfile = vehicleProfileDao.getVehicleProfileOnce(driverId)
@@ -849,6 +895,10 @@ class DriverOperationsRepository(
         for (raw in names) {
             val name = raw.trim()
             if (name.isBlank()) continue
+            // Filtro de sujeira: a extracao automatica enchia a lista com
+            // pedacos de endereco ("RO)", "Destino R. Garibaldi", "Bairro
+            // Centro") e a trava de bairro virava um catálogo de lixo.
+            if (!isPlausibleNeighborhoodName(name)) continue
             val normalized = com.example.domain.rides.TextNormalizer.normalize(name)
             if (normalized.isBlank() || existing.contains(normalized)) continue
             neighborhoodRuleDao.insertRule(
@@ -860,6 +910,51 @@ class DriverOperationsRepository(
             )
             existing.add(normalized)
         }
+    }
+
+    companion object {
+        /** Nomes que claramente não são bairros (fragmento de endereço). */
+        val JUNK_NEIGHBORHOOD_REGEX = Regex(
+            """^[^\p{L}]+$""" +
+                """|[\(\)]""" +
+                """|^(?:destino|embarque|bairro|cep|ro)\b""" +
+                """|^(?:ji[\s-]?paran[aá]|ro|rond[oô]nia)$""" +
+                """|^\d+[\s-]*$""" +
+                """|[,;]""",
+            RegexOption.IGNORE_CASE
+        )
+
+        fun isPlausibleNeighborhoodName(name: String): Boolean {
+            val clean = name.trim()
+            if (clean.length < 3 || clean.length > 40) return false
+            if (!clean.any { it.isLetter() }) return false
+            return !JUNK_NEIGHBORHOOD_REGEX.containsMatchIn(clean)
+        }
+    }
+
+    /**
+     * Limpeza única dos bairros-lixo que entraram antes do filtro
+     * (fragmentos com parênteses, "Destino ...", siglas). Roda em segundo
+     * plano no primeiro sync; não toca em bairro já classificado.
+     */
+    fun scheduleNeighborhoodJunkCleanupAsync() {
+        backgroundScope.launch {
+            runCatching { cleanupNeighborhoodJunk() }
+        }
+    }
+
+    suspend fun cleanupNeighborhoodJunk(): Int {
+        val rules = neighborhoodRuleDao.getRulesOnce()
+        var removed = 0
+        for (rule in rules) {
+            // Bairro classificado pelo motorista nunca é apagado.
+            if (rule.riskLevel != com.example.domain.rides.NeighborhoodRisk.DESCONHECIDO.name) continue
+            if (!isPlausibleNeighborhoodName(rule.name)) {
+                neighborhoodRuleDao.deleteRuleById(rule.id)
+                removed++
+            }
+        }
+        return removed
     }
     /**
      * Cadastro de bairros FORA do caminho critico: roda em segundo plano, depois

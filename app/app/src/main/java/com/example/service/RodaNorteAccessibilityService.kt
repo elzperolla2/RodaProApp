@@ -440,6 +440,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         passesPlatformFare &&
                         !duringRide &&
                         !hasAutoAcceptInFlight &&
+                        // Trava de assinatura: APK reempacotado nunca toca em
+                        // "Aceitar" sozinho.
+                        container.releaseSignatureIntact &&
                         outcome.evaluation.autoAcceptApproved
 
                     // Google Maps aberto e o robô NÃO vai aceitar (desligado,
@@ -561,6 +564,66 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             container.driverRepository.rememberBairrosAsync(offer.originText, offer.destinationText)
                             if (outcome.savedState == RideRecordState.TOCADA) {
                                 startPendingAcceptProbe(spec, outcome)
+                            }
+
+                            // Enriquecimento por rota (inDrive e afins): o
+                            // card JÁ foi exibido com o essencial. Quando a
+                            // plataforma esconde a viagem, calculamos
+                            // embarque→destino em SEGUNDO PLANO e reexibimos o
+                            // card com a avaliação completa (marcada como
+                            // estimada). Nada disso bloqueia o P0.
+                            if (offer.tripDistanceKm <= 0.0 &&
+                                offer.originText.isNotBlank() &&
+                                offer.destinationText.isNotBlank() &&
+                                !isCandidateSpec(spec)
+                            ) {
+                                val rideId = outcome.rideId
+                                val offeredAt = System.currentTimeMillis()
+                                val originForRoute = offer.originText
+                                val destForRoute = offer.destinationText
+                                scope.launch {
+                                    val success = runCatching {
+                                        container.routeCalculatorService.calculateRoute(
+                                            originAddress = originForRoute,
+                                            destinationAddress = destForRoute
+                                        )
+                                    }.getOrNull() as? com.example.core.network.RouteCalculationResult.Success
+                                        ?: return@launch
+                                    if (success.distanceKm < 0.15) return@launch
+                                    val updatedOffer = offer.copy(
+                                        tripDistanceKm = success.distanceKm,
+                                        durationMinutes = maxOf(offer.durationMinutes, success.durationMinutes),
+                                        etaEstimated = true
+                                    )
+                                    val newEval = runCatching {
+                                        container.driverRepository.evaluateOfferForCard(driverId, updatedOffer)
+                                    }.getOrNull() ?: return@launch
+                                    runCatching {
+                                        container.driverRepository.applyEstimatedTripDistance(
+                                            rideId = rideId,
+                                            tripKm = success.distanceKm,
+                                            providerNote = "viagem estimada por rota (${success.providerLabel})"
+                                        )
+                                    }
+                                    // Só reexibe se a oferta ainda é atual.
+                                    if (System.currentTimeMillis() - offeredAt < 10_000L) {
+                                        val updatedOutcome = DetectedOfferOutcome(
+                                            rideId = rideId,
+                                            offer = updatedOffer,
+                                            evaluation = newEval,
+                                            savedState = outcome.savedState,
+                                            config = config
+                                        )
+                                        mainHandler.post {
+                                            runCatching {
+                                                RodaNorteOverlayService.showOffer(
+                                                    this@RodaNorteAccessibilityService,
+                                                    updatedOutcome
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

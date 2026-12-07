@@ -33,6 +33,13 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 class AppContainer(application: Application) {
+    /**
+     * Trava anti reempacotamento: false quando a assinatura do APK não
+     * confere com o certificado oficial. O robô de aceite automático se
+     * recusa a operar em APK modificado.
+     */
+    @Volatile
+    var releaseSignatureIntact: Boolean = true
     val cryptoManager = ResilientCryptoManager(application)
     val sessionStore = SecureSessionStore(application, cryptoManager)
     val networkMonitor = NetworkMonitor(application)
@@ -136,6 +143,22 @@ class RodaNorteApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // Trava anti reempacotamento: APK assinado por outra chave perde o
+        // aceite automático (o app do motorista de verdade continua legítimo).
+        container.releaseSignatureIntact = runCatching {
+            com.example.core.security.ReleaseSignatureGate.isIntact(this)
+        }.getOrDefault(false)
+        if (!container.releaseSignatureIntact) {
+            android.util.Log.w("RodaSecurity", "Assinatura do APK nao confere: robô desligado.")
+            appScope.launch {
+                runCatching {
+                    container.overlayRobotConfigStore.update { it.copy(autoAcceptEnabled = false) }
+                }
+            }
+        }
+        // Limpeza única dos bairros-lixo que a extração antiga deixou
+        // (fragmentos de endereço como "RO)" ou "Destino R. Garibaldi").
+        runCatching { container.driverRepository.scheduleNeighborhoodJunkCleanupAsync() }
         // Restaura a trava antes de qualquer oferta ser processada e mantém o
         // arquivo sincronizado com o estado real do robô.
         RobotRuntimeController.restoreLock(container.robotLockStore.load())
