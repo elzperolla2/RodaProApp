@@ -426,8 +426,13 @@ internal fun RideDetailsBottomSheet(
                 "Embarque não informado"
             }
     }
-    val destination = cleanAddress(ride.destinationText).ifBlank {
-        if (origin != "Embarque não informado") origin else "Destino não informado"
+    val rawDestination = cleanAddress(ride.destinationText)
+        .takeUnless { isDistanceOnlyAddress(it) }
+        .orEmpty()
+    val destinationMapQuery = rawDestination.takeIf { it.isNotBlank() }
+    val destination = rawDestination.ifBlank {
+        ride.destinationNeighborhood.takeIf { it.isNotBlank() }?.let { "Bairro $it" }
+            ?: "Destino não exibido pela plataforma"
     }
     val narrow = LocalConfiguration.current.screenWidthDp < 420
 
@@ -630,7 +635,8 @@ internal fun RideDetailsBottomSheet(
                     RouteLine(
                         dotColor = AlertRed,
                         label = "Destino:",
-                        address = destination
+                        address = destination,
+                        mapQuery = destinationMapQuery
                     )
                     HorizontalDivider(color = CompactDivider)
                     Row(
@@ -679,7 +685,7 @@ internal fun RideDetailsBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
-                    onClick = { openFullRoute(context, originMapQuery.orEmpty(), destination) },
+                    onClick = { openFullRoute(context, originMapQuery.orEmpty(), destinationMapQuery.orEmpty()) },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
@@ -823,10 +829,10 @@ private fun RouteLine(
                     val context = LocalContext.current
                     Icon(
                         imageVector = Icons.Filled.Map,
-                        contentDescription = "Abrir embarque no Maps",
+                        contentDescription = "Abrir " + label.removeSuffix(":").lowercase() + " no Maps",
                         tint = ProfitGreen,
                         modifier = Modifier
-                            .size(16.dp)
+                            .size(18.dp)
                             .clickable { openAddressOnMap(context, mapQuery) }
                     )
                     Spacer(modifier = Modifier.width(4.dp))
@@ -986,16 +992,21 @@ private fun openAddressOnMap(context: Context, query: String) {
 
 private fun openFullRoute(context: Context, origin: String, destination: String) {
     val dest = destination.trim()
-    if (dest.isBlank()) return
     val pickup = origin.trim()
+    if (dest.isBlank() && pickup.isBlank()) return
     val url = buildString {
         append("https://www.google.com/maps/dir/?api=1")
-        // Sem origin: o Maps parte da localização atual do motorista.
-        // O embarque entra como waypoint e o desembarque como destino.
-        if (pickup.isNotBlank()) {
-            append("&waypoints=").append(Uri.encode(pickup))
+        if (dest.isBlank()) {
+            // Sem desembarque conhecido: navega até o embarque.
+            append("&destination=").append(Uri.encode(pickup))
+        } else {
+            // Sem origin: o Maps parte da localização atual do motorista.
+            // O embarque entra como waypoint e o desembarque como destino.
+            if (pickup.isNotBlank()) {
+                append("&waypoints=").append(Uri.encode(pickup))
+            }
+            append("&destination=").append(Uri.encode(dest))
         }
-        append("&destination=").append(Uri.encode(dest))
         append("&travelmode=driving")
     }
     val uri = Uri.parse(url)
