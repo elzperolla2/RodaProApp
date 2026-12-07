@@ -278,11 +278,19 @@ internal fun PremiumAnimatedOverlay(
     modifier: Modifier,
     onDismiss: (() -> Unit)?
 ) {
-    val goldBorder = if (evaluation.semaphoreGrade == SemaphoreGrade.OTIMA) RodaYellow else accent
+    val goldBorder = if (
+        evaluation.semaphoreGrade == SemaphoreGrade.OTIMA ||
+        evaluation.semaphoreGrade == SemaphoreGrade.EXTRAORDINARIA
+    ) {
+        RodaYellow
+    } else {
+        accent
+    }
     val scoreBadge = when {
+        evaluation.rentabilityScore >= 92 -> "Extraordinária"
         evaluation.rentabilityScore >= 82 -> "Excelente"
-        evaluation.rentabilityScore >= 65 -> "Boa"
-        evaluation.rentabilityScore >= 45 -> "Moderada"
+        evaluation.rentabilityScore >= 67 -> "Boa"
+        evaluation.rentabilityScore >= 48 -> "Moderada"
         else -> "Baixa"
     }
     val destLabel = evaluation.destinationNeighborhood.name.ifBlank { destinationText.ifBlank { "Monitorado" } }

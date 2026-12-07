@@ -72,11 +72,9 @@ object RideOfferNotifier {
         } else {
             "—"
         }
-        val gradeLabel = when (evaluation.semaphoreGrade) {
-            SemaphoreGrade.CATASTROFE -> "Ruim"
-            else -> evaluation.semaphoreGrade.label
-        }
+        val gradeLabel = evaluation.semaphoreGrade.label
         val gradeColor = when (evaluation.semaphoreGrade) {
+            SemaphoreGrade.EXTRAORDINARIA -> Color.parseColor("#0891B2")
             SemaphoreGrade.OTIMA, SemaphoreGrade.BOA -> Color.parseColor("#059669")
             SemaphoreGrade.MEDIA -> Color.parseColor("#B45309")
             SemaphoreGrade.RUIM, SemaphoreGrade.CATASTROFE -> Color.parseColor("#DC2626")

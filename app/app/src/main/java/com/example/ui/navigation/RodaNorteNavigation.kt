@@ -316,16 +316,23 @@ fun RodaNorteRoot(
     LaunchedEffect(activeSession?.driver?.id) {
         val session = activeSession ?: return@LaunchedEffect
         if (session.accessToken.startsWith("dev-")) return@LaunchedEffect
-        val driverId = session.driver.id
-        container.driverRepository.refreshPlatformLogos()
         while (true) {
             container.authRepository.reportHeartbeat()
-            // Catálogo pode mudar no painel (cadastro por detecção); recarrega
-            // junto ao heartbeat para o app reconhecer a plataforma nova.
-            runCatching { container.driverRepository.refreshPlatformLogos() }
-            // Avisos do painel e mural entram junto ao heartbeat (~1 min).
-            runCatching { container.driverRepository.syncMuralAndNotifications(driverId) }
             delay(60_000L)
+        }
+    }
+
+    // Dados e pendências a cada 5 min, separados do heartbeat de kill-switch.
+    // O overlay nunca espera esta rotina: tudo roda em IO e em background.
+    LaunchedEffect(activeSession?.driver?.id) {
+        val session = activeSession ?: return@LaunchedEffect
+        if (session.accessToken.startsWith("dev-")) return@LaunchedEffect
+        val driverId = session.driver.id
+        delay(5_000L)
+        while (true) {
+            runCatching { container.driverRepository.refreshPlatformLogos() }
+            runCatching { container.driverRepository.syncMuralAndNotifications(driverId) }
+            delay(5 * 60_000L)
         }
     }
 
@@ -360,7 +367,10 @@ fun RodaNorteRoot(
                 val loginViewModel: LoginViewModel = viewModel(
                     factory = LoginViewModel.Factory(
                         authRepository = container.authRepository,
-                        biometricAuthHelper = container.biometricAuthHelper
+                        biometricAuthHelper = container.biometricAuthHelper,
+                        onSessionReady = { driverId ->
+                            container.driverRepository.restoreAccountSnapshot(driverId)
+                        }
                     )
                 )
                 val loginState by loginViewModel.uiState.collectAsStateWithLifecycle()

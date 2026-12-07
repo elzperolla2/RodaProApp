@@ -12,6 +12,15 @@ interface JourneyDao {
     @Query("SELECT * FROM journeys WHERE driverId = :driverId ORDER BY startedAtMillis DESC")
     fun observeJourneys(driverId: String): Flow<List<JourneyEntity>>
 
+    @Query("SELECT * FROM journeys WHERE driverId = :driverId ORDER BY startedAtMillis ASC")
+    suspend fun getAllJourneysOnce(driverId: String): List<JourneyEntity>
+
+    @Query("SELECT COUNT(*) FROM journeys WHERE driverId = :driverId")
+    suspend fun countJourneys(driverId: String): Int
+
+    @Query("SELECT COUNT(*) FROM journeys")
+    suspend fun countAllJourneys(): Int
+
     @Query("SELECT * FROM journeys WHERE driverId = :driverId AND status IN ('ACTIVE', 'PAUSED') ORDER BY startedAtMillis DESC LIMIT 1")
     fun observeCurrentOpenJourney(driverId: String): Flow<JourneyEntity?>
 
@@ -69,6 +78,9 @@ interface FuelingDao {
     @Query("SELECT * FROM fuelings WHERE driverId = :driverId AND syncStatus = 'PENDING_SYNC' ORDER BY timestampMillis ASC")
     suspend fun getPendingSyncFuelings(driverId: String): List<FuelingEntity>
 
+    @Query("SELECT COUNT(*) FROM fuelings")
+    suspend fun countAllFuelings(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFueling(fueling: FuelingEntity): Long
 
@@ -93,7 +105,10 @@ interface RideDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertRide(ride: RideEntity): Long
 
-    @Query("UPDATE rides SET rideState = 'REGISTRADA', captureSource = :captureSource, autoAcceptedByRobot = :autoAccepted WHERE id = :rideId")
+    @Query(
+        "UPDATE rides SET rideState = 'REGISTRADA', captureSource = :captureSource, " +
+            "autoAcceptedByRobot = :autoAccepted, syncStatus = 'PENDING_SYNC' WHERE id = :rideId"
+    )
     suspend fun promoteTouchedToRegistered(rideId: Long, captureSource: String, autoAccepted: Boolean)
 
     @Query("DELETE FROM rides WHERE id = :rideId")
@@ -102,11 +117,26 @@ interface RideDao {
     @Query("SELECT * FROM rides WHERE driverId = :driverId")
     suspend fun getAllRidesOnce(driverId: String): List<RideEntity>
 
+    @Query("SELECT COUNT(*) FROM rides WHERE driverId = :driverId")
+    suspend fun countRides(driverId: String): Int
+
+    @Query("SELECT COUNT(*) FROM rides")
+    suspend fun countAllRides(): Int
+
+    @Query(
+        "DELETE FROM rides WHERE driverId = :driverId " +
+            "AND rideState = 'TOCADA' AND syncStatus = 'SYNCED'"
+    )
+    suspend fun deleteSyncedTouchedRides(driverId: String): Int
+
     /** Só as corridas mais recentes: evita carregar o histórico inteiro a cada oferta. */
     @Query("SELECT * FROM rides WHERE driverId = :driverId ORDER BY timestampMillis DESC LIMIT :limit")
     suspend fun getRecentRidesOnce(driverId: String, limit: Int): List<RideEntity>
 
-    @Query("UPDATE rides SET originNeighborhood = :origin, destinationNeighborhood = :destination WHERE id = :rideId")
+    @Query(
+        "UPDATE rides SET originNeighborhood = :origin, destinationNeighborhood = :destination, " +
+            "syncStatus = 'PENDING_SYNC' WHERE id = :rideId"
+    )
     suspend fun updateNeighborhoods(rideId: Long, origin: String, destination: String)
 }
 
@@ -192,6 +222,12 @@ interface ExpenseDao {
 
     @Query("SELECT * FROM driver_expenses WHERE driverId = :driverId AND timestampMillis >= :startOfDayMillis ORDER BY timestampMillis DESC")
     fun observeTodayExpenses(driverId: String, startOfDayMillis: Long): Flow<List<ExpenseEntity>>
+
+    @Query("SELECT * FROM driver_expenses WHERE driverId = :driverId ORDER BY timestampMillis ASC")
+    suspend fun getExpensesOnce(driverId: String): List<ExpenseEntity>
+
+    @Query("SELECT COUNT(*) FROM driver_expenses")
+    suspend fun countAllExpenses(): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertExpense(expense: ExpenseEntity): Long

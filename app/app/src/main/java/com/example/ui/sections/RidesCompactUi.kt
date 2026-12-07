@@ -726,10 +726,12 @@ internal fun RideDetailsBottomSheet(
 @Composable
 private fun DetailVerdictPill(grade: SemaphoreGrade, accent: Color) {
     val label = when (grade) {
-        SemaphoreGrade.OTIMA -> "ÓTIMA • COMPENSA"
+        SemaphoreGrade.EXTRAORDINARIA -> "EXTRAORDINÁRIA"
+        SemaphoreGrade.OTIMA -> "EXCELENTE • COMPENSA"
         SemaphoreGrade.BOA -> "BOA • COMPENSA"
         SemaphoreGrade.MEDIA -> "ATENÇÃO"
-        SemaphoreGrade.RUIM, SemaphoreGrade.CATASTROFE -> "RUIM"
+        SemaphoreGrade.RUIM -> "RUIM"
+        SemaphoreGrade.CATASTROFE -> "PÉSSIMA"
     }
     Surface(shape = RoundedCornerShape(50), color = accent) {
         Text(
@@ -881,13 +883,16 @@ private fun shortPlatformName(platform: RidePlatform): String = when (platform) 
 }
 
 private fun gradeShortLabel(grade: SemaphoreGrade): String = when (grade) {
-    SemaphoreGrade.OTIMA -> "ÓTIMA"
+    SemaphoreGrade.EXTRAORDINARIA -> "EXTRA"
+    SemaphoreGrade.OTIMA -> "EXCELENTE"
     SemaphoreGrade.BOA -> "BOA"
     SemaphoreGrade.MEDIA -> "MÉDIA"
-    SemaphoreGrade.RUIM, SemaphoreGrade.CATASTROFE -> "RUIM"
+    SemaphoreGrade.RUIM -> "RUIM"
+    SemaphoreGrade.CATASTROFE -> "PÉSSIMA"
 }
 
 private fun compactGradeColor(grade: SemaphoreGrade): Color = when (grade) {
+    SemaphoreGrade.EXTRAORDINARIA -> Color(0xFF22D3EE)
     SemaphoreGrade.OTIMA, SemaphoreGrade.BOA -> CompactGreen
     SemaphoreGrade.MEDIA -> CompactAmber
     SemaphoreGrade.RUIM, SemaphoreGrade.CATASTROFE -> CompactRed

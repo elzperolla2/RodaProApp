@@ -34,7 +34,8 @@ function getPool(): Pool {
     pool = new Pool({
       connectionString: (process.env.BACKUP_DATABASE_URL || '').trim(),
       // Conexao TLS com o pooler do Supabase. O trafego e criptografado.
-      ssl: { rejectUnauthorized: false },
+      // TLS validado: o backup contém segredos de sessão/assinatura.
+    ssl: { rejectUnauthorized: true },
       max: 1,
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 8_000,

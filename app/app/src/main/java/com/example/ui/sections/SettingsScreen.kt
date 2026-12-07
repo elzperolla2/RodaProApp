@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddLocationAlt
 import androidx.compose.material.icons.filled.Campaign
@@ -67,6 +69,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -80,6 +83,8 @@ import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.PlatformBotMode
 import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.RideEvaluationConfig
+import com.example.domain.rides.RobotPlatformFilter
+import com.example.domain.rides.SemaphoreGrade
 import com.example.service.SystemPermissionsHelper
 import com.example.ui.components.RobotHardLockBanner
 import com.example.ui.components.RodaFormatters
@@ -192,6 +197,53 @@ fun SettingsScreen(
 
     var blockBadNeighborhoodDraft by remember(config.robotBlockBadNeighborhood) {
         mutableStateOf(config.robotBlockBadNeighborhood)
+    }
+    var blockUnknownNeighborhoodDraft by remember(config.robotBlockUnknownNeighborhood) {
+        mutableStateOf(config.robotBlockUnknownNeighborhood)
+    }
+    var requireCompleteDataDraft by remember(config.robotRequireCompleteOfferData) {
+        mutableStateOf(config.robotRequireCompleteOfferData)
+    }
+    var robotMinGradeDraft by remember(config.robotMinAcceptGrade) {
+        mutableStateOf(config.robotMinAcceptGrade)
+    }
+    var robotUseCustomFiltersDraft by remember(config.robotUseCustomFilters) {
+        mutableStateOf(config.robotUseCustomFilters)
+    }
+    var robotMinPassengerRatingDraft by remember(config.robotMinPassengerRating) {
+        mutableStateOf("%.2f".format(config.robotMinPassengerRating).replace('.', ','))
+    }
+    var robotMaxPickupKmDraft by remember(config.robotAcceptMaxPickupKm) {
+        mutableStateOf("%.1f".format(config.robotAcceptMaxPickupKm).replace('.', ','))
+    }
+    var robotMaxPickupMinDraft by remember(config.robotAcceptMaxPickupMinutes) {
+        mutableStateOf(config.robotAcceptMaxPickupMinutes.toString())
+    }
+    var robotMinPerKmDraft by remember(config.robotAcceptMinPerKmBrl) {
+        mutableStateOf("%.2f".format(config.robotAcceptMinPerKmBrl).replace('.', ','))
+    }
+    var robotMinPerHourDraft by remember(config.robotAcceptMinPerHourBrl) {
+        mutableStateOf("%.0f".format(config.robotAcceptMinPerHourBrl))
+    }
+    var robotMinProfitDraft by remember(config.robotAcceptMinProfitBrl) {
+        mutableStateOf("%.2f".format(config.robotAcceptMinProfitBrl).replace('.', ','))
+    }
+    var selectedPlatformId by rememberSaveable {
+        mutableStateOf(PlatformCatalog.allSpecs.firstOrNull()?.id.orEmpty())
+    }
+    var platformFilterEnabled by rememberSaveable { mutableStateOf(false) }
+    var platformMaxKmDraft by rememberSaveable { mutableStateOf("2,0") }
+    var platformMinPerKmDraft by rememberSaveable { mutableStateOf("2,50") }
+    var platformMinProfitDraft by rememberSaveable { mutableStateOf("8,00") }
+    var platformMinGradeDraft by rememberSaveable { mutableStateOf(SemaphoreGrade.BOA) }
+
+    LaunchedEffect(selectedPlatformId, config.platformRobotFilters) {
+        val filter = config.platformRobotFilters[selectedPlatformId]
+        platformFilterEnabled = filter?.enabled ?: false
+        platformMaxKmDraft = "%.1f".format(filter?.maxPickupKm ?: 2.0).replace('.', ',')
+        platformMinPerKmDraft = "%.2f".format(filter?.minPerKmBrl ?: 2.50).replace('.', ',')
+        platformMinProfitDraft = "%.2f".format(filter?.minProfitBrl ?: 8.0).replace('.', ',')
+        platformMinGradeDraft = filter?.minGrade ?: SemaphoreGrade.BOA
     }
 
     var newNeighborhoodName by remember { mutableStateOf("") }
@@ -534,29 +586,268 @@ fun SettingsScreen(
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        "CUSTOS E CRITÉRIOS",
+                                        "FILTRO DE ACEITE DO ROBÔ",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         color = TextSecondary
                                     )
                                     Text(
-                                        "Pisos de R$/km, metas de R$/h, lucro mínimo, margem e limites de embarque ficam em Configurações > Custos e Avaliação de Corridas.",
+                                        "A classificação e as faixas de R$/km ficam em Custos e Avaliação. Aqui o robô pode exigir uma nota mínima e limites próprios, mais rígidos que a central.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextMuted
                                     )
                                 }
                             }
                             Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                "NOTA MÍNIMA PARA ACEITE",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = TextSecondary
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    SemaphoreGrade.MEDIA,
+                                    SemaphoreGrade.BOA,
+                                    SemaphoreGrade.OTIMA,
+                                    SemaphoreGrade.EXTRAORDINARIA
+                                ).forEach { grade ->
+                                    FilterChip(
+                                        selected = robotMinGradeDraft == grade,
+                                        onClick = { robotMinGradeDraft = grade },
+                                        label = { Text(grade.label, maxLines = 1, softWrap = false) },
+                                        modifier = Modifier.testTag("robot_min_grade_${grade.name.lowercase()}"),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = RodaYellow,
+                                            selectedLabelColor = MidnightBg,
+                                            containerColor = CardNavy,
+                                            labelColor = TextSecondary
+                                        )
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
                             CostToggleRow(
-                                title = "Bloquear bairros classificados como RUIM",
+                                title = "Usar limites próprios do robô",
+                                checked = robotUseCustomFiltersDraft,
+                                onCheckedChange = { robotUseCustomFiltersDraft = it },
+                                modifier = Modifier.testTag("robot_use_custom_filters")
+                            )
+                            if (robotUseCustomFiltersDraft) {
+                                Text(
+                                    "Estes limites substituem os da central apenas no aceite automático.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = robotMaxPickupKmDraft,
+                                        onValueChange = { robotMaxPickupKmDraft = it },
+                                        label = { Text("Embarque máx. (km)") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).testTag("robot_max_pickup_km"),
+                                        colors = settingsFieldColors()
+                                    )
+                                    OutlinedTextField(
+                                        value = robotMaxPickupMinDraft,
+                                        onValueChange = { robotMaxPickupMinDraft = it.filter { ch -> ch.isDigit() }.take(2) },
+                                        label = { Text("Embarque máx. (min)") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).testTag("robot_max_pickup_min"),
+                                        colors = settingsFieldColors()
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = robotMinPerKmDraft,
+                                        onValueChange = { robotMinPerKmDraft = it },
+                                        label = { Text("R$/km mínimo") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).testTag("robot_min_per_km"),
+                                        colors = settingsFieldColors()
+                                    )
+                                    OutlinedTextField(
+                                        value = robotMinPerHourDraft,
+                                        onValueChange = { robotMinPerHourDraft = it },
+                                        label = { Text("Lucro/h mínimo") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).testTag("robot_min_per_hour"),
+                                        colors = settingsFieldColors()
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = robotMinProfitDraft,
+                                        onValueChange = { robotMinProfitDraft = it },
+                                        label = { Text("Lucro mínimo/corrida") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).testTag("robot_min_profit"),
+                                        colors = settingsFieldColors()
+                                    )
+                                    OutlinedTextField(
+                                        value = robotMinPassengerRatingDraft,
+                                        onValueChange = { robotMinPassengerRatingDraft = it },
+                                        label = { Text("Nota mín. passageiro") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).testTag("robot_min_passenger_rating"),
+                                        colors = settingsFieldColors()
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    "Usando a central: embarque até ${"%.1f".format(config.robotMaxPickupKm).replace('.', ',')} km / ${config.maxPickupMinutes} min • R$ ${"%.2f".format(config.targetPerKmBrl).replace('.', ',')}/km • R$ ${"%.0f".format(config.targetPerHourBrl)}/h • lucro R$ ${"%.2f".format(config.minProfitPerRideBrl).replace('.', ',')}.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted
+                                )
+                                OutlinedTextField(
+                                    value = robotMinPassengerRatingDraft,
+                                    onValueChange = { robotMinPassengerRatingDraft = it },
+                                    label = { Text("Nota mínima do passageiro") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("robot_min_passenger_rating"),
+                                    colors = settingsFieldColors()
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            CostToggleRow(
+                                title = "Bloquear bairros RUIM",
                                 checked = blockBadNeighborhoodDraft,
                                 onCheckedChange = { blockBadNeighborhoodDraft = it },
                                 modifier = Modifier.testTag("settings_block_bad_neighborhood")
                             )
+                            CostToggleRow(
+                                title = "Bloquear bairro não mapeado",
+                                checked = blockUnknownNeighborhoodDraft,
+                                onCheckedChange = { blockUnknownNeighborhoodDraft = it },
+                                modifier = Modifier.testTag("robot_block_unknown")
+                            )
+                            CostToggleRow(
+                                title = "Exigir distância e tempo completos",
+                                checked = requireCompleteDataDraft,
+                                onCheckedChange = { requireCompleteDataDraft = it },
+                                modifier = Modifier.testTag("robot_require_complete_data")
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                "REGRAS POR PLATAFORMA",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = TextSecondary
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PlatformCatalog.allSpecs.forEach { spec ->
+                                    FilterChip(
+                                        selected = selectedPlatformId == spec.id,
+                                        onClick = { selectedPlatformId = spec.id },
+                                        label = { Text(spec.name, maxLines = 1, softWrap = false) },
+                                        modifier = Modifier.testTag("robot_platform_${spec.id}"),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = RodaYellow,
+                                            selectedLabelColor = MidnightBg,
+                                            containerColor = CardNavy,
+                                            labelColor = TextSecondary
+                                        )
+                                    )
+                                }
+                            }
+                            val selectedPlatformName = PlatformCatalog.allSpecs
+                                .firstOrNull { it.id == selectedPlatformId }?.name
+                                ?: selectedPlatformId
+                            CostToggleRow(
+                                title = "Regra própria para $selectedPlatformName",
+                                checked = platformFilterEnabled,
+                                onCheckedChange = { platformFilterEnabled = it },
+                                modifier = Modifier.testTag("robot_platform_filter_enabled")
+                            )
+                            if (platformFilterEnabled) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = platformMaxKmDraft,
+                                        onValueChange = { platformMaxKmDraft = it },
+                                        label = { Text("Embarque máx. (km)") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).testTag("robot_platform_max_km"),
+                                        colors = settingsFieldColors()
+                                    )
+                                    OutlinedTextField(
+                                        value = platformMinPerKmDraft,
+                                        onValueChange = { platformMinPerKmDraft = it },
+                                        label = { Text("R$/km mínimo") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f).testTag("robot_platform_min_per_km"),
+                                        colors = settingsFieldColors()
+                                    )
+                                }
+                                OutlinedTextField(
+                                    value = platformMinProfitDraft,
+                                    onValueChange = { platformMinProfitDraft = it },
+                                    label = { Text("Lucro mínimo/corrida (R$)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("robot_platform_min_profit"),
+                                    colors = settingsFieldColors()
+                                )
+                                Text(
+                                    "Nota mínima desta plataforma",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        SemaphoreGrade.BOA,
+                                        SemaphoreGrade.OTIMA,
+                                        SemaphoreGrade.EXTRAORDINARIA
+                                    ).forEach { grade ->
+                                        FilterChip(
+                                            selected = platformMinGradeDraft == grade,
+                                            onClick = { platformMinGradeDraft = grade },
+                                            label = { Text(grade.label, maxLines = 1, softWrap = false) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = RodaYellow,
+                                                selectedLabelColor = MidnightBg,
+                                                containerColor = CardNavy,
+                                                labelColor = TextSecondary
+                                            )
+                                        )
+                                    }
+                                }
+                            }
                             Spacer(modifier = Modifier.height(10.dp))
                             Button(
                                 onClick = {
-                                    onUpdateOverlayConfig {
-                                        it.copy(robotBlockBadNeighborhood = blockBadNeighborhoodDraft)
+                                    onUpdateOverlayConfig { curr ->
+                                        curr.copy(
+                                            robotBlockBadNeighborhood = blockBadNeighborhoodDraft,
+                                            robotBlockUnknownNeighborhood = blockUnknownNeighborhoodDraft,
+                                            robotRequireCompleteOfferData = requireCompleteDataDraft,
+                                            robotMinAcceptGrade = robotMinGradeDraft,
+                                            robotUseCustomFilters = robotUseCustomFiltersDraft,
+                                            robotMinPassengerRating = robotMinPassengerRatingDraft.replace(',', '.').toDoubleOrNull() ?: curr.robotMinPassengerRating,
+                                            robotAcceptMaxPickupKm = robotMaxPickupKmDraft.replace(',', '.').toDoubleOrNull() ?: curr.robotAcceptMaxPickupKm,
+                                            robotAcceptMaxPickupMinutes = robotMaxPickupMinDraft.toIntOrNull() ?: curr.robotAcceptMaxPickupMinutes,
+                                            robotAcceptMinPerKmBrl = robotMinPerKmDraft.replace(',', '.').toDoubleOrNull() ?: curr.robotAcceptMinPerKmBrl,
+                                            robotAcceptMinPerHourBrl = robotMinPerHourDraft.replace(',', '.').toDoubleOrNull() ?: curr.robotAcceptMinPerHourBrl,
+                                            robotAcceptMinProfitBrl = robotMinProfitDraft.replace(',', '.').toDoubleOrNull() ?: curr.robotAcceptMinProfitBrl,
+                                            platformRobotFilters = curr.platformRobotFilters + (
+                                                selectedPlatformId to RobotPlatformFilter(
+                                                    enabled = platformFilterEnabled,
+                                                    maxPickupKm = platformMaxKmDraft.replace(',', '.').toDoubleOrNull()
+                                                        ?: curr.robotAcceptMaxPickupKm,
+                                                    maxPickupMinutes = curr.robotAcceptMaxPickupMinutes,
+                                                    minPerKmBrl = platformMinPerKmDraft.replace(',', '.').toDoubleOrNull()
+                                                        ?: curr.robotAcceptMinPerKmBrl,
+                                                    minProfitBrl = platformMinProfitDraft.replace(',', '.').toDoubleOrNull()
+                                                        ?: curr.robotAcceptMinProfitBrl,
+                                                    minGrade = platformMinGradeDraft
+                                                )
+                                            )
+                                        )
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_save_robot_button"),

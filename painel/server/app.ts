@@ -106,6 +106,50 @@ function clientIp(req: Request): string {
   return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
+/** Limite do backup por motorista: snapshot em bytes UTF-8. */
+const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Valida e normaliza o snapshot enviado pelo app. Objeto é serializado para
+ * string JSON; string precisa ser JSON de objeto válido (nunca array/nulo).
+ * Aplica o limite de 8 MB em bytes UTF-8. Nunca loga o conteúdo.
+ */
+function parseSnapshotPayload(raw: unknown): { ok: true; json: string } | { ok: false; error: string } {
+  let json: string;
+  if (raw !== null && typeof raw === 'object' && !Array.isArray(raw)) {
+    try {
+      json = JSON.stringify(raw);
+    } catch {
+      return { ok: false, error: 'Snapshot não pôde ser serializado.' };
+    }
+  } else if (typeof raw === 'string' && raw.trim() !== '') {
+    json = raw;
+    try {
+      const parsed = JSON.parse(json);
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { ok: false, error: 'Snapshot precisa ser um objeto JSON.' };
+      }
+    } catch {
+      return { ok: false, error: 'Snapshot em texto precisa ser JSON de objeto válido.' };
+    }
+  } else {
+    return { ok: false, error: 'Snapshot obrigatório (objeto ou string JSON).' };
+  }
+  if (Buffer.byteLength(json, 'utf8') > MAX_SNAPSHOT_BYTES) {
+    return { ok: false, error: 'Snapshot excede o limite de 8 MB.' };
+  }
+  return { ok: true, json };
+}
+
+/** Converte o snapshot gravado no banco de volta para objeto (GET /backup). */
+function parseStoredSnapshot(json: string): unknown {
+  try {
+    return JSON.parse(json);
+  } catch {
+    return json;
+  }
+}
+
 /**
  * Decodifica uma imagem base64 validando tamanho e assinatura real do arquivo
  * (magic bytes). Impede upload de HTML/SVG/executáveis disfarçados de imagem.
@@ -5229,13 +5273,11 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       });
     }
 
-    const driverId =
-      req.appUser!.portalType === 'DRIVER'
-        ? req.appUser!.sub
-        : String(req.body?.driverId || '');
-    if (!driverId) {
-      return res.status(400).json({ error: 'driver_id obrigatório.' });
+    if (req.appUser!.portalType !== 'DRIVER') {
+      return res.status(403).json({ error: 'Apenas o app do motorista pode enviar ofertas.' });
     }
+    // Nunca aceitar driverId do corpo: o dono vem exclusivamente do token.
+    const driverId = req.appUser!.sub;
 
     const cfg = getAppConfigMap(db);
     const fareCents = Number(req.body?.fareCents || 0);
@@ -5538,6 +5580,182 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     );
 
     res.json({ ok: true, driverId, localId });
+  });
+
+  // -------------------------------------------------------------------------
+  // Backup/restauração dos dados locais do app por motorista
+  // (tabela driver_snapshots, uma linha por driver_id).
+  // O driver_id vem SEMPRE do token Ed25519 autenticado — nunca do corpo.
+  // -------------------------------------------------------------------------
+
+  app.get('/api/v1/backup', v1Limiter, requireAppToken, denyIfBlocked, (req: AppRequest, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    if (req.appUser!.portalType !== 'DRIVER') {
+      return res.status(403).json({ error: 'Token de motorista obrigatório.' });
+    }
+    const row = db
+      .prepare(
+        `SELECT schema_version, reason, snapshot_json, client_updated_at, updated_at
+         FROM driver_snapshots WHERE driver_id = ?`
+      )
+      .get(req.appUser!.sub) as
+      | {
+          schema_version: number;
+          reason: string;
+          snapshot_json: string;
+          client_updated_at: number;
+          updated_at: string;
+        }
+      | undefined;
+    if (!row) {
+      return res.status(404).json({ error: 'Nenhum backup encontrado.' });
+    }
+    return res.json({
+      schemaVersion: row.schema_version,
+      reason: row.reason,
+      snapshot: parseStoredSnapshot(row.snapshot_json),
+      clientUpdatedAt: row.client_updated_at,
+      updatedAt: row.updated_at,
+    });
+  });
+
+  app.put('/api/v1/backup', v1Limiter, requireAppToken, denyIfBlocked, (req: AppRequest, res) => {
+    if (req.appUser!.portalType !== 'DRIVER') {
+      return res.status(403).json({ error: 'Token de motorista obrigatório.' });
+    }
+    const driverId = req.appUser!.sub;
+
+    const parsed = parseSnapshotPayload(req.body?.snapshot);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+
+    const schemaVersion = Number(req.body?.schemaVersion ?? 1);
+    if (!Number.isInteger(schemaVersion) || schemaVersion < 1) {
+      return res.status(400).json({ error: 'schemaVersion deve ser um inteiro positivo.' });
+    }
+    const reason = cleanText(req.body?.reason ?? 'auto', 32) || 'auto';
+
+    // Last-write-wins: se o app informa clientUpdatedAt (epoch ms) e o painel já
+    // guarda um backup mais novo, recusa com 409 para o reenvio antigo não
+    // apagar o backup atual. Sem clientUpdatedAt, mantém o comportamento
+    // anterior (upsert direto) e preserva o client_updated_at existente.
+    const clientUpdatedAtRaw = req.body?.clientUpdatedAt;
+    const hasClientUpdatedAt = clientUpdatedAtRaw !== undefined && clientUpdatedAtRaw !== null;
+    let clientUpdatedAt = 0;
+    if (hasClientUpdatedAt) {
+      clientUpdatedAt = Number(clientUpdatedAtRaw);
+      if (!Number.isInteger(clientUpdatedAt) || clientUpdatedAt < 0) {
+        return res.status(400).json({ error: 'clientUpdatedAt deve ser um epoch em milissegundos.' });
+      }
+    }
+    const existing = db
+      .prepare('SELECT client_updated_at FROM driver_snapshots WHERE driver_id = ?')
+      .get(driverId) as { client_updated_at: number } | undefined;
+    if (hasClientUpdatedAt && existing && existing.client_updated_at > clientUpdatedAt) {
+      return res.status(409).json({ error: 'Backup mais novo já existe.' });
+    }
+    const storedClientUpdatedAt = hasClientUpdatedAt
+      ? clientUpdatedAt
+      : (existing?.client_updated_at ?? 0);
+
+    const updatedAt = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO driver_snapshots (driver_id, schema_version, reason, snapshot_json, client_updated_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(driver_id) DO UPDATE SET
+         schema_version = excluded.schema_version,
+         reason = excluded.reason,
+         snapshot_json = excluded.snapshot_json,
+         client_updated_at = excluded.client_updated_at,
+         updated_at = excluded.updated_at`
+    ).run(driverId, schemaVersion, reason, parsed.json, storedClientUpdatedAt, updatedAt);
+
+    logAuditEvent(db, {
+      actorId: driverId,
+      actorRole: 'DRIVER',
+      action: 'driver.backup_saved',
+      meta: { reason, bytes: Buffer.byteLength(parsed.json, 'utf8') },
+    });
+
+    return res.json({ ok: true, updatedAt });
+  });
+
+  // Fecha o turno: cada chamada cria uma linha de histórico em
+  // driver_shift_closures ({ journeyLocalId, summary, snapshot }).
+  // NÃO altera driver_snapshots (backup completo do app).
+  app.post('/api/v1/shifts/close', v1Limiter, requireAppToken, denyIfBlocked, (req: AppRequest, res) => {
+    if (req.appUser!.portalType !== 'DRIVER') {
+      return res.status(403).json({ error: 'Token de motorista obrigatório.' });
+    }
+    const driverId = req.appUser!.sub;
+
+    const journeyLocalId = Number(req.body?.journeyLocalId);
+    const summary = req.body?.summary;
+    const hasSummary = summary !== undefined && summary !== null;
+    if (hasSummary && (typeof summary !== 'object' || Array.isArray(summary))) {
+      return res.status(400).json({ error: 'summary deve ser um objeto.' });
+    }
+    if (!Number.isFinite(journeyLocalId) && !hasSummary && req.body?.snapshot === undefined) {
+      return res.status(400).json({ error: 'Informe journeyLocalId, summary ou snapshot.' });
+    }
+
+    let summaryJson: string | null = null;
+    if (hasSummary) {
+      try {
+        summaryJson = JSON.stringify(summary);
+      } catch {
+        return res.status(400).json({ error: 'summary não pôde ser serializado.' });
+      }
+      if (Buffer.byteLength(summaryJson, 'utf8') > MAX_SNAPSHOT_BYTES) {
+        return res.status(400).json({ error: 'Resumo do turno excede o limite de 8 MB.' });
+      }
+    }
+
+    let snapshotJson: string | null = null;
+    if (req.body?.snapshot !== undefined && req.body?.snapshot !== null) {
+      const parsed = parseSnapshotPayload(req.body.snapshot);
+      if (!parsed.ok) return res.status(400).json({ error: parsed.error });
+      snapshotJson = parsed.json;
+    }
+
+    const closedAt = new Date().toISOString();
+    // Idempotente por (driver_id, journey_local_id): reenvio do mesmo turno
+    // não cria outro fechamento financeiro.
+    db.prepare(
+      `INSERT OR IGNORE INTO driver_shift_closures
+         (driver_id, journey_local_id, summary_json, snapshot_json, closed_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).run(
+      driverId,
+      Number.isInteger(journeyLocalId) ? journeyLocalId : null,
+      summaryJson,
+      snapshotJson,
+      closedAt,
+      closedAt
+    );
+    // Retenção: mantém os 30 fechamentos mais recentes por motorista.
+    db.prepare(
+      `DELETE FROM driver_shift_closures
+       WHERE driver_id = ?
+         AND id NOT IN (
+           SELECT id FROM driver_shift_closures
+           WHERE driver_id = ?
+           ORDER BY closed_at DESC, id DESC
+           LIMIT 30
+         )`
+    ).run(driverId, driverId);
+
+    logAuditEvent(db, {
+      actorId: driverId,
+      actorRole: 'DRIVER',
+      action: 'driver.shift_closed',
+      meta: {
+        journeyLocalId: Number.isInteger(journeyLocalId) ? journeyLocalId : null,
+        hasSummary,
+        hasSnapshot: snapshotJson !== null,
+      },
+    });
+
+    return res.json({ ok: true, updatedAt: closedAt });
   });
 
   app.get('/api/v1/mural', v1Limiter, requireAppToken, denyIfBlocked, (_req, res) => {

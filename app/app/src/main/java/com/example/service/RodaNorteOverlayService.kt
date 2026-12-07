@@ -939,9 +939,14 @@ class RodaNorteOverlayService : Service() {
                     risk = NeighborhoodRisk.RUIM; score = 12; returnLabel = "Baixo"
                     smartAlert = "Catástrofe: paga para trabalhar"
                 }
+                SemaphoreGrade.EXTRAORDINARIA -> {
+                    fare = 27.90; perKm = 4.10; perHour = 103.0; profit = 23.80; marginPct = 85.3
+                    risk = NeighborhoodRisk.BOM; score = 97; returnLabel = "Alto"
+                    smartAlert = "Oferta extraordinária • Retorno alto"
+                }
                 SemaphoreGrade.OTIMA -> {
                     fare = 20.80; perKm = 3.35; perHour = 85.5; profit = 16.50; marginPct = 79.3
-                    risk = NeighborhoodRisk.BOM; score = 92; returnLabel = "Alto"
+                    risk = NeighborhoodRisk.BOM; score = 88; returnLabel = "Alto"
                     smartAlert = "Zona favorável • Retorno alto"
                 }
                 SemaphoreGrade.BOA -> {
@@ -984,7 +989,11 @@ class RodaNorteOverlayService : Service() {
                 putExtra(EXTRA_DURATION_SEC, config.overlayDurationSeconds.coerceAtMost(15))
                 putExtra(EXTRA_PROFIT_MODE, config.profitDisplayMode.name)
                 putExtra(EXTRA_REG_MODE, config.registrationMode.name)
-                putExtra(EXTRA_AUTO_ACCEPTED, config.autoAcceptEnabled && grade == SemaphoreGrade.OTIMA)
+                putExtra(
+                    EXTRA_AUTO_ACCEPTED,
+                    config.autoAcceptEnabled &&
+                        (grade == SemaphoreGrade.OTIMA || grade == SemaphoreGrade.EXTRAORDINARIA)
+                )
                 putExtra(EXTRA_OVERLAY_STYLE, config.overlayStyle.name)
                 putExtra(EXTRA_OVERLAY_OPACITY, config.overlayOpacityPercent)
                 putExtra(EXTRA_OVERLAY_SCALE, config.overlayScalePercent)

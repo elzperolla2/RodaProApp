@@ -8,6 +8,7 @@ import android.os.Build
 import android.view.Display
 import androidx.annotation.RequiresApi
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 
 /**
  * Isolamento das APIs de screenshot (Android 11+). Manter essas classes fora
@@ -17,6 +18,13 @@ import java.io.ByteArrayOutputStream
 @RequiresApi(Build.VERSION_CODES.R)
 object ScreenshotCaptureApi30 {
 
+    // O callback do takeScreenshot roda no executor informado. Nunca usar a
+    // main thread aqui: wrapHardwareBuffer + cópia ARGB + JPEG + Base64
+    // travavam a animação/exibição do card por centenas de ms.
+    private val captureExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "rn-screenshot").apply { isDaemon = true }
+    }
+
     fun capture(
         service: AccessibilityService,
         onReady: (jpegBase64: String?, width: Int, height: Int) -> Unit
@@ -24,7 +32,7 @@ object ScreenshotCaptureApi30 {
         runCatching {
             service.takeScreenshot(
                 Display.DEFAULT_DISPLAY,
-                service.mainExecutor,
+                captureExecutor,
                 object : TakeScreenshotCallback {
                     override fun onSuccess(screenshot: ScreenshotResult) {
                         val buffer = screenshot.hardwareBuffer

@@ -78,6 +78,7 @@ class AppContainer(application: Application) {
         notificationDao = database.notificationDao(),
         muralDao = database.muralDao(),
         expenseDao = database.expenseDao(),
+        database = database,
         overlayRobotConfigStore = overlayRobotConfigStore,
         sessionStore = sessionStore,
         networkMonitor = networkMonitor,

@@ -102,6 +102,7 @@ internal object OverlayViewBuilders {
     ): BuiltOverlayViews {
         val accentColor = when (spec.grade) {
             SemaphoreGrade.CATASTROFE -> Color.parseColor("#B71C1C")
+            SemaphoreGrade.EXTRAORDINARIA -> Color.parseColor("#00E5FF")
             SemaphoreGrade.OTIMA -> Color.parseColor("#00E676")
             SemaphoreGrade.BOA -> Color.parseColor("#4ADE80")
             SemaphoreGrade.MEDIA -> Color.parseColor("#FFB300")

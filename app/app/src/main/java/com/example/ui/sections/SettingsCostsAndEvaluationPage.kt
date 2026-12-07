@@ -991,6 +991,7 @@ private fun EvalNumberField(
 @Composable
 private fun PreviewResultCard(result: RideEvaluationResult) {
     val accent = when (result.semaphoreGrade) {
+        SemaphoreGrade.EXTRAORDINARIA -> Color(0xFF22D3EE)
         SemaphoreGrade.OTIMA -> ProfitGreen
         SemaphoreGrade.BOA -> ProfitGreen
         SemaphoreGrade.MEDIA -> AlertAmber

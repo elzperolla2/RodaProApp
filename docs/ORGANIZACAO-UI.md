@@ -67,9 +67,11 @@ A tela principal é apenas navegação, sem formulários soltos:
 
 ### Robô & Filtros de Corrida
 - **Plataformas**: logo + nome amigável + seletor MANUAL/AUTO. Sem package names.
-- **Regras**: apenas bloqueio de bairros RUIM e um atalho visual para a central
-  de Custos e Avaliação. Pisos, faixas, metas de R$/h, lucro mínimo, margem e
-  limites de embarque não ficam mais aqui.
+- **Regras**: nota mínima de aceite, limites próprios do robô (embarque, R$/km,
+  lucro/hora e lucro por corrida), nota mínima do passageiro, bloqueio de
+  bairros RUIM/não mapeados, exigência de dados completos e regras por
+  plataforma. As faixas financeiras continuam na central de Custos e Avaliação;
+  os filtros do robô só decidem o aceite.
 - **Log**: capturas e eventos recentes.
 
 ### Custos e Avaliação de Corridas
@@ -109,6 +111,7 @@ A tela principal é apenas navegação, sem formulários soltos:
 |---|---|
 | Custo do veículo, consumo, custos fixos e dias/horas | Custos e Avaliação de Corridas |
 | Pisos, faixas, critério, margem e limites de embarque | Custos e Avaliação de Corridas |
+| Nota mínima, limites e regras por plataforma do aceite | Robô & Filtros > Regras |
 | Bloqueio de bairros RUIM | Robô & Filtros > Regras |
 | Meta diária/mensal e diluição | Metas & Ritmo |
 | Aparência, posição e dados do overlay | Overlay & Semáforo |

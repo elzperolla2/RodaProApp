@@ -24,6 +24,9 @@ private val Context.rodanorteDaySessionDataStore: DataStore<Preferences> by pref
 class DaySessionStore(private val context: Context) {
 
     private val dayViewStartKey = longPreferencesKey("day_view_start_millis")
+    private val pendingShiftCloseKey = longPreferencesKey("pending_shift_close_journey_id")
+    private val pendingBackupReasonKey = androidx.datastore.preferences.core
+        .stringPreferencesKey("pending_backup_reason")
 
     val dayViewStartMillisFlow: Flow<Long> =
         context.rodanorteDaySessionDataStore.data.map { prefs ->
@@ -37,5 +40,30 @@ class DaySessionStore(private val context: Context) {
         context.rodanorteDaySessionDataStore.edit { prefs ->
             prefs[dayViewStartKey] = millis
         }
+    }
+
+    suspend fun setPendingShiftClose(journeyId: Long) {
+        if (journeyId <= 0L) return
+        context.rodanorteDaySessionDataStore.edit { prefs ->
+            prefs[pendingShiftCloseKey] = journeyId
+        }
+    }
+
+    suspend fun getPendingShiftClose(): Long =
+        context.rodanorteDaySessionDataStore.data.map { it[pendingShiftCloseKey] ?: 0L }.first()
+
+    suspend fun clearPendingShiftClose() {
+        context.rodanorteDaySessionDataStore.edit { it.remove(pendingShiftCloseKey) }
+    }
+
+    suspend fun setPendingBackup(reason: String) {
+        context.rodanorteDaySessionDataStore.edit { it[pendingBackupReasonKey] = reason }
+    }
+
+    suspend fun getPendingBackup(): String? =
+        context.rodanorteDaySessionDataStore.data.map { it[pendingBackupReasonKey] }.first()
+
+    suspend fun clearPendingBackup() {
+        context.rodanorteDaySessionDataStore.edit { it.remove(pendingBackupReasonKey) }
     }
 }

@@ -87,6 +87,7 @@ import com.example.ui.theme.TextSecondary
 
 fun semaphoreAccentColor(grade: SemaphoreGrade): Color = when (grade) {
     SemaphoreGrade.CATASTROFE -> Color(0xFFB71C1C)
+    SemaphoreGrade.EXTRAORDINARIA -> Color(0xFF00E5FF)
     SemaphoreGrade.OTIMA -> ProfitGreen
     SemaphoreGrade.BOA -> Color(0xFF38BDF8)
     SemaphoreGrade.MEDIA -> AlertAmber
@@ -95,6 +96,7 @@ fun semaphoreAccentColor(grade: SemaphoreGrade): Color = when (grade) {
 
 fun semaphoreContainerColor(grade: SemaphoreGrade): Color = when (grade) {
     SemaphoreGrade.CATASTROFE -> AlertRedContainer
+    SemaphoreGrade.EXTRAORDINARIA -> Color(0xFF0A2A33)
     SemaphoreGrade.OTIMA -> ProfitGreenContainer
     SemaphoreGrade.BOA -> RodaPurpleSubtle
     SemaphoreGrade.MEDIA -> AlertAmberContainer
@@ -332,7 +334,7 @@ private fun CompactAnimatedOverlay(
     onDismiss: (() -> Unit)?
 ) {
     val gradeIcon = when (evaluation.semaphoreGrade) {
-        SemaphoreGrade.OTIMA, SemaphoreGrade.BOA -> Icons.Rounded.Check
+        SemaphoreGrade.EXTRAORDINARIA, SemaphoreGrade.OTIMA, SemaphoreGrade.BOA -> Icons.Rounded.Check
         SemaphoreGrade.MEDIA -> Icons.Filled.Warning
         SemaphoreGrade.RUIM, SemaphoreGrade.CATASTROFE -> Icons.Filled.Close
     }
@@ -778,7 +780,7 @@ internal fun GradeStatusPill(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             val icon = when (grade) {
-                SemaphoreGrade.OTIMA, SemaphoreGrade.BOA -> Icons.Rounded.Check
+                SemaphoreGrade.EXTRAORDINARIA, SemaphoreGrade.OTIMA, SemaphoreGrade.BOA -> Icons.Rounded.Check
                 SemaphoreGrade.MEDIA -> Icons.Filled.Warning
                 SemaphoreGrade.RUIM, SemaphoreGrade.CATASTROFE -> Icons.Filled.Close
             }

@@ -923,6 +923,7 @@ private fun OverlayLocalPreviewSection(
     val previewEval = buildPreviewEvaluation(previewGrade, config.autoAcceptEnabled)
     val previewFare = when (previewGrade) {
         SemaphoreGrade.CATASTROFE -> 8.90
+        SemaphoreGrade.EXTRAORDINARIA -> 27.90
         SemaphoreGrade.OTIMA -> 20.80
         SemaphoreGrade.BOA -> 13.20
         SemaphoreGrade.MEDIA -> 12.90
@@ -959,6 +960,23 @@ internal fun buildPreviewEvaluation(grade: SemaphoreGrade, autoAcceptEnabled: Bo
         rentabilityScore = 12,
         returnPotentialLabel = "Baixo",
         smartAlertMessage = "Catástrofe: paga para trabalhar"
+    )
+    SemaphoreGrade.EXTRAORDINARIA -> RideEvaluationResult(
+        earningsPerKm = 4.10,
+        earningsPerHour = 103.00,
+        earningsPerMinute = 1.72,
+        totalDistanceKm = 6.8,
+        estimatedCostBrl = 4.10,
+        estimatedNetProfitBrl = 23.80,
+        profitMarginPercent = 85.3,
+        semaphoreGrade = SemaphoreGrade.EXTRAORDINARIA,
+        originNeighborhood = MatchedNeighborhood("Centro", NeighborhoodRisk.BOM),
+        destinationNeighborhood = MatchedNeighborhood("Nova Brasília", NeighborhoodRisk.BOM),
+        autoAcceptApproved = autoAcceptEnabled,
+        autoAcceptReason = if (autoAcceptEnabled) "Aprovada: oferta extraordinária" else "Robô desativado",
+        rentabilityScore = 97,
+        returnPotentialLabel = "Alto",
+        smartAlertMessage = "Oferta extraordinária • Retorno alto"
     )
     SemaphoreGrade.OTIMA -> RideEvaluationResult(
         earningsPerKm = 3.35,

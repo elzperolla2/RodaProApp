@@ -8,11 +8,14 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class SemaphoreGrade(val label: String) {
-    CATASTROFE("Catástrofe"),
-    OTIMA("Ótima"),
-    BOA("Boa"),
+    /** Mantido com o nome antigo para ler registros já salvos. */
+    CATASTROFE("Péssima"),
+    RUIM("Ruim"),
     MEDIA("Média"),
-    RUIM("Ruim")
+    BOA("Boa"),
+    /** "Ótima" antiga agora aparece como Excelente. */
+    OTIMA("Excelente"),
+    EXTRAORDINARIA("Extraordinária")
 }
 
 enum class NeighborhoodRisk(val label: String) {
@@ -85,6 +88,17 @@ enum class EvaluationCriterion(val label: String) {
     PROFIT_REFERENCE("Lucro por referência")
 }
 
+/** BOA ou melhor; usado pelo filtro "só corridas boas" do robô. */
+fun isGoodOfferGrade(grade: SemaphoreGrade): Boolean =
+    when (grade) {
+        SemaphoreGrade.EXTRAORDINARIA,
+        SemaphoreGrade.OTIMA,
+        SemaphoreGrade.BOA -> true
+        SemaphoreGrade.MEDIA,
+        SemaphoreGrade.RUIM,
+        SemaphoreGrade.CATASTROFE -> false
+    }
+
 enum class EvaluationDataQuality {
     COMPLETA,
     ESTIMADA,
@@ -109,6 +123,16 @@ data class RideClassification(
     val breakdown: RideScoreBreakdown,
     val reason: String,
     val dataQuality: EvaluationDataQuality
+)
+
+/** Regra de aceite específica de uma plataforma; não altera a classificação. */
+data class RobotPlatformFilter(
+    val enabled: Boolean = false,
+    val maxPickupKm: Double = 2.0,
+    val maxPickupMinutes: Int = 8,
+    val minPerKmBrl: Double = 2.50,
+    val minProfitBrl: Double = 8.0,
+    val minGrade: SemaphoreGrade = SemaphoreGrade.BOA
 )
 
 data class RideEvaluationConfig(
@@ -147,6 +171,7 @@ data class RideEvaluationConfig(
     val targetPerKmBrl: Double = 2.20,
     val goodPerKmBrl: Double = 2.50,
     val greatPerKmBrl: Double = 3.00,
+    val extraordinaryPerKmBrl: Double = 3.50,
     val badPerKmBrl: Double = 1.30,
     val targetPerHourBrl: Double = 40.0,
     val goodPerHourBrl: Double = 65.0,
@@ -186,9 +211,20 @@ data class RideEvaluationConfig(
     val robotMinPerHourBrl: Double = 40.0,
     val robotMinFareBrl: Double = 10.0,
     val robotMaxPickupKm: Double = 3.0,
+    /**
+     * Filtros próprios do aceite do robô. Quando ligados, podem ser mais
+     * rígidos que a central de avaliação sem mudar a classificação da oferta.
+     */
+    val robotUseCustomFilters: Boolean = false,
+    val robotAcceptMaxPickupKm: Double = 2.0,
+    val robotAcceptMaxPickupMinutes: Int = 8,
+    val robotAcceptMinPerKmBrl: Double = 2.50,
+    val robotAcceptMinPerHourBrl: Double = 45.0,
+    val robotAcceptMinProfitBrl: Double = 8.0,
+    val robotMinAcceptGrade: SemaphoreGrade = SemaphoreGrade.BOA,
     val robotMinPassengerRating: Double = 4.50,
     val robotBlockBadNeighborhood: Boolean = true,
-    val robotBlockUnknownNeighborhood: Boolean = true,
+    val robotBlockUnknownNeighborhood: Boolean = false,
     val robotRequireCompleteOfferData: Boolean = true,
     val floatingBotBubbleEnabled: Boolean = false,
     val adminScreenCaptureAuthorized: Boolean = true,
@@ -197,7 +233,8 @@ data class RideEvaluationConfig(
     val badPassengerRating: Double = 4.30,
     val goodPassengerRating: Double = 4.80,
     val monitoredPlatforms: Set<String> = emptySet(),
-    val platformModeOverrides: Map<String, PlatformBotMode> = emptyMap()
+    val platformModeOverrides: Map<String, PlatformBotMode> = emptyMap(),
+    val platformRobotFilters: Map<String, RobotPlatformFilter> = emptyMap()
 ) {
     /** Verifica se uma plataforma está habilitada no monitoramento do semáforo/robô. */
     fun isPlatformMonitored(platformId: String): Boolean {
@@ -509,6 +546,7 @@ class RideEvaluationEngine {
             destinationRisk = destinationMatch.risk,
             destinationName = destinationMatch.name,
             dataConsistent = dataConsistent,
+            dataQuality = dataQuality,
             config = config
         )
 
@@ -589,9 +627,10 @@ class RideEvaluationEngine {
         val targetKm = config.targetPerKmBrl.coerceAtLeast(0.10)
         val goodKm = maxOf(config.goodPerKmBrl, targetKm)
         val greatKm = maxOf(config.greatPerKmBrl, goodKm)
+        val extraKm = maxOf(config.extraordinaryPerKmBrl, greatKm)
         val badKm = config.badPerKmBrl.coerceIn(0.0, targetKm)
         val targetHour = config.targetPerHourBrl.coerceAtLeast(1.0)
-        val idealNetPerKm = (greatKm - costPerKmBrl).coerceAtLeast(0.10)
+        val idealNetPerKm = (extraKm - costPerKmBrl).coerceAtLeast(0.10)
         val perKmPoints = (30.0 * (netPerKm / idealNetPerKm).coerceIn(0.0, 1.0)).roundToInt()
         val hourTarget = (targetHour * 1.4).coerceAtLeast(1.0)
         val perHourPoints = (20.0 * (netPerHour / hourTarget).coerceIn(0.0, 1.0)).roundToInt()
@@ -628,10 +667,11 @@ class RideEvaluationEngine {
         val score = breakdown.total()
 
         val scoreGrade = when {
-            score >= 85 -> SemaphoreGrade.OTIMA
-            score >= 65 -> SemaphoreGrade.BOA
-            score >= 45 -> SemaphoreGrade.MEDIA
-            score >= 20 -> SemaphoreGrade.RUIM
+            score >= 92 -> SemaphoreGrade.EXTRAORDINARIA
+            score >= 82 -> SemaphoreGrade.OTIMA
+            score >= 67 -> SemaphoreGrade.BOA
+            score >= 48 -> SemaphoreGrade.MEDIA
+            score >= 25 -> SemaphoreGrade.RUIM
             else -> SemaphoreGrade.CATASTROFE
         }
 
@@ -642,7 +682,8 @@ class RideEvaluationEngine {
             grossPerKm < targetKm -> SemaphoreGrade.RUIM
             grossPerKm < goodKm -> SemaphoreGrade.MEDIA
             grossPerKm < greatKm -> SemaphoreGrade.BOA
-            else -> SemaphoreGrade.OTIMA
+            grossPerKm < extraKm -> SemaphoreGrade.OTIMA
+            else -> SemaphoreGrade.EXTRAORDINARIA
         }
         var finalGrade = worseGrade(scoreGrade, grossCap)
 
@@ -650,7 +691,7 @@ class RideEvaluationEngine {
         val profitCap = when {
             netProfitBrl <= 0.0 -> SemaphoreGrade.RUIM
             netProfitBrl < config.minProfitPerRideBrl -> SemaphoreGrade.MEDIA
-            else -> SemaphoreGrade.OTIMA
+            else -> SemaphoreGrade.EXTRAORDINARIA
         }
         finalGrade = worseGrade(finalGrade, profitCap)
 
@@ -661,7 +702,7 @@ class RideEvaluationEngine {
                 maxPickupKm > 0.0 && pickupKm > maxPickupKm -> SemaphoreGrade.MEDIA
                 maxPickupMin > 0 && pickupMinutes > maxPickupMin * 1.5 -> SemaphoreGrade.RUIM
                 maxPickupMin > 0 && pickupMinutes > maxPickupMin -> SemaphoreGrade.MEDIA
-                else -> SemaphoreGrade.OTIMA
+                else -> SemaphoreGrade.EXTRAORDINARIA
             }
             finalGrade = worseGrade(finalGrade, pickupCap)
         }
@@ -788,10 +829,12 @@ class RideEvaluationEngine {
             problems += "avaliação estimada"
         }
         val positive = when (grade) {
+            SemaphoreGrade.EXTRAORDINARIA -> "rentabilidade extraordinária"
             SemaphoreGrade.OTIMA -> "excelente rentabilidade"
             SemaphoreGrade.BOA -> "rentável e interessante"
             SemaphoreGrade.MEDIA -> "aceitável, mas exige atenção"
-            SemaphoreGrade.RUIM, SemaphoreGrade.CATASTROFE -> "baixa rentabilidade"
+            SemaphoreGrade.RUIM -> "baixa rentabilidade"
+            SemaphoreGrade.CATASTROFE -> "rentabilidade péssima"
         }
         val body = if (problems.isEmpty()) positive else problems.joinToString(", ")
         return "${grade.label.uppercase()}: $body."
@@ -825,18 +868,20 @@ class RideEvaluationEngine {
             "Catástrofe: a corrida paga para trabalhar"
         perKm < config.badPerKmBrl ->
             "R$/km abaixo do ideal da operação"
-        grade == SemaphoreGrade.OTIMA && destinationMatch.risk == NeighborhoodRisk.BOM ->
+        (grade == SemaphoreGrade.OTIMA || grade == SemaphoreGrade.EXTRAORDINARIA) &&
+            destinationMatch.risk == NeighborhoodRisk.BOM ->
             "Zona favorável • Retorno alto"
         else -> null
     }
 
     /** Severidade real, independente da ordem de declaração do enum. */
     fun severity(grade: SemaphoreGrade): Int = when (grade) {
-        SemaphoreGrade.OTIMA -> 0
-        SemaphoreGrade.BOA -> 1
-        SemaphoreGrade.MEDIA -> 2
-        SemaphoreGrade.RUIM -> 3
-        SemaphoreGrade.CATASTROFE -> 4
+        SemaphoreGrade.EXTRAORDINARIA -> 0
+        SemaphoreGrade.OTIMA -> 1
+        SemaphoreGrade.BOA -> 2
+        SemaphoreGrade.MEDIA -> 3
+        SemaphoreGrade.RUIM -> 4
+        SemaphoreGrade.CATASTROFE -> 5
     }
 
     fun worseGrade(a: SemaphoreGrade, b: SemaphoreGrade): SemaphoreGrade =
@@ -873,12 +918,13 @@ class RideEvaluationEngine {
             perKm < config.targetPerKmBrl -> SemaphoreGrade.RUIM
             perKm < config.goodPerKmBrl -> SemaphoreGrade.MEDIA
             perKm < config.greatPerKmBrl -> SemaphoreGrade.BOA
-            else -> SemaphoreGrade.OTIMA
+            perKm < config.extraordinaryPerKmBrl -> SemaphoreGrade.OTIMA
+            else -> SemaphoreGrade.EXTRAORDINARIA
         }
         val profitCap = when {
             netProfit <= 0.0 -> SemaphoreGrade.RUIM
             netProfit < config.minProfitPerRideBrl -> SemaphoreGrade.MEDIA
-            else -> SemaphoreGrade.OTIMA
+            else -> SemaphoreGrade.EXTRAORDINARIA
         }
         return worseGrade(worseGrade(base, grossCap), profitCap)
     }
@@ -888,6 +934,7 @@ class RideEvaluationEngine {
      * é boa, 85% ainda é média e abaixo disso é ruim. Vale o pior dos dois.
      */
     fun gradeByRatio(ratio: Double): SemaphoreGrade = when {
+        ratio >= 1.50 -> SemaphoreGrade.EXTRAORDINARIA
         ratio >= 1.25 -> SemaphoreGrade.OTIMA
         ratio >= 1.00 -> SemaphoreGrade.BOA
         ratio >= 0.85 -> SemaphoreGrade.MEDIA
@@ -899,6 +946,7 @@ class RideEvaluationEngine {
      * 70% ainda é média; abaixo disso é ruim.
      */
     fun gradeByAutomaticRatio(ratio: Double): SemaphoreGrade = when {
+        ratio >= 1.50 -> SemaphoreGrade.EXTRAORDINARIA
         ratio >= 1.25 -> SemaphoreGrade.OTIMA
         ratio >= 0.90 -> SemaphoreGrade.BOA
         ratio >= 0.70 -> SemaphoreGrade.MEDIA
@@ -957,6 +1005,7 @@ class RideEvaluationEngine {
     }
 
     private fun gradeByPerKm(perKm: Double, config: RideEvaluationConfig): SemaphoreGrade = when {
+        perKm >= config.extraordinaryPerKmBrl -> SemaphoreGrade.EXTRAORDINARIA
         perKm >= config.greatPerKmBrl -> SemaphoreGrade.OTIMA
         perKm >= config.goodPerKmBrl -> SemaphoreGrade.BOA
         perKm >= config.badPerKmBrl -> SemaphoreGrade.MEDIA
@@ -965,6 +1014,7 @@ class RideEvaluationEngine {
     }
 
     private fun gradeByPerHour(perHour: Double, config: RideEvaluationConfig): SemaphoreGrade = when {
+        perHour >= config.targetPerHourBrl * 2.0 -> SemaphoreGrade.EXTRAORDINARIA
         perHour >= config.targetPerHourBrl * 1.45 -> SemaphoreGrade.OTIMA
         perHour >= config.targetPerHourBrl -> SemaphoreGrade.BOA
         perHour >= config.targetPerHourBrl * 0.72 -> SemaphoreGrade.MEDIA
@@ -981,6 +1031,7 @@ class RideEvaluationEngine {
         return when {
             netProfit <= 0.0 || marginPct < target * 0.5 -> SemaphoreGrade.CATASTROFE
             marginPct < target -> SemaphoreGrade.RUIM
+            marginPct >= target * 2.5 -> SemaphoreGrade.EXTRAORDINARIA
             marginPct >= target * 2.0 -> SemaphoreGrade.OTIMA
             marginPct >= target * 1.5 -> SemaphoreGrade.BOA
             else -> SemaphoreGrade.MEDIA
@@ -997,6 +1048,7 @@ class RideEvaluationEngine {
         destinationRisk: NeighborhoodRisk,
         destinationName: String,
         dataConsistent: Boolean,
+        dataQuality: EvaluationDataQuality,
         config: RideEvaluationConfig
     ): Pair<Boolean, String> {
         if (!config.autoAcceptEnabled) {
@@ -1014,9 +1066,22 @@ class RideEvaluationEngine {
         if (offer.pickupDistanceKm <= 0.0 && offer.tripDistanceKm < 2.0) {
             return false to "Recusada: não foi possível ler o deslocamento até o passageiro."
         }
+        if (config.robotRequireCompleteOfferData && dataQuality == EvaluationDataQuality.INCOMPLETA) {
+            return false to "Recusada: dados da oferta incompletos."
+        }
         if (config.robotBlockBadNeighborhood && destinationRisk == NeighborhoodRisk.RUIM) {
             val label = destinationName.ifBlank { "destino" }
             return false to "Recusada pelo robô: bairro \"$label\" classificado como RUIM."
+        }
+        if (config.robotBlockUnknownNeighborhood && destinationRisk == NeighborhoodRisk.DESCONHECIDO) {
+            return false to "Recusada pelo robô: bairro de destino não mapeado."
+        }
+        val rating = offer.passengerRating
+        if (config.robotMinPassengerRating > 0.0 &&
+            rating != null &&
+            rating < config.robotMinPassengerRating
+        ) {
+            return false to "Recusada: nota do passageiro ${"%.2f".format(rating)} abaixo do mínimo (${"%.2f".format(config.robotMinPassengerRating)})."
         }
         if (offer.fareBrl < config.robotMinFareBrl) {
             return false to "Recusada: valor abaixo do mínimo configurado."
@@ -1024,14 +1089,28 @@ class RideEvaluationEngine {
         if (offer.pickupDistanceKm <= 0.0) {
             return false to "Recusada: nao foi possivel ler o deslocamento ate o passageiro."
         }
-        if (config.enforcePickupLimits && offer.pickupDistanceKm > config.robotMaxPickupKm) {
-            return false to "Recusada: ${"%.1f".format(offer.pickupDistanceKm)} km de deslocamento (limite configurado ${"%.1f".format(config.robotMaxPickupKm)} km)."
+
+        val platformKey = PlatformCatalog.forPlatform(offer.platform)?.id
+            ?: offer.platform.name.lowercase()
+        val platformFilter = config.platformRobotFilters[platformKey]?.takeIf { it.enabled }
+        val custom = platformFilter != null || config.robotUseCustomFilters
+        val minPerKm = platformFilter?.minPerKmBrl
+            ?: if (config.robotUseCustomFilters) config.robotAcceptMinPerKmBrl else config.targetPerKmBrl
+        val minPerHour = if (custom) config.robotAcceptMinPerHourBrl else config.targetPerHourBrl
+        val minProfit = platformFilter?.minProfitBrl
+            ?: if (config.robotUseCustomFilters) config.robotAcceptMinProfitBrl else config.minProfitPerRideBrl
+        val maxPickupKm = platformFilter?.maxPickupKm
+            ?: if (config.robotUseCustomFilters) config.robotAcceptMaxPickupKm else config.robotMaxPickupKm
+        val maxPickupMinutes = platformFilter?.maxPickupMinutes
+            ?: if (config.robotUseCustomFilters) config.robotAcceptMaxPickupMinutes else config.maxPickupMinutes
+        val minGrade = platformFilter?.minGrade ?: config.robotMinAcceptGrade
+        val checkPickup = custom || config.enforcePickupLimits
+
+        if (checkPickup && offer.pickupDistanceKm > maxPickupKm) {
+            return false to "Recusada: ${"%.1f".format(offer.pickupDistanceKm)} km de deslocamento (limite ${"%.1f".format(maxPickupKm)} km)."
         }
-        if (config.enforcePickupLimits &&
-            config.maxPickupMinutes > 0 &&
-            pickupMinutes > config.maxPickupMinutes
-        ) {
-            return false to "Recusada: embarque estimado em $pickupMinutes min (limite ${config.maxPickupMinutes} min)."
+        if (checkPickup && maxPickupMinutes > 0 && pickupMinutes > maxPickupMinutes) {
+            return false to "Recusada: embarque estimado em $pickupMinutes min (limite $maxPickupMinutes min)."
         }
         // Regra de ouro: buscar o passageiro mais longe do que a propria
         // viagem nao compensa, a menos que o R$/km total pague o deslocamento.
@@ -1041,20 +1120,20 @@ class RideEvaluationEngine {
         ) {
             return false to "Recusada: deslocamento (${"%.1f".format(offer.pickupDistanceKm)} km) maior que a viagem (${"%.1f".format(offer.tripDistanceKm)} km) sem R$/km que compense."
         }
-        // O classificador único é a porta de entrada: só BOA/ÓTIMA pode ser
-        // aceita automaticamente. Uma corrida de R$ 1,37/km não passa.
-        if (severity(grade) > severity(SemaphoreGrade.BOA)) {
-            return false to "Recusada: classificação ${grade.label} abaixo de BOA."
+        // O classificador único é a porta de entrada. O robô pode exigir
+        // MÉDIA, BOA (padrão) ou ÓTIMA/EXTRAORDINÁRIA.
+        if (severity(grade) > severity(minGrade)) {
+            return false to "Recusada: classificação ${grade.label} abaixo de ${minGrade.label}."
         }
-        if (grossPerKm <= 0.0 || grossPerKm < config.targetPerKmBrl) {
-            return false to "Recusada: R$/km total (${"%.2f".format(grossPerKm)}) abaixo do mínimo (${"%.2f".format(config.targetPerKmBrl)})."
+        if (grossPerKm <= 0.0 || grossPerKm < minPerKm) {
+            return false to "Recusada: R$/km total (${"%.2f".format(grossPerKm)}) abaixo do mínimo (${"%.2f".format(minPerKm)})."
         }
-        if (netPerHour <= 0.0 || netPerHour < config.targetPerHourBrl) {
-            return false to "Recusada: lucro/h (${"%.0f".format(netPerHour)}) abaixo do mínimo (${"%.0f".format(config.targetPerHourBrl)})."
+        if (netPerHour <= 0.0 || netPerHour < minPerHour) {
+            return false to "Recusada: lucro/h (${"%.0f".format(netPerHour)}) abaixo do mínimo (${"%.0f".format(minPerHour)})."
         }
-        if (netProfit < config.minProfitPerRideBrl) {
-            return false to "Recusada: lucro estimado (${"%.2f".format(netProfit)}) abaixo do mínimo por corrida (${"%.2f".format(config.minProfitPerRideBrl)})."
+        if (netProfit < minProfit) {
+            return false to "Recusada: lucro estimado (${"%.2f".format(netProfit)}) abaixo do mínimo por corrida (${"%.2f".format(minProfit)})."
         }
-        return true to "Aprovada pelo robô: classificação ${grade.label}, R$/km total e lucro acima dos mínimos."
+        return true to "Aprovada pelo robô: ${grade.label}, R$/km, lucro e filtros de segurança aprovados."
     }
 }

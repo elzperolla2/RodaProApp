@@ -1,9 +1,13 @@
 package com.example
 
+import com.example.data.local.RideEntity
 import com.example.data.local.RidePlatform
 import com.example.data.local.VehicleProfileEntity
+import com.example.data.repository.AccountSnapshot
 import com.example.domain.financial.FinancialEngine
 import com.example.domain.financial.VehicleIndicators
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import com.example.domain.rides.EvaluationDataQuality
 import com.example.domain.rides.ParsedRideOffer
 import com.example.domain.rides.RideEvaluationConfig
@@ -59,7 +63,7 @@ class RideEvaluationClassificationTest {
             2.05 to SemaphoreGrade.RUIM,
             2.36 to SemaphoreGrade.MEDIA,
             2.80 to SemaphoreGrade.BOA,
-            3.50 to SemaphoreGrade.OTIMA
+            3.50 to SemaphoreGrade.EXTRAORDINARIA
         )
         cases.forEach { (rate, expected) ->
             val result = evaluate(offerAt(rate))
@@ -103,7 +107,7 @@ class RideEvaluationClassificationTest {
             fixedPerHour = 200.0
         )
         assertTrue(result.estimatedNetProfitBrl < 0.0)
-        assertEquals(SemaphoreGrade.RUIM, result.semaphoreGrade)
+        assertEquals(SemaphoreGrade.CATASTROFE, result.semaphoreGrade)
     }
 
     @Test
@@ -126,6 +130,7 @@ class RideEvaluationClassificationTest {
         val result = evaluate(offer)
         assertEquals(EvaluationDataQuality.INCOMPLETA, result.dataQuality)
         assertTrue(result.semaphoreGrade != SemaphoreGrade.OTIMA)
+        assertTrue(result.semaphoreGrade != SemaphoreGrade.EXTRAORDINARIA)
         assertTrue(result.classificationReason.contains("incompletos", ignoreCase = true))
     }
 
@@ -134,7 +139,7 @@ class RideEvaluationClassificationTest {
         val result = evaluate(offerAt(3.50), config = RideEvaluationConfig(platformFeePercent = 0.0))
         assertTrue(result.estimatedNetProfitBrl > 0.0)
         assertEquals(0.0, result.platformFeeBrl, 0.001)
-        assertEquals(SemaphoreGrade.OTIMA, result.semaphoreGrade)
+        assertEquals(SemaphoreGrade.EXTRAORDINARIA, result.semaphoreGrade)
     }
 
     @Test
@@ -170,6 +175,102 @@ class RideEvaluationClassificationTest {
             otherVariableCostPerKmBrl = 0.03
         )
         assertEquals(0.90, FinancialEngine().resolveCostPerKm(indicators, config), 0.001)
+    }
+
+    @Test
+    fun `filtro so corridas boas inclui extraordinaria`() {
+        assertTrue(com.example.domain.rides.isGoodOfferGrade(SemaphoreGrade.BOA))
+        assertTrue(com.example.domain.rides.isGoodOfferGrade(SemaphoreGrade.OTIMA))
+        assertTrue(com.example.domain.rides.isGoodOfferGrade(SemaphoreGrade.EXTRAORDINARIA))
+        assertFalse(com.example.domain.rides.isGoodOfferGrade(SemaphoreGrade.MEDIA))
+        assertFalse(com.example.domain.rides.isGoodOfferGrade(SemaphoreGrade.RUIM))
+        assertFalse(com.example.domain.rides.isGoodOfferGrade(SemaphoreGrade.CATASTROFE))
+    }
+
+    @Test
+    fun `filtros proprios do robo podem ser mais rigidos que a central`() {
+        val base = RideEvaluationConfig(
+            autoAcceptEnabled = true,
+            robotMinAcceptGrade = SemaphoreGrade.BOA,
+            robotBlockUnknownNeighborhood = false,
+            robotRequireCompleteOfferData = false
+        )
+        val central = evaluate(offerAt(3.50), config = base)
+        assertTrue(central.autoAcceptApproved)
+
+        val strict = evaluate(
+            offerAt(3.50),
+            config = base.copy(
+                robotUseCustomFilters = true,
+                robotAcceptMinProfitBrl = 100.0
+            )
+        )
+        assertFalse(strict.autoAcceptApproved)
+        assertTrue(strict.autoAcceptReason.contains("lucro", ignoreCase = true))
+    }
+
+    @Test
+    fun `regra por plataforma sobrescreve apenas o aceite daquela plataforma`() {
+        val base = RideEvaluationConfig(
+            autoAcceptEnabled = true,
+            robotMinAcceptGrade = SemaphoreGrade.BOA,
+            robotBlockUnknownNeighborhood = false,
+            robotRequireCompleteOfferData = false
+        )
+        val uberStrict = evaluate(
+            offerAt(3.50),
+            config = base.copy(
+                platformRobotFilters = mapOf(
+                    "uber" to com.example.domain.rides.RobotPlatformFilter(
+                        enabled = true,
+                        minProfitBrl = 100.0
+                    )
+                )
+            )
+        )
+        assertFalse(uberStrict.autoAcceptApproved)
+
+        val rapidocar = evaluate(
+            offerAt(3.50).copy(platform = RidePlatform.RAPIDOC),
+            config = base.copy(
+                platformRobotFilters = mapOf(
+                    "uber" to com.example.domain.rides.RobotPlatformFilter(
+                        enabled = true,
+                        minProfitBrl = 100.0
+                    )
+                )
+            )
+        )
+        assertTrue(rapidocar.autoAcceptApproved)
+    }
+
+    @Test
+    fun `snapshot da conta serializa e devolve corridas registradas`() {
+        val ride = RideEntity(
+            id = 7,
+            driverId = "driver",
+            platform = RidePlatform.UBER.name,
+            grossAmount = 20.0,
+            platformFeeAmount = 0.0,
+            netPlatformAmount = 20.0,
+            distanceKm = 5.0,
+            durationMinutes = 15,
+            pickupDistanceKm = 1.0,
+            timestampMillis = 1_000L,
+            estimatedCostBrl = 4.0,
+            estimatedNetProfitBrl = 16.0,
+            rideState = "REGISTRADA"
+        )
+        val snapshot = AccountSnapshot(rides = listOf(ride), config = RideEvaluationConfig())
+        val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
+        val adapter = moshi.adapter(AccountSnapshot::class.java)
+        val restored = adapter.fromJson(adapter.toJson(snapshot))
+        assertEquals(1, restored?.rides?.size)
+        assertEquals(7L, restored?.rides?.first()?.id)
+        assertEquals(
+            RideEvaluationConfig().robotMinAcceptGrade,
+            restored?.config?.robotMinAcceptGrade
+        )
     }
 
     @Test

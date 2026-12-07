@@ -1,99 +1,100 @@
-# AvaliaÃ§Ã£o de Corridas â€” motor Ãºnico, custos e critÃ©rios
+# Avaliação de Corridas — motor único, custos e critérios
 
-Este documento descreve o motor de avaliaÃ§Ã£o de ofertas do RodaNorte depois da
-correÃ§Ã£o que unificou custos, classificaÃ§Ã£o e apresentaÃ§Ã£o. A fonte de verdade Ã©
-o app Android; o painel continua recebendo as corridas e o histÃ³rico.
+Este documento descreve o motor de avaliação de ofertas do RodaNorte depois da
+correção que unificou custos, classificação e apresentação.
 
 ## 1. Onde fica cada coisa
 
 | Assunto | Arquivo |
 |---|---|
-| Motor, nota 0â€“100, travas e motivo | `app/app/src/main/java/com/example/domain/rides/RideEvaluationEngine.kt` |
-| ConfiguraÃ§Ã£o persistida (DataStore) | `app/app/src/main/java/com/example/data/local/OverlayRobotConfigStore.kt` |
-| Custos do veÃ­culo e custo fixo/hora | `app/app/src/main/java/com/example/domain/financial/FinancialEngine.kt` |
-| Leitura da oferta (valor, pernas, tempos) | `app/app/src/main/java/com/example/domain/rides/RideTextAndRouteParser.kt` |
-| Uso no robÃ´/overlay/notificaÃ§Ã£o | `service/RodaNorteAccessibilityService.kt`, `service/RodaNorteOverlayService.kt`, `service/RideOfferNotifier.kt` |
-| HistÃ³rico e lista de Corridas | `data/repository/DriverOperationsRepository.kt`, `ui/sections/RidesCompactUi.kt`, `ui/sections/RidesScreen.kt` |
-| Central de configuraÃ§Ã£o | `ui/sections/SettingsCostsAndEvaluationPage.kt` |
+| Motor, nota 0–100, travas e motivo | `app/app/src/main/java/com/example/domain/rides/RideEvaluationEngine.kt` |
+| Configuração persistida | `app/app/src/main/java/com/example/data/local/OverlayRobotConfigStore.kt` |
+| Custos do veículo e custo fixo/hora | `app/app/src/main/java/com/example/domain/financial/FinancialEngine.kt` |
+| Leitura da oferta | `app/app/src/main/java/com/example/domain/rides/RideTextAndRouteParser.kt` |
+| Robô/overlay/notificação | `service/RodaNorteAccessibilityService.kt`, `service/RodaNorteOverlayService.kt`, `service/RideOfferNotifier.kt` |
+| Histórico e lista de Corridas | `data/repository/DriverOperationsRepository.kt`, `ui/sections/RidesCompactUi.kt` |
+| Central de custos/avaliação | `ui/sections/SettingsCostsAndEvaluationPage.kt` |
+| Filtros do robô | `ui/sections/SettingsScreen.kt` |
 
-NÃ£o existe um segundo motor. A lista de Corridas, o card, a notificaÃ§Ã£o, o
-robÃ´ e a prÃ©via da central usam o mesmo `RideEvaluationEngine`.
+Não existe um segundo motor. A lista de Corridas, o card, a notificação, o
+robô e a prévia usam o mesmo `RideEvaluationEngine`.
 
-## 2. FÃ³rmulas
+## 2. Fórmulas
 
 ```
-distÃ¢ncia_total = distÃ¢ncia_embarque + distÃ¢ncia_viagem
-valor_bruto_por_km = valor_bruto / distÃ¢ncia_total (nunca sÃ³ a perna da viagem)
+distância_total = distância_embarque + distância_viagem
+valor_bruto_por_km = valor_bruto / distância_total
 
-taxa_plataforma = valor_bruto * platformFeePercent / 100   (padrÃ£o 0)
-valor_lÃ­quido_plataforma = valor_bruto - taxa_plataforma
+taxa_plataforma = valor_bruto * platformFeePercent / 100   (padrão 0)
+valor_líquido_plataforma = valor_bruto - taxa_plataforma
 
-combustÃ­vel = distÃ¢ncia_total / consumo_km_por_litro * preÃ§o_do_litro
-             = distÃ¢ncia_total * (preÃ§o_do_litro / consumo_km_por_litro)
+combustível = distância_total / consumo_km_por_litro * preço_do_litro
 
-custos_variÃ¡veis = distÃ¢ncia_total *
-    (manutenÃ§Ã£o_por_km + pneus_desgaste_depreciaÃ§Ã£o_por_km + outros_por_km)
+custos_variáveis = distância_total *
+    (manutenção_por_km + pneus_desgaste_depreciação_por_km + outros_por_km)
 
 custo_fixo_por_hora = custos_fixos_mensais / (dias_trabalhados * horas_por_dia)
 custo_fixo_da_corrida = custo_fixo_por_hora * (tempo_total_min / 60)
 
 lucro_estimado = valor_bruto - taxa_plataforma
-                 - combustÃ­vel - custos_variÃ¡veis - custo_fixo_da_corrida
+                 - combustível - custos_variáveis - custo_fixo_da_corrida
 
-lucro_por_km = lucro_estimado / distÃ¢ncia_total
+lucro_por_km = lucro_estimado / distância_total
 lucro_por_hora = lucro_estimado / (tempo_total_min / 60)
 margem_% = lucro_estimado / valor_bruto * 100
 ```
 
-O valor bruto lido no card Ã© tratado como repasse do motorista. Por isso a taxa
-da plataforma comeÃ§a em **0%**; preencher esse campo sÃ³ faz sentido quando o
-valor exibido pela plataforma ainda nÃ£o Ã© o repasse. Assim nenhuma taxa Ã©
-descontada duas vezes.
+O valor bruto lido no card é tratado como repasse do motorista. Por isso a taxa
+da plataforma começa em **0%**; preencher só faz sentido quando o valor exibido
+ainda não é o repasse. Assim nenhuma taxa é descontada duas vezes.
 
-## 3. PontuaÃ§Ã£o 0â€“100
+## 3. Pontuação 0–100
 
-| CritÃ©rio | Pontos | Como Ã© medido |
+| Critério | Pontos | Como é medido |
 |---|---:|---|
-| Rentabilidade por km | 30 | `lucro_por_km / (valor_ideal_por_km - custo_por_km)` |
+| Rentabilidade por km | 30 | `lucro_por_km / (valor_extraordinário_por_km - custo_por_km)` |
 | Ganho por hora | 20 | `lucro_por_hora / (meta_hora * 1,4)` |
-| Lucro lÃ­quido estimado | 20 | `lucro_estimado / (lucro_mÃ­nimo_corrida * 2)` |
-| DistÃ¢ncia e tempo de embarque | 15 | 7,5 para distÃ¢ncia + 7,5 para tempo, caindo atÃ© o dobro do limite |
-| Tempo total da corrida | 10 | 10 pontos atÃ© 20 min; zero a partir de 90 min |
+| Lucro líquido estimado | 20 | `lucro_estimado / (lucro_mínimo_corrida * 2)` |
+| Distância e tempo de embarque | 15 | 7,5 para distância + 7,5 para tempo |
+| Tempo total da corrida | 10 | 10 pontos até 20 min; zero a partir de 90 min |
 | Margem de lucro | 5 | `margem / margem_desejada` |
 
-Cada componente Ã© limitado entre 0 e o peso mÃ¡ximo. A soma Ã© limitada a 100.
+Cada componente é limitado ao peso máximo. A soma é limitada a 100.
 
-## 4. ClassificaÃ§Ã£o e travas de seguranÃ§a
+## 4. Seis categorias
 
-Faixas padrÃ£o do valor bruto por km total (editÃ¡veis):
-
-| Valor bruto por km | ClassificaÃ§Ã£o mÃ¡xima |
+| Faixa de valor bruto por km | Classificação máxima |
 |---|---|
-| abaixo de R$ 2,20 | RUIM |
-| R$ 2,20 a R$ 2,49 | MÃ‰DIA |
+| abaixo de R$ 1,30 | PÉSSIMA |
+| R$ 1,30 a R$ 2,19 | RUIM |
+| R$ 2,20 a R$ 2,49 | MÉDIA |
 | R$ 2,50 a R$ 2,99 | BOA |
-| R$ 3,00 ou mais | Ã“TIMA |
+| R$ 3,00 a R$ 3,49 | EXCELENTE |
+| R$ 3,50 ou mais | EXTRAORDINÁRIA |
 
-A nota 0â€“100 tambÃ©m Ã© convertida em conceito:
+A nota 0–100 também vira conceito:
 
-- 85â€“100: Ã“TIMA
-- 65â€“84: BOA
-- 45â€“64: MÃ‰DIA
-- 20â€“44: RUIM
-- 0â€“19: CATÃSTROFE
+- 92–100: EXTRAORDINÁRIA
+- 82–91: EXCELENTE
+- 67–81: BOA
+- 48–66: MÉDIA
+- 25–47: RUIM
+- 0–24: PÉSSIMA
 
-O resultado final Ã© o **pior** entre a nota, a faixa de valor bruto e as travas
+O resultado final é o **pior** entre a nota, a faixa de valor bruto e as travas
 abaixo:
 
-1. **PrejuÃ­zo nunca Ã© BOA/Ã“TIMA.** Se o lucro estimado for menor ou igual a
-   zero, a classificaÃ§Ã£o mÃ¡xima Ã© RUIM. Essa trava nÃ£o pode ser desligada.
-2. **Lucro abaixo do mÃ­nimo por corrida** rebaixa para MÃ‰DIA.
-3. **Embarque acima do limite** rebaixa para MÃ‰DIA; acima de 1,5Ã— o limite
+1. **Prejuízo nunca é BOA ou superior.** Se o lucro estimado for menor ou igual
+   a zero, a classificação máxima é RUIM. Essa trava não pode ser desligada.
+2. **Lucro abaixo do mínimo por corrida** rebaixa para MÉDIA.
+3. **Embarque acima do limite** rebaixa para MÉDIA; acima de 1,5× o limite
    rebaixa para RUIM. O tempo de embarque usa a mesma regra.
-4. **Bairro de destino RUIM** rebaixa para MÃ‰DIA.
-5. **Dados incompletos** (sem distÃ¢ncia ou sem tempo) rebaixam para MÃ‰DIA e a
-   avaliaÃ§Ã£o aparece como incompleta. Tempo estimado pela distÃ¢ncia a 30 km/h
+4. **Bairro de destino RUIM** rebaixa para MÉDIA.
+5. **Dados incompletos** (sem distância ou sem tempo) rebaixam para MÉDIA e a
+   avaliação aparece como incompleta. Tempo estimado pela distância a 30 km/h
    aparece como estimado.
+6. **EXTRAORDINÁRIA é rigorosa:** exige nota ≥ 92, valor bruto ≥ R$ 3,50/km,
+   lucro positivo, margem alta e embarque dentro do limite.
 
 Exemplos verificados em teste:
 
@@ -102,103 +103,100 @@ Exemplos verificados em teste:
 | R$ 1,37 | RUIM |
 | R$ 1,67 | RUIM |
 | R$ 1,87 | RUIM |
-| R$ 2,05 | RUIM (no mÃ¡ximo MÃ‰DIA) |
-| R$ 2,36 | MÃ‰DIA |
+| R$ 2,05 | RUIM (no máximo MÉDIA) |
+| R$ 2,36 | MÉDIA |
 | R$ 2,80 | BOA |
-| R$ 3,50 | Ã“TIMA |
+| R$ 3,50 | EXTRAORDINÁRIA |
 
-## 5. Central de configuraÃ§Ã£o
+## 5. Central de configuração
 
-ConfiguraÃ§Ãµes â†’ **Custos e AvaliaÃ§Ã£o de Corridas**, com trÃªs abas:
+Configurações → **Custos e Avaliação de Corridas**, em três abas:
 
 ### Custos
-- PreÃ§o da gasolina (ou energia, se o veÃ­culo for elÃ©trico).
-- Consumo mÃ©dio (km/L ou km/kWh).
-- ManutenÃ§Ã£o por km.
-- Pneus, desgaste e depreciaÃ§Ã£o por km.
-- Outros custos variÃ¡veis por km.
+- Preço da gasolina ou energia.
+- Consumo médio (km/L ou km/kWh).
+- Manutenção por km.
+- Pneus, desgaste e depreciação por km.
+- Outros custos variáveis por km.
 - Custos fixos mensais.
-- Dias trabalhados/mÃªs.
-- Horas trabalhadas/dia.
-- Dados do veÃ­culo (modelo, placa, odÃ´metro e tanque/bateria).
-- Resumo fixo: custo variÃ¡vel/km, combustÃ­vel/km, custo fixo/hora e custo
-  total estimado/km (rateio a 30 km/h).
+- Dias trabalhados/mês e horas/dia.
+- Dados do veículo.
+- Resumo do custo variável, combustível, custo fixo/hora e custo total estimado
+  por km.
 
-### CritÃ©rios
-- Faixas de valor bruto por km: mÃ­nimo, bom e ideal.
-- Ganho mÃ­nimo por hora (lÃ­quido).
-- Lucro mÃ­nimo por corrida.
-- Tempo mÃ¡ximo de embarque.
-- DistÃ¢ncia mÃ¡xima de embarque.
+### Critérios
+- Faixas mínima, boa, ideal e extraordinária por km.
+- Ganho mínimo por hora.
+- Lucro mínimo por corrida.
+- Tempo e distância máxima de embarque.
 - Margem desejada.
-- Valor mÃ­nimo da oferta.
-- Taxa da plataforma (padrÃ£o 0).
+- Valor mínimo da oferta.
+- Taxa da plataforma (padrão 0).
 
-### PreferÃªncias
-- Ativar/desativar combustÃ­vel, manutenÃ§Ã£o/desgaste e custos fixos.
+### Preferências
+- Ativar/desativar combustível, manutenção e custos fixos.
 - Rebaixar embarque acima do limite.
-- ExibiÃ§Ã£o do lucro (percentual ou valor lÃ­quido).
-- PrÃ©via de classificaÃ§Ã£o usando o mesmo motor.
-- Restaurar critÃ©rios e preferÃªncias (nÃ£o altera os custos do veÃ­culo).
-- Salvar alteraÃ§Ãµes.
+- Exibição do lucro (percentual ou líquido).
+- Prévia de classificação.
+- Restaurar critérios e preferências.
+- Salvar alterações.
 
-O botÃ£o **Salvar AlteraÃ§Ãµes** grava o perfil do veÃ­culo e a configuraÃ§Ã£o de
-avaliaÃ§Ã£o. O serviÃ§o de acessibilidade lÃª a configuraÃ§Ã£o a cada oferta, entÃ£o a
-mudanÃ§a vale imediatamente para a prÃ³xima oferta lida; nÃ£o Ã© necessÃ¡rio
-reiniciar o robÃ´.
+## 6. Filtros individuais do robô
 
-## 6. ApresentaÃ§Ã£o na tela de Corridas
+Configurações → **Robô & Filtros de Corrida** → **Regras**:
 
-A linha compacta mostra plataforma, valor, R$/km, classificaÃ§Ã£o e pontuaÃ§Ã£o.
-Ao expandir, a oferta mostra:
+- Nota mínima para aceite: MÉDIA, BOA, EXCELENTE ou EXTRAORDINÁRIA.
+- Limites próprios do robô (opcionais): embarque máximo em km/min, R$/km
+  mínimo, lucro/hora mínimo e lucro mínimo por corrida.
+- Nota mínima do passageiro.
+- Bloquear bairros RUIM.
+- Bloquear bairro não mapeado.
+- Exigir distância e tempo completos.
+- Regras por plataforma: Uber, 99, RápidoCar, Urbano Norte, Urban66, La Move,
+  inDrive e demais cadastradas.
+- Salvar configurações.
 
-- valor da oferta e plataforma;
-- distÃ¢ncia de embarque, da viagem e total;
-- valor por km;
-- lucro lÃ­quido estimado;
-- lucro por hora;
-- pontuaÃ§Ã£o 0â€“100;
-- classificaÃ§Ã£o final;
-- motivo da classificaÃ§Ã£o, por exemplo:
-  `RUIM: valor por quilÃ´metro abaixo do mÃ­nimo (1,37/km), embarque distante e baixa rentabilidade.`
+A classificação financeira continua sendo feita pela central. Os filtros do
+robô são uma camada de aceite: podem ser mais rígidos sem alterar a nota
+exibida. Quando um filtro por plataforma está ativo, ele substitui os limites
+do robô apenas para aquela plataforma.
 
-O histÃ³rico usa `classifyStoredRide`, que aplica exatamente as mesmas travas e
-faixas sobre os dados salvos.
+## 7. Apresentação na tela de Corridas
 
-## 7. MigraÃ§Ã£o de configuraÃ§Ãµes antigas
+A linha compacta mostra plataforma, valor, R$/km, classificação e nota. Ao
+expandir, mostra embarque, viagem, total, lucro líquido, lucro/hora, pontuação,
+classificação e o motivo.
 
-A configuraÃ§Ã£o ganhou `config_version = 2`. InstalaÃ§Ãµes que ainda estavam com
-as faixas antigas **1,80 / 2,20 / 2,80** sÃ£o migradas para **2,20 / 2,50 /
-3,00**. Faixas personalizadas sÃ£o preservadas. O custo fixo passa a ser
-considerado por padrÃ£o em configuraÃ§Ãµes antigas; o motorista pode desligar na
-aba PreferÃªncias.
+## 8. Backup, sincronização e turno
 
-## 8. Testes
+- O app envia dados pendentes em lote a cada **5 minutos** enquanto a tela está
+  ativa; o heartbeat de kill-switch continua em 1 minuto.
+- Ao encerrar o turno, o app tenta sincronizar tudo, envia o pacote do turno,
+  envia o snapshot completo e só então remove ofertas TOCADAS já confirmadas.
+- Ofertas TOCADAS pendentes permanecem até o 2xx; o painel as mantém na base de
+  aprendizado.
+- A restauração só acontece em banco local vazio (reinstalação) e nunca religa
+  o auto-aceite.
+- O snapshot inclui perfil, configurações, jornadas, corridas registradas,
+  abastecimentos, despesas, veículo e bairros. Não inclui tokens/senhas.
 
-Arquivo novo: `app/app/src/test/java/com/example/RideEvaluationClassificationTest.kt`.
+Detalhes de endpoints e limitações: `docs/SINCRONIZACAO-BACKUP.md`.
 
-Casos:
+## 9. Testes
 
-- faixas 1,37 / 1,67 / 1,87 / 2,05 / 2,36 / 2,80 / 3,50;
-- 1,37/km com ganho por hora alto continua RUIM;
-- distÃ¢ncia total inclui embarque + viagem;
-- prejuÃ­zo com valor bruto alto continua RUIM;
-- embarque acima do limite rebaixa para MÃ‰DIA;
-- dados incompletos sÃ£o identificados;
-- taxa de plataforma em 0 nÃ£o desconta duas vezes;
-- auto-aceite rejeita corrida barata.
+- `RideEvaluationClassificationTest`: faixas 1,37 a 3,50, prejuízo, embarque
+  distante, dados incompletos, filtros próprios do robô, regra por plataforma e
+  round-trip do snapshot.
+- Suíte JVM: **91 testes, 0 falhas**.
+- `lint`, `assembleDebug` e `assembleRelease`: BUILD SUCCESSFUL.
+- Painel: 15 testes, `tsc` e build passando.
 
-Resultado: **87 testes JVM, 0 falhas**. `lint` e `assembleDebug` passaram.
-ValidaÃ§Ã£o manual no emulador: oferta simulada de R$ 18,50 com 7,0 km totais
-apareceu como **BOA 93**, com embarque 1,2 km, viagem 5,8 km, lucro/hora e
-motivo na expansÃ£o.
+## 10. Limitações conhecidas
 
-## 9. LimitaÃ§Ãµes conhecidas
-
-- O tempo de embarque Ã© lido quando o card separa as pernas; quando nÃ£o, Ã©
-  estimado a 30 km/h e marcado como estimado.
-- O histÃ³rico Ã© reclassificado com a configuraÃ§Ã£o atual; mudar critÃ©rios muda a
-  leitura de corridas antigas, o que Ã© intencional para manter a mesma rÃ©gua.
-- O custo fixo por km no resumo usa 30 km/h como referÃªncia; o motor usa o
-  tempo real da oferta.
-- A taxa de plataforma deve ficar em 0% quando o valor do card jÃ¡ Ã© o repasse.
+- Tempo de embarque é estimado a 30 km/h quando o card não separa as pernas.
+- O histórico é reclassificado com a configuração atual.
+- A restauração não mescla banco não vazio; nesse caso é ignorada para evitar
+  duplicação.
+- A identidade de sincronização ainda usa `localId` do Room; uma reinstalação
+  sem backup restaurado pode colidir com IDs antigos. A correção definitiva é
+  `clientId` UUID por registro, planejada para a próxima migração.

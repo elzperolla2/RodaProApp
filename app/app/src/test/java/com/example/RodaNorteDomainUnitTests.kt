@@ -624,7 +624,7 @@ class RodaNorteDomainUnitTests {
             neighborhoodRules = rules
         )
         assertEquals(NeighborhoodRisk.BOM, goodEval.destinationNeighborhood.risk)
-        assertEquals(SemaphoreGrade.OTIMA, goodEval.semaphoreGrade)
+        assertEquals(SemaphoreGrade.EXTRAORDINARIA, goodEval.semaphoreGrade)
         assertTrue(goodEval.autoAcceptApproved)
     }
 

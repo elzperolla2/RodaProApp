@@ -1,7 +1,13 @@
 package com.example.data.repository
 
+import androidx.room.withTransaction
 import com.example.core.network.AiOfferExtractRequestDto
 import com.example.core.network.AiOfferExtractionDto
+import com.example.core.network.BackupResponseDto
+import com.example.core.network.BackupUploadDto
+import com.example.core.network.ShiftCloseDto
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import com.example.core.network.CaptureUploadRequestDto
 import com.example.core.network.FuelingSyncDto
 import com.example.core.network.HttpsClientFactory
@@ -37,6 +43,7 @@ import com.example.data.local.OverlayRobotConfigStore
 import com.example.data.local.RideDao
 import com.example.data.local.RideEntity
 import com.example.data.local.RidePlatform
+import com.example.data.local.RodaNorteDatabase
 import com.example.data.local.SyncStatus
 import com.example.data.local.VehicleProfileDao
 import com.example.data.local.VehicleProfileEntity
@@ -80,6 +87,22 @@ data class DetectedOfferOutcome(
     val config: RideEvaluationConfig
 )
 
+/**
+ * Snapshot versionado da conta. Só leva corridas REGISTRADAS: ofertas TOCADAS
+ * ficam no painel como base de aprendizado e não voltam na restauração.
+ */
+data class AccountSnapshot(
+    val schemaVersion: Int = 1,
+    val exportedAtMillis: Long = System.currentTimeMillis(),
+    val journeys: List<JourneyEntity> = emptyList(),
+    val rides: List<RideEntity> = emptyList(),
+    val fuelings: List<FuelingEntity> = emptyList(),
+    val expenses: List<ExpenseEntity> = emptyList(),
+    val vehicleProfile: VehicleProfileEntity? = null,
+    val neighborhoods: List<NeighborhoodRuleEntity> = emptyList(),
+    val config: RideEvaluationConfig? = null
+)
+
 private val backgroundScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
 class DriverOperationsRepository(
@@ -93,6 +116,7 @@ class DriverOperationsRepository(
     private val notificationDao: NotificationDao,
     private val muralDao: MuralDao,
     private val expenseDao: ExpenseDao,
+    private val database: RodaNorteDatabase,
     private val overlayRobotConfigStore: OverlayRobotConfigStore,
     private val sessionStore: SecureSessionStore,
     private val networkMonitor: NetworkMonitor,
@@ -184,6 +208,7 @@ class DriverOperationsRepository(
         transform: (RideEvaluationConfig) -> RideEvaluationConfig
     ): OperationFeedback {
         overlayRobotConfigStore.update(transform)
+        daySessionStore?.setPendingBackup("settings")
         return OperationFeedback.Success("Configurações do semáforo e robô salvas.")
     }
 
@@ -266,6 +291,8 @@ class DriverOperationsRepository(
                 )
                 // Fecha o dia tentando enviar tudo ao servidor; se estiver
                 // offline os registros ficam pendentes e sincronizam depois.
+                daySessionStore?.setPendingShiftClose(result.journey.id)
+                daySessionStore?.setPendingBackup("shift_close")
                 backgroundScope.launch {
                     runCatching { syncMuralAndNotifications(driverId) }
                 }
@@ -545,25 +572,9 @@ class DriverOperationsRepository(
             fallbackFuelPricePerL = config.referenceFuelPriceBrl
         )
 
-        // Referência de mercado para o card e para a lista. Só as corridas
-        // recentes bastam (30 para a média e 7 dias para Uber/99), evitando
-        // carregar o histórico inteiro a cada oferta.
-        val recentRides = rideDao.getRecentRidesOnce(driverId, limit = 200)
-        val smartBaseline = SmartRideAdvisor.baseline(
-            rides = recentRides,
-            shortMaxKm = config.shortMaxKm,
-            longMinKm = config.longMinKm
-        )
-        val reference = if (config.evaluationCriterion == EvaluationCriterion.AUTOMATIC) {
-            SmartRideAdvisor.automaticReferenceFor(offer.platform.name, smartBaseline)
-        } else {
-            SmartRideAdvisor.referenceFor(
-                config = config,
-                baseline = smartBaseline,
-                totalKm = offer.tripDistanceKm + offer.pickupDistanceKm
-            )
-        }
-
+        // A referência dinâmica saiu do caminho crítico: o classificador usa
+        // faixas absolutas e a lista de Corridas calcula o comparativo quando
+        // abre. Isso elimina uma consulta de 200 corridas por oferta.
         val evaluation = rideEvaluationEngine.evaluateOffer(
             offer = offer,
             config = config,
@@ -573,8 +584,6 @@ class DriverOperationsRepository(
                 indicators.depreciationPerKmBrl,
             dailyFixedCostPerRideBrl = 0.0,
             neighborhoodRules = rules,
-            referencePerKm = reference?.first,
-            referencePerHour = reference?.second,
             fixedCostPerHourBrl = financialEngine.fixedCostPerHour(vehicleProfile, config)
         )
 
@@ -980,6 +989,9 @@ class DriverOperationsRepository(
         return runCatching {
             val api = httpsClientFactory.createService(baseUrl)
             val pushedCount = flushPendingToServer(driverId = driverId, baseUrl = baseUrl)
+            // Só remove ofertas TOCADAS que já receberam 2xx do painel. As
+            // pendentes permanecem para a próxima tentativa.
+            rideDao.deleteSyncedTouchedRides(driverId)
 
             val muralResp = api.getMuralPosts()
             if (muralResp.isSuccessful) {
@@ -1014,6 +1026,20 @@ class DriverOperationsRepository(
                     onPanelNotifications(items)
                 }
             }
+            val pendingShift = daySessionStore?.getPendingShiftClose() ?: 0L
+            if (pendingShift > 0L) {
+                val shift = closeShiftPackage(driverId, pendingShift)
+                if (shift is OperationFeedback.Success) {
+                    daySessionStore?.clearPendingShiftClose()
+                }
+            }
+            val pendingBackup = daySessionStore?.getPendingBackup()
+            if (!pendingBackup.isNullOrBlank()) {
+                val backup = uploadAccountSnapshot(driverId, reason = pendingBackup)
+                if (backup is OperationFeedback.Success) {
+                    daySessionStore?.clearPendingBackup()
+                }
+            }
             if (pushedCount > 0) {
                 OperationFeedback.Success("Servidor sincronizado ($pushedCount registros pendentes enviados).")
             } else {
@@ -1021,6 +1047,181 @@ class DriverOperationsRepository(
             }
         }.getOrElse {
             OperationFeedback.Error("Não foi possível atualizar do servidor agora. Verifique se o túnel HTTPS está ativo.")
+        }
+    }
+
+    private val backupMoshi: Moshi by lazy {
+        Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
+    }
+    private val snapshotAdapter by lazy {
+        backupMoshi.adapter(AccountSnapshot::class.java)
+    }
+    private val anyAdapter by lazy {
+        backupMoshi.adapter(Any::class.java)
+    }
+
+    suspend fun buildAccountSnapshot(driverId: String): AccountSnapshot {
+        val registeredRides = rideDao.getAllRidesOnce(driverId)
+            .filter { it.rideState == RideRecordState.REGISTRADA.name }
+        return AccountSnapshot(
+            journeys = journeyDao.getAllJourneysOnce(driverId),
+            rides = registeredRides,
+            fuelings = fuelingDao.getFuelingsOnce(driverId),
+            expenses = expenseDao.getExpensesOnce(driverId),
+            vehicleProfile = vehicleProfileDao.getVehicleProfileOnce(driverId),
+            neighborhoods = neighborhoodRuleDao.getRulesOnce(),
+            config = overlayRobotConfigStore.getCurrent()
+        )
+    }
+
+    /** Envia o snapshot completo; nunca remove nada local antes do 2xx. */
+    suspend fun uploadAccountSnapshot(
+        driverId: String,
+        reason: String = "auto"
+    ): OperationFeedback {
+        if (!networkMonitor.hasActiveInternet()) {
+            return OperationFeedback.Error("Sem internet: backup mantido localmente.")
+        }
+        val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
+        if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) {
+            return OperationFeedback.Error("Servidor HTTPS não configurado.")
+        }
+        return runCatching {
+            val snapshot = buildAccountSnapshot(driverId)
+            val json = snapshotAdapter.toJson(snapshot)
+            val response = httpsClientFactory.createService(baseUrl).putAccountBackup(
+                BackupUploadDto(
+                    schemaVersion = snapshot.schemaVersion,
+                    reason = reason,
+                    clientUpdatedAt = snapshot.exportedAtMillis,
+                    snapshot = json
+                )
+            )
+            if (response.isSuccessful) {
+                OperationFeedback.Success("Backup da conta enviado ao servidor.")
+            } else if (response.code() == 409) {
+                OperationFeedback.Error("O servidor já possui um backup mais novo.")
+            } else {
+                OperationFeedback.Error("Não foi possível enviar o backup (${response.code()}).")
+            }
+        }.getOrElse {
+            OperationFeedback.Error("Falha ao enviar o backup: ${it.message ?: "erro de rede"}.")
+        }
+    }
+
+    /**
+     * Restaura apenas quando o banco local está vazio (reinstalação). Isso
+     * evita mesclar IDs antigos com dados novos e duplicar corridas.
+     */
+    suspend fun restoreAccountSnapshot(driverId: String): OperationFeedback {
+        // Checa o banco inteiro, não só o motorista atual: evita sobrescrever
+        // dados de outra conta que já usou este aparelho.
+        if (rideDao.countAllRides() > 0 ||
+            journeyDao.countAllJourneys() > 0 ||
+            fuelingDao.countAllFuelings() > 0 ||
+            expenseDao.countAllExpenses() > 0
+        ) {
+            return OperationFeedback.Error("Já existem dados locais; restauração ignorada para não duplicar.")
+        }
+        if (!networkMonitor.hasActiveInternet()) {
+            return OperationFeedback.Error("Sem internet para restaurar a conta.")
+        }
+        val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
+        if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) {
+            return OperationFeedback.Error("Servidor HTTPS não configurado.")
+        }
+        return runCatching {
+            val response = httpsClientFactory.createService(baseUrl).getAccountBackup()
+            if (!response.isSuccessful) {
+                return@runCatching if (response.code() == 404) {
+                    OperationFeedback.Success("Conta nova: nenhum backup para restaurar.")
+                } else {
+                    OperationFeedback.Error("Não foi possível consultar o backup (${response.code()}).")
+                }
+            }
+            val body = response.body() ?: return@runCatching OperationFeedback.Error("Backup vazio.")
+            val json = body.snapshot?.let { anyAdapter.toJson(it) }
+                ?: return@runCatching OperationFeedback.Error("Snapshot inválido.")
+            val snapshot = snapshotAdapter.fromJson(json)
+                ?: return@runCatching OperationFeedback.Error("Snapshot inválido.")
+
+            database.withTransaction {
+                snapshot.journeys.forEach { journey ->
+                    journeyDao.insertJourney(journey.copy(driverId = driverId))
+                }
+                snapshot.rides.forEach { ride ->
+                    rideDao.insertRide(ride.copy(driverId = driverId))
+                }
+                snapshot.fuelings.forEach { fueling ->
+                    fuelingDao.insertFueling(fueling.copy(driverId = driverId))
+                }
+                snapshot.expenses.forEach { expense ->
+                    expenseDao.insertExpense(expense.copy(driverId = driverId))
+                }
+                snapshot.vehicleProfile?.let { profile ->
+                    vehicleProfileDao.upsertVehicleProfile(profile.copy(driverId = driverId))
+                }
+                snapshot.neighborhoods.forEach { rule ->
+                    neighborhoodRuleDao.insertRule(rule)
+                }
+            }
+            snapshot.config?.let { restored ->
+                // Segurança: restaurar preferências nunca pode religar o
+                // auto-aceite sem uma ação explícita do motorista.
+                overlayRobotConfigStore.update {
+                    restored.copy(autoAcceptEnabled = false)
+                }
+            }
+            OperationFeedback.Success(
+                "Conta restaurada: ${snapshot.rides.size} corridas, " +
+                    "${snapshot.journeys.size} turnos e ${snapshot.fuelings.size} abastecimentos."
+            )
+        }.getOrElse {
+            OperationFeedback.Error("Falha ao restaurar a conta: ${it.message ?: "erro de rede"}.")
+        }
+    }
+
+    /** Pacote imutável do turno; guarda os parâmetros financeiros usados. */
+    suspend fun closeShiftPackage(
+        driverId: String,
+        journeyId: Long
+    ): OperationFeedback {
+        if (!networkMonitor.hasActiveInternet()) {
+            return OperationFeedback.Error("Sem internet: pacote do turno ficará pendente.")
+        }
+        val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
+        if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) {
+            return OperationFeedback.Error("Servidor HTTPS não configurado.")
+        }
+        return runCatching {
+            val snapshot = buildAccountSnapshot(driverId)
+            val json = snapshotAdapter.toJson(snapshot)
+            val journey = journeyDao.getJourneyById(journeyId)
+            val rides = snapshot.rides.filter { it.journeyId == journeyId }
+            val summary = mapOf(
+                "journeyId" to journeyId,
+                "rides" to rides.size,
+                "grossAmount" to rides.sumOf { it.grossAmount },
+                "netAmount" to rides.sumOf { it.netPlatformAmount },
+                "distanceKm" to rides.sumOf { it.distanceKm + it.pickupDistanceKm },
+                "durationMinutes" to rides.sumOf { it.durationMinutes },
+                "endedAtMillis" to (journey?.endedAtMillis ?: System.currentTimeMillis()),
+                "financialConfig" to snapshot.config
+            )
+            val response = httpsClientFactory.createService(baseUrl).closeShift(
+                ShiftCloseDto(
+                    journeyLocalId = journeyId,
+                    summary = summary,
+                    snapshot = json
+                )
+            )
+            if (response.isSuccessful) {
+                OperationFeedback.Success("Pacote do turno salvo no servidor.")
+            } else {
+                OperationFeedback.Error("Falha ao salvar o turno (${response.code()}).")
+            }
+        }.getOrElse {
+            OperationFeedback.Error("Falha ao salvar o turno: ${it.message ?: "erro de rede"}.")
         }
     }
 

@@ -106,7 +106,8 @@ val LoginUiState.primaryAction: LoginPrimaryAction
 
 class LoginViewModel(
     private val authRepository: AuthRepository,
-    private val biometricAuthHelper: BiometricAuthHelper
+    private val biometricAuthHelper: BiometricAuthHelper,
+    private val onSessionReady: suspend (driverId: String) -> Unit = {}
 ) : ViewModel() {
 
     private val _localState = MutableStateFlow(
@@ -258,6 +259,9 @@ class LoginViewModel(
                 )
             ) {
                 is AuthResult.Success -> {
+                    viewModelScope.launch {
+                        runCatching { onSessionReady(result.session.driver.id) }
+                    }
                     _localState.update {
                         it.copy(
                             isLoading = false,
@@ -561,6 +565,9 @@ class LoginViewModel(
                 )
             ) {
                 is AuthResult.Success -> {
+                    viewModelScope.launch {
+                        runCatching { onSessionReady(result.session.driver.id) }
+                    }
                     _localState.update {
                         it.copy(
                             isRegistering = false,
@@ -846,11 +853,12 @@ class LoginViewModel(
 
     class Factory(
         private val authRepository: AuthRepository,
-        private val biometricAuthHelper: BiometricAuthHelper
+        private val biometricAuthHelper: BiometricAuthHelper,
+        private val onSessionReady: suspend (driverId: String) -> Unit = {}
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return LoginViewModel(authRepository, biometricAuthHelper) as T
+            return LoginViewModel(authRepository, biometricAuthHelper, onSessionReady) as T
         }
     }
 }

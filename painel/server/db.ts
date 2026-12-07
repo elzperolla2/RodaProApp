@@ -386,6 +386,34 @@ export function createDatabase(dbPath?: string): RodaDb {
       revoked    INTEGER DEFAULT 0,
       created_at TEXT NOT NULL
     );
+
+    -- Backup/restauração dos dados locais do app por motorista. Uma linha por
+    -- driver_id (upsert): o conteúdo completo (corridas, jornadas,
+    -- abastecimentos, resumo do turno) fica serializado em snapshot_json e o
+    -- app restaura a partir dele. A migração é idempotente.
+    CREATE TABLE IF NOT EXISTS driver_snapshots (
+      driver_id      TEXT PRIMARY KEY REFERENCES drivers(id) ON DELETE CASCADE,
+      schema_version INTEGER NOT NULL,
+      reason         TEXT NOT NULL DEFAULT 'auto',
+      snapshot_json  TEXT NOT NULL,
+      updated_at     TEXT NOT NULL
+    );
+
+    -- Histórico de fechamentos de turno. Cada POST /api/v1/shifts/close cria
+    -- uma linha nova; NUNCA altera driver_snapshots (backup completo do app).
+    CREATE TABLE IF NOT EXISTS driver_shift_closures (
+      id               INTEGER PRIMARY KEY AUTOINCREMENT,
+      driver_id        TEXT NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,
+      journey_local_id INTEGER,
+      summary_json     TEXT,
+      snapshot_json    TEXT,
+      closed_at        TEXT NOT NULL,
+      created_at       TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_shift_closures_driver_closed
+      ON driver_shift_closures(driver_id, closed_at DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_shift_closures_driver_journey
+      ON driver_shift_closures(driver_id, journey_local_id);
   `);
 
   // Migração idempotente de colunas em bases já existentes
@@ -421,6 +449,8 @@ export function createDatabase(dbPath?: string): RodaDb {
   ensureColumn('licenses', 'driver_id', 'TEXT REFERENCES drivers(id) ON DELETE SET NULL');
   // Logo enviada pelo painel (base64 curto) exibida no app.
   ensureColumn('platforms', 'logo_b64', 'TEXT');
+  // Epoch ms do backup enviado pelo app (last-write-wins; reenvio antigo -> 409).
+  ensureColumn('driver_snapshots', 'client_updated_at', 'INTEGER NOT NULL DEFAULT 0');
 
   restoreDefaultPlatforms(db);
   deactivateDuplicatePlatforms(db);

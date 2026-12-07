@@ -1407,3 +1407,209 @@ test('Download do APK nunca vem do cache do navegador (evita instalar versao ant
     fs.rmSync(filePath, { force: true });
   }
 });
+test('Backup por motorista: 404 vazio, PUT/GET idempotente por driver_id, limite de 8 MB e shifts/close', async () => {
+  const db = createDatabase(':memory:');
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO drivers (id, full_name, username, email, password_hash, created_at)
+     VALUES ('drv-backup', 'Motorista Backup', 'motorista.backup', 'backup@example.com', 'hash', ?)`
+  ).run(now);
+  // denyIfBlocked exige aparelho vinculado ao motorista do token.
+  db.prepare(
+    `INSERT INTO devices (id, driver_id, hwid_hash, created_at)
+     VALUES ('dev-backup', 'drv-backup', 'hwid-backup', ?)`
+  ).run(now);
+
+  const token = signAppTokenEd25519({
+    sub: 'drv-backup',
+    hwid: 'hwid-backup',
+    portalType: 'DRIVER',
+  });
+  const server = http.createServer(createApp(db));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const auth = { Authorization: `Bearer ${token}` };
+  const jsonAuth = { 'Content-Type': 'application/json', ...auth };
+
+  try {
+    // Sem backup ainda -> 404 com mensagem fixa do contrato.
+    const empty = await fetch(`${baseUrl}/api/v1/backup`, { headers: auth });
+    assert.equal(empty.status, 404);
+    assert.deepEqual(await empty.json(), { error: 'Nenhum backup encontrado.' });
+
+    // PUT grava o snapshot (objeto) e GET devolve o mesmo conteúdo.
+    const snapshot = { rides: [{ localId: 1, fareCents: 2500 }], journeys: [] };
+    const putRes = await fetch(`${baseUrl}/api/v1/backup`, {
+      method: 'PUT',
+      headers: jsonAuth,
+      body: JSON.stringify({ schemaVersion: 2, reason: 'manual', snapshot }),
+    });
+    assert.equal(putRes.status, 200);
+    const putData = (await putRes.json()) as { ok: boolean; updatedAt: string };
+    assert.equal(putData.ok, true);
+    assert.ok(putData.updatedAt);
+
+    const getRes = await fetch(`${baseUrl}/api/v1/backup`, { headers: auth });
+    assert.equal(getRes.status, 200);
+    const backup = (await getRes.json()) as {
+      schemaVersion: number;
+      reason: string;
+      snapshot: typeof snapshot;
+      updatedAt: string;
+    };
+    assert.equal(backup.schemaVersion, 2);
+    assert.equal(backup.reason, 'manual');
+    assert.deepEqual(backup.snapshot, snapshot);
+    assert.equal(backup.updatedAt, putData.updatedAt);
+
+    // Upsert por driver_id: reenvio substitui e não cria linha nova.
+    const snapshot2 = { rides: [{ localId: 2, fareCents: 1900 }], journeys: [] };
+    const put2 = await fetch(`${baseUrl}/api/v1/backup`, {
+      method: 'PUT',
+      headers: jsonAuth,
+      body: JSON.stringify({ snapshot: snapshot2 }),
+    });
+    assert.equal(put2.status, 200);
+    const rows = db
+      .prepare(`SELECT COUNT(*) AS n FROM driver_snapshots WHERE driver_id = 'drv-backup'`)
+      .get() as { n: number };
+    assert.equal(rows.n, 1);
+    const backup2 = (await (
+      await fetch(`${baseUrl}/api/v1/backup`, { headers: auth })
+    ).json()) as { schemaVersion: number; reason: string; snapshot: typeof snapshot2 };
+    assert.deepEqual(backup2.snapshot, snapshot2);
+    assert.equal(backup2.schemaVersion, 1); // default quando ausente
+    assert.equal(backup2.reason, 'auto');
+
+    // Snapshot como string JSON também é aceito.
+    const putStr = await fetch(`${baseUrl}/api/v1/backup`, {
+      method: 'PUT',
+      headers: jsonAuth,
+      body: '{"snapshot":"{\\"rides\\":[]}"}',
+    });
+    assert.equal(putStr.status, 200);
+
+    // String que não é JSON de objeto -> 400.
+    const putBad = await fetch(`${baseUrl}/api/v1/backup`, {
+      method: 'PUT',
+      headers: jsonAuth,
+      body: '{"snapshot":"não sou json"}',
+    });
+    assert.equal(putBad.status, 400);
+
+    // Snapshot maior que 8 MB -> 400.
+    const bigRes = await fetch(`${baseUrl}/api/v1/backup`, {
+      method: 'PUT',
+      headers: jsonAuth,
+      body: JSON.stringify({ snapshot: { blob: 'x'.repeat(9 * 1024 * 1024) } }),
+    });
+    assert.equal(bigRes.status, 400);
+
+    // Token de licença (não motorista) -> 403.
+    const licToken = signAppTokenEd25519({
+      sub: 'lic-backup',
+      hwid: 'hwid-backup',
+      portalType: 'LICENSE',
+    });
+    const licRes = await fetch(`${baseUrl}/api/v1/backup`, {
+      headers: { Authorization: `Bearer ${licToken}` },
+    });
+    assert.equal(licRes.status, 403);
+
+    // Sem token -> 401.
+    const anonRes = await fetch(`${baseUrl}/api/v1/backup`);
+    assert.equal(anonRes.status, 401);
+
+    // shifts/close grava histórico em driver_shift_closures e NUNCA altera
+    // o backup completo de /api/v1/backup.
+    const closeRes = await fetch(`${baseUrl}/api/v1/shifts/close`, {
+      method: 'POST',
+      headers: jsonAuth,
+      body: JSON.stringify({
+        journeyLocalId: 7,
+        summary: { totalKm: 120, netProfitBrl: 95.5 },
+        snapshot: { rides: [] },
+      }),
+    });
+    assert.equal(closeRes.status, 200);
+    const closeData = (await closeRes.json()) as { ok: boolean; updatedAt: string };
+    assert.equal(closeData.ok, true);
+    assert.ok(closeData.updatedAt);
+
+    const closures = db
+      .prepare(`SELECT * FROM driver_shift_closures WHERE driver_id = 'drv-backup'`)
+      .all() as Array<{
+      journey_local_id: number | null;
+      summary_json: string | null;
+      snapshot_json: string | null;
+      closed_at: string;
+    }>;
+    assert.equal(closures.length, 1);
+    assert.equal(closures[0].journey_local_id, 7);
+    assert.deepEqual(JSON.parse(closures[0].summary_json!), { totalKm: 120, netProfitBrl: 95.5 });
+    assert.deepEqual(JSON.parse(closures[0].snapshot_json!), { rides: [] });
+    assert.equal(closures[0].closed_at, closeData.updatedAt);
+
+    // O backup do app ficou intacto (último PUT gravou a string JSON {rides:[]}).
+    const afterClose = (await (
+      await fetch(`${baseUrl}/api/v1/backup`, { headers: auth })
+    ).json()) as { reason: string; snapshot: unknown };
+    assert.equal(afterClose.reason, 'auto');
+    assert.deepEqual(afterClose.snapshot, { rides: [] });
+
+    // shifts/close sem nenhum campo útil -> 400.
+    const emptyClose = await fetch(`${baseUrl}/api/v1/shifts/close`, {
+      method: 'POST',
+      headers: jsonAuth,
+      body: '{}',
+    });
+    assert.equal(emptyClose.status, 400);
+
+    // clientUpdatedAt: reenvio antigo é recusado com 409 e não substitui o backup.
+    const stampPut = await fetch(`${baseUrl}/api/v1/backup`, {
+      method: 'PUT',
+      headers: jsonAuth,
+      body: JSON.stringify({ snapshot: snapshot2, clientUpdatedAt: 2000 }),
+    });
+    assert.equal(stampPut.status, 200);
+    const stalePut = await fetch(`${baseUrl}/api/v1/backup`, {
+      method: 'PUT',
+      headers: jsonAuth,
+      body: JSON.stringify({ snapshot: { rides: [] }, clientUpdatedAt: 1000 }),
+    });
+    assert.equal(stalePut.status, 409);
+    assert.deepEqual(await stalePut.json(), { error: 'Backup mais novo já existe.' });
+    const stampedRow = db
+      .prepare(`SELECT client_updated_at, snapshot_json FROM driver_snapshots WHERE driver_id = 'drv-backup'`)
+      .get() as { client_updated_at: number; snapshot_json: string };
+    assert.equal(stampedRow.client_updated_at, 2000);
+    assert.deepEqual(JSON.parse(stampedRow.snapshot_json), snapshot2);
+
+    // Backup mais novo sobrepõe; GET devolve o clientUpdatedAt gravado.
+    const newerPut = await fetch(`${baseUrl}/api/v1/backup`, {
+      method: 'PUT',
+      headers: jsonAuth,
+      body: JSON.stringify({ snapshot: { rides: [{ localId: 3 }] }, clientUpdatedAt: 3000 }),
+    });
+    assert.equal(newerPut.status, 200);
+    const finalBackup = (await (
+      await fetch(`${baseUrl}/api/v1/backup`, { headers: auth })
+    ).json()) as {
+      snapshot: { rides: Array<{ localId: number }> };
+      clientUpdatedAt: number;
+    };
+    assert.deepEqual(finalBackup.snapshot, { rides: [{ localId: 3 }] });
+    assert.equal(finalBackup.clientUpdatedAt, 3000);
+
+    // clientUpdatedAt inválido -> 400.
+    const badStamp = await fetch(`${baseUrl}/api/v1/backup`, {
+      method: 'PUT',
+      headers: jsonAuth,
+      body: JSON.stringify({ snapshot: { rides: [] }, clientUpdatedAt: 'ontem' }),
+    });
+    assert.equal(badStamp.status, 400);
+  } finally {
+    server.close();
+  }
+});

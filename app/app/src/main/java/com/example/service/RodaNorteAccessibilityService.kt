@@ -332,10 +332,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
 
                     val onlyGood = config.onlyGoodOffers
                     val grade = outcome.evaluation.semaphoreGrade
-                    if (onlyGood &&
-                        grade != SemaphoreGrade.BOA &&
-                        grade != SemaphoreGrade.OTIMA
-                    ) {
+                    if (onlyGood && !com.example.domain.rides.isGoodOfferGrade(grade)) {
                         runtime.recordCapture(
                             platformName = spec.name,
                             fareBrl = offer.fareBrl,
@@ -368,6 +365,11 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     // card por 5s e recusa, devolvendo o Maps. Se o robô vai
                     // aceitar, ele segue a regra de ouro e toca normalmente.
                     if (mapsActive && !shouldAutoTap) {
+                        mainHandler.post {
+                            showCardOrRecord(outcome, offer, spec, runtime)
+                        }
+                        // Print depois do card: o encode JPEG/Base64 não pode
+                        // competir com a primeira renderização do overlay.
                         captureAndUpload(
                             platformName = spec.name,
                             fareBrl = offer.fareBrl,
@@ -379,25 +381,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             candidateAppLabel = spec.name.takeIf { isCandidateSpec(spec) },
                             candidateRawText = offer.rawText.takeIf { isCandidateSpec(spec) }
                         )
-                        mainHandler.post {
-                            showCardOrRecord(outcome, offer, spec, runtime)
-                        }
                         scheduleDuringRideReject(spec, offer, runtime, container)
                         return@launch
                     }
-
-                    // Print vai para o painel ADM em paralelo, sem atrasar o card.
-                    captureAndUpload(
-                        platformName = spec.name,
-                        fareBrl = offer.fareBrl,
-                        totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
-                        durationMinutes = offer.durationMinutes,
-                        action = if (shouldAutoTap) "AUTO_ACEITA" else "MANUAL_DETECTADA",
-                        reason = outcome.evaluation.autoAcceptReason,
-                        candidatePackage = spec.packageName.takeIf { isCandidateSpec(spec) },
-                        candidateAppLabel = spec.name.takeIf { isCandidateSpec(spec) },
-                        candidateRawText = offer.rawText.takeIf { isCandidateSpec(spec) }
-                    )
 
                     mainHandler.post {
                         if (shouldAutoTap && !runtime.isBlockedByHardLock()) {
@@ -494,6 +480,19 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             }
                         }
                     }
+                    // Print vai para o painel ADM depois de o card já ter sido
+                    // postado; o upload nunca entra no caminho crítico visual.
+                    captureAndUpload(
+                        platformName = spec.name,
+                        fareBrl = offer.fareBrl,
+                        totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                        durationMinutes = offer.durationMinutes,
+                        action = if (shouldAutoTap) "AUTO_ACEITA" else "MANUAL_DETECTADA",
+                        reason = outcome.evaluation.autoAcceptReason,
+                        candidatePackage = spec.packageName.takeIf { isCandidateSpec(spec) },
+                        candidateAppLabel = spec.name.takeIf { isCandidateSpec(spec) },
+                        candidateRawText = offer.rawText.takeIf { isCandidateSpec(spec) }
+                    )
                 }
             }
         }

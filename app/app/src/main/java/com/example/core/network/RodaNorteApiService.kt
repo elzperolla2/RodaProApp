@@ -6,6 +6,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.PUT
 
 @JsonClass(generateAdapter = true)
 data class LoginRequestDto(
@@ -212,6 +213,35 @@ data class RideSyncDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class BackupUploadDto(
+    @Json(name = "schemaVersion") val schemaVersion: Int = 1,
+    @Json(name = "reason") val reason: String = "auto",
+    @Json(name = "clientUpdatedAt") val clientUpdatedAt: Long = System.currentTimeMillis(),
+    @Json(name = "snapshot") val snapshot: Any
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupResponseDto(
+    @Json(name = "schemaVersion") val schemaVersion: Int = 1,
+    @Json(name = "reason") val reason: String? = null,
+    @Json(name = "snapshot") val snapshot: Any? = null,
+    @Json(name = "updatedAt") val updatedAt: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class BackupAckDto(
+    @Json(name = "ok") val ok: Boolean = true,
+    @Json(name = "updatedAt") val updatedAt: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class ShiftCloseDto(
+    @Json(name = "journeyLocalId") val journeyLocalId: Long? = null,
+    @Json(name = "summary") val summary: Any? = null,
+    @Json(name = "snapshot") val snapshot: Any? = null
+)
+
+@JsonClass(generateAdapter = true)
 data class MuralPostDto(
     @Json(name = "id") val id: String,
     @Json(name = "authorName") val authorName: String,
@@ -414,6 +444,17 @@ interface RodaNorteApiService {
 
     @POST("api/v1/rides/sync")
     suspend fun syncRide(@Body ride: RideSyncDto): Response<Unit>
+
+    /** Snapshot completo da conta para restauração após reinstalação. */
+    @GET("api/v1/backup")
+    suspend fun getAccountBackup(): Response<BackupResponseDto>
+
+    @PUT("api/v1/backup")
+    suspend fun putAccountBackup(@Body request: BackupUploadDto): Response<BackupAckDto>
+
+    /** Pacote fechado do turno; não substitui o snapshot completo. */
+    @POST("api/v1/shifts/close")
+    suspend fun closeShift(@Body request: ShiftCloseDto): Response<BackupAckDto>
 
     @GET("api/v1/mural")
     suspend fun getMuralPosts(): Response<List<MuralPostDto>>

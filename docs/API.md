@@ -32,6 +32,9 @@ chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `h
 | POST | `/journeys/sync` | Sincroniza jornadas locais |
 | POST | `/fuelings/sync` | Sincroniza abastecimentos |
 | POST | `/rides/sync` | Sincroniza corridas; envia `rideState` e grava `status=tocada` para oferta detectada e `aceita` após confirmação (upsert idempotente por `driverId + localId`) |
+| GET | `/backup` | Restaura o último backup do motorista autenticado: `{ schemaVersion, reason, snapshot, clientUpdatedAt, updatedAt }`, ou 404 `{ error: "Nenhum backup encontrado." }` |
+| PUT | `/backup` | Grava o backup do motorista: `{ schemaVersion? (inteiro ≥ 1, padrão 1), reason? (padrão "auto"), snapshot (objeto ou string JSON de objeto), clientUpdatedAt? (epoch ms) }`; upsert por `driverId` do token, limite de 8 MB; se `clientUpdatedAt` for informado e o backup já gravado for mais novo (`client_updated_at` maior), devolve 409 `{ error: "Backup mais novo já existe." }` e não altera nada; devolve `{ ok, updatedAt }` |
+| POST | `/shifts/close` | Fecha o turno: `{ journeyLocalId?, summary? (objeto), snapshot? (objeto ou string JSON) }`; cria uma linha de histórico em `driver_shift_closures` (não altera o backup de `/backup`); devolve `{ ok, updatedAt }` |
 | POST | `/offer` | Envia captura de oferta (offline por padrão; exige `diagnostic_on`) |
 | POST | `/captures` | Envia print do card (oferta/pós-aceite) para o painel; CSV/print é usado só para cadastro/validação de plataforma |
 | POST | `/platform-candidates` | Envia um card de package ainda não cadastrado (`packageName`, `appLabel`, texto, valores e print opcional). O app não mostra overlay nem registra corrida nesse caso: apenas envia o candidato para o ADM cadastrar a plataforma |
