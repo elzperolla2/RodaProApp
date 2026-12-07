@@ -79,6 +79,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -94,11 +95,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -308,6 +312,30 @@ fun RodaNorteRoot(
     val accessBlock by container.authRepository.accessBlockFlow.collectAsStateWithLifecycle()
     var isCheckingBlock by remember { mutableStateOf(false) }
     val blockScope = rememberCoroutineScope()
+    val appLifecycleOwner = LocalLifecycleOwner.current
+
+    // Último backup ao sair do app: cobre o caso de o motorista desinstalar
+    // antes do próximo ciclo de 5 minutos.
+    DisposableEffect(activeSession?.driver?.id, appLifecycleOwner) {
+        val session = activeSession
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP &&
+                session != null &&
+                !session.accessToken.startsWith("dev-")
+            ) {
+                blockScope.launch {
+                    runCatching {
+                        container.driverRepository.uploadAccountSnapshot(
+                            session.driver.id,
+                            reason = "app_background"
+                        )
+                    }
+                }
+            }
+        }
+        appLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { appLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Heartbeat (~1 min): mantem o app em dia com o kill-switch do painel.
     // A chave e o ID do motorista (nao o token), pois o servidor rotaciona o

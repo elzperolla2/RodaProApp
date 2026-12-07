@@ -204,11 +204,29 @@ class DriverOperationsRepository(
     suspend fun getOverlayRobotConfig(): RideEvaluationConfig =
         overlayRobotConfigStore.getCurrent()
 
+    private suspend fun markBackupPending(reason: String) {
+        daySessionStore?.setPendingBackup(reason)
+    }
+
+    /**
+     * Backup rápido após uma corrida registrada. Roda em background e não
+     * bloqueia a UI/overlay; se falhar, a pendência continua para o ciclo de
+     * 5 minutos.
+     */
+    private fun scheduleBackup(driverId: String, reason: String) {
+        backgroundScope.launch {
+            val result = uploadAccountSnapshot(driverId, reason)
+            if (result is OperationFeedback.Success) {
+                daySessionStore?.clearPendingBackup()
+            }
+        }
+    }
+
     suspend fun updateOverlayRobotConfig(
         transform: (RideEvaluationConfig) -> RideEvaluationConfig
     ): OperationFeedback {
         overlayRobotConfigStore.update(transform)
-        daySessionStore?.setPendingBackup("settings")
+        markBackupPending("settings")
         return OperationFeedback.Success("Configurações do semáforo e robô salvas.")
     }
 
@@ -229,6 +247,7 @@ class DriverOperationsRepository(
                 val id = journeyDao.insertJourney(result.journey)
                 syncVehicleOdometer(driverId, initialOdometerKm)
                 val saved = result.journey.copy(id = id)
+                markBackupPending("journey_start")
                 trySyncJourney(saved)
                 OperationFeedback.Success("Jornada iniciada com odômetro em ${"%.1f".format(initialOdometerKm)} km.")
             }
@@ -241,6 +260,7 @@ class DriverOperationsRepository(
             is JourneyTransitionResult.InvalidTransition -> OperationFeedback.Error(result.reason)
             is JourneyTransitionResult.Success -> {
                 journeyDao.updateJourney(result.journey)
+                markBackupPending("journey_pause")
                 trySyncJourney(result.journey)
                 OperationFeedback.Success("Jornada pausada. GPS em espera até retomar.")
             }
@@ -253,6 +273,7 @@ class DriverOperationsRepository(
             is JourneyTransitionResult.InvalidTransition -> OperationFeedback.Error(result.reason)
             is JourneyTransitionResult.Success -> {
                 journeyDao.updateJourney(result.journey)
+                markBackupPending("journey_resume")
                 trySyncJourney(result.journey)
                 OperationFeedback.Success("Jornada retomada com sucesso.")
             }
@@ -293,6 +314,7 @@ class DriverOperationsRepository(
                 // offline os registros ficam pendentes e sincronizam depois.
                 daySessionStore?.setPendingShiftClose(result.journey.id)
                 daySessionStore?.setPendingBackup("shift_close")
+                daySessionStore?.setPendingTouchedCleanup()
                 backgroundScope.launch {
                     runCatching { syncMuralAndNotifications(driverId) }
                 }
@@ -389,6 +411,7 @@ class DriverOperationsRepository(
                 syncStatus = SyncStatus.PENDING_SYNC.name
             )
         )
+        markBackupPending("expense")
         return OperationFeedback.Success(
             "Gasto salvo: ${category.displayName} (-R$ ${"%.2f".format(amountBrl).replace('.', ',')})."
         )
@@ -396,11 +419,13 @@ class DriverOperationsRepository(
 
     suspend fun deleteExpense(expenseId: Long): OperationFeedback {
         expenseDao.deleteExpenseById(expenseId)
+        markBackupPending("expense_delete")
         return OperationFeedback.Success("Gasto removido do histórico.")
     }
 
     suspend fun deleteFueling(fuelingId: Long): OperationFeedback {
         fuelingDao.deleteFuelingById(fuelingId)
+        markBackupPending("fueling_delete")
         return OperationFeedback.Success("Abastecimento removido do histórico.")
     }
 
@@ -444,6 +469,7 @@ class DriverOperationsRepository(
         if (odometerKm != null) {
             syncVehicleOdometer(driverId, odometerKm)
         }
+        markBackupPending("fueling")
         trySyncFueling(entity.copy(id = id))
         return OperationFeedback.Success(
             if (isElectricCharge) "Recarga elétrica (kWh) registrada com sucesso."
@@ -553,7 +579,9 @@ class DriverOperationsRepository(
             autoAcceptedByRobot = false
         )
         val id = rideDao.insertRide(ride)
+        markBackupPending("ride")
         trySyncRide(ride.copy(id = id))
+        scheduleBackup(driverId, "ride")
         return OperationFeedback.Success("Corrida registrada no histórico.")
     }
 
@@ -624,6 +652,9 @@ class DriverOperationsRepository(
             autoAcceptedByRobot = shouldAutoRegister
         )
         val rideId = rideDao.insertRide(entity)
+        if (savedState == RideRecordState.REGISTRADA) {
+            markBackupPending("auto_ride")
+        }
         // Toda oferta detectada sobe para o painel, aceita ou não. O envio é
         // assíncrono para não atrasar o card/overlay; a promoção depois
         // reenvia o mesmo localId (upsert) com o novo estado.
@@ -648,6 +679,8 @@ class DriverOperationsRepository(
             captureSource = CaptureSource.AUTO_CAPTURE.name,
             autoAccepted = autoAcceptedByRobot
         )
+        markBackupPending("accepted_ride")
+        scheduleBackup(ride.driverId, "accepted_ride")
         backgroundScope.launch {
             trySyncRide(
                 ride.copy(
@@ -691,16 +724,19 @@ class DriverOperationsRepository(
                 updatedAtMillis = System.currentTimeMillis()
             )
         )
+        markBackupPending("neighborhood")
         return OperationFeedback.Success("Bairro \"$cleanName\" salvo como ${risk.label}.")
     }
 
     suspend fun deleteNeighborhoodRule(ruleId: Long): OperationFeedback {
         neighborhoodRuleDao.deleteRuleById(ruleId)
+        markBackupPending("neighborhood_delete")
         return OperationFeedback.Success("Regra de bairro removida.")
     }
 
     suspend fun saveVehicleProfile(profile: VehicleProfileEntity): OperationFeedback {
         vehicleProfileDao.upsertVehicleProfile(profile.copy(updatedAtMillis = System.currentTimeMillis()))
+        markBackupPending("vehicle")
         return OperationFeedback.Success("Parâmetros do veículo atualizados.")
     }
 
@@ -989,9 +1025,6 @@ class DriverOperationsRepository(
         return runCatching {
             val api = httpsClientFactory.createService(baseUrl)
             val pushedCount = flushPendingToServer(driverId = driverId, baseUrl = baseUrl)
-            // Só remove ofertas TOCADAS que já receberam 2xx do painel. As
-            // pendentes permanecem para a próxima tentativa.
-            rideDao.deleteSyncedTouchedRides(driverId)
 
             val muralResp = api.getMuralPosts()
             if (muralResp.isSuccessful) {
@@ -1039,6 +1072,15 @@ class DriverOperationsRepository(
                 if (backup is OperationFeedback.Success) {
                     daySessionStore?.clearPendingBackup()
                 }
+            }
+            // Limpeza somente quando o motorista encerrou um turno E o pacote
+            // do turno + snapshot já foram confirmados. Nunca "do nada".
+            val cleanupRequested = daySessionStore?.getPendingTouchedCleanup() == true
+            val shiftStillPending = (daySessionStore?.getPendingShiftClose() ?: 0L) > 0L
+            val backupStillPending = !daySessionStore?.getPendingBackup().isNullOrBlank()
+            if (cleanupRequested && !shiftStillPending && !backupStillPending) {
+                rideDao.deleteSyncedTouchedRides(driverId)
+                daySessionStore?.clearPendingTouchedCleanup()
             }
             if (pushedCount > 0) {
                 OperationFeedback.Success("Servidor sincronizado ($pushedCount registros pendentes enviados).")
@@ -1088,6 +1130,14 @@ class DriverOperationsRepository(
         }
         return runCatching {
             val snapshot = buildAccountSnapshot(driverId)
+            if (snapshot.journeys.isEmpty() &&
+                snapshot.rides.isEmpty() &&
+                snapshot.fuelings.isEmpty() &&
+                snapshot.expenses.isEmpty() &&
+                snapshot.vehicleProfile == null
+            ) {
+                return@runCatching OperationFeedback.Error("Sem dados locais para backup.")
+            }
             val json = snapshotAdapter.toJson(snapshot)
             val response = httpsClientFactory.createService(baseUrl).putAccountBackup(
                 BackupUploadDto(

@@ -245,6 +245,15 @@ class RideEvaluationClassificationTest {
     }
 
     @Test
+    fun `resposta de backup do servidor preserva snapshot como objeto`() {
+        val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
+        val dto = moshi.adapter(com.example.core.network.BackupResponseDto::class.java).fromJson(
+            """{"schemaVersion":1,"reason":"ride","snapshot":{"rides":[],"journeys":[]}}"""
+        )
+        assertTrue(dto?.snapshot is Map<*, *>)
+    }
+
+    @Test
     fun `snapshot da conta serializa e devolve corridas registradas`() {
         val ride = RideEntity(
             id = 7,

@@ -27,6 +27,8 @@ class DaySessionStore(private val context: Context) {
     private val pendingShiftCloseKey = longPreferencesKey("pending_shift_close_journey_id")
     private val pendingBackupReasonKey = androidx.datastore.preferences.core
         .stringPreferencesKey("pending_backup_reason")
+    private val pendingTouchedCleanupKey = androidx.datastore.preferences.core
+        .booleanPreferencesKey("pending_touched_cleanup")
 
     val dayViewStartMillisFlow: Flow<Long> =
         context.rodanorteDaySessionDataStore.data.map { prefs ->
@@ -65,5 +67,18 @@ class DaySessionStore(private val context: Context) {
 
     suspend fun clearPendingBackup() {
         context.rodanorteDaySessionDataStore.edit { it.remove(pendingBackupReasonKey) }
+    }
+
+    suspend fun setPendingTouchedCleanup() {
+        context.rodanorteDaySessionDataStore.edit { it[pendingTouchedCleanupKey] = true }
+    }
+
+    suspend fun getPendingTouchedCleanup(): Boolean =
+        context.rodanorteDaySessionDataStore.data
+            .map { it[pendingTouchedCleanupKey] ?: false }
+            .first()
+
+    suspend fun clearPendingTouchedCleanup() {
+        context.rodanorteDaySessionDataStore.edit { it.remove(pendingTouchedCleanupKey) }
     }
 }

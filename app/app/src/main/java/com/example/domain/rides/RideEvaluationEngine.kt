@@ -695,7 +695,15 @@ class RideEvaluationEngine {
         }
         finalGrade = worseGrade(finalGrade, profitCap)
 
-        // Trava 3: embarque distante rebaixa, mesmo que o R$/km seja bom.
+        // Trava 3: ganho por hora abaixo do mínimo não pode ser EXCELENTE.
+        val hourCap = when {
+            netPerHour <= 0.0 -> SemaphoreGrade.RUIM
+            netPerHour < targetHour -> SemaphoreGrade.MEDIA
+            else -> SemaphoreGrade.EXTRAORDINARIA
+        }
+        finalGrade = worseGrade(finalGrade, hourCap)
+
+        // Trava 4: embarque distante rebaixa, mesmo que o R$/km seja bom.
         if (config.enforcePickupLimits) {
             val pickupCap = when {
                 maxPickupKm > 0.0 && pickupKm > maxPickupKm * 1.5 -> SemaphoreGrade.RUIM

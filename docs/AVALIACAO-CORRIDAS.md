@@ -187,7 +187,7 @@ Detalhes de endpoints e limitações: `docs/SINCRONIZACAO-BACKUP.md`.
 - `RideEvaluationClassificationTest`: faixas 1,37 a 3,50, prejuízo, embarque
   distante, dados incompletos, filtros próprios do robô, regra por plataforma e
   round-trip do snapshot.
-- Suíte JVM: **91 testes, 0 falhas**.
+- Suíte JVM: **92 testes, 0 falhas**.
 - `lint`, `assembleDebug` e `assembleRelease`: BUILD SUCCESSFUL.
 - Painel: 15 testes, `tsc` e build passando.
 

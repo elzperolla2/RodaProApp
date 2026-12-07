@@ -678,7 +678,9 @@ class RideTextAndRouteParser {
                 .replace(DIST_PREFIX_REGEX, "")
                 .trim()
             if (stripped == raw.trim() || stripped.isEmpty()) return@mapNotNull null
-            if (!isLikelyStreetAddress(stripped)) return@mapNotNull null
+            if (!isLikelyStreetAddress(stripped) && !isLikelyPlaceAddress(stripped)) {
+                return@mapNotNull null
+            }
             stripped
         }
         if (anchored.size >= 2) {
@@ -718,6 +720,37 @@ class RideTextAndRouteParser {
             l.contains("bairro") ||
             l.contains(" - ") ||
             l.contains(",")
+    }
+
+    /**
+     * Aceita pontos de embarque que são nomes de lugar (praça, shopping,
+     * condomínio) sem o prefixo "Rua/Av." e sem número. Eles só entram quando
+     * a linha veio ancorada por distância/tempo, o que reduz falso positivo.
+     */
+    private fun isLikelyPlaceAddress(line: String): Boolean {
+        val trimmed = line.trim()
+        if (trimmed.length !in 6..70) return false
+        if (trimmed.count { it == ' ' } < 1) return false
+        val lower = trimmed.lowercase()
+        if (MONEY_REGEX.containsMatchIn(trimmed) ||
+            BARE_MONEY_REGEX.matches(trimmed) ||
+            lower.contains("aceitar") ||
+            lower.contains("recusar") ||
+            lower.contains("mapa") ||
+            lower.contains("rota") ||
+            lower.contains("motorista") ||
+            lower.contains("passageiro") ||
+            lower.contains("embarque") ||
+            lower.contains("destino")
+        ) {
+            return false
+        }
+        if (lower == "ji-parana" || lower == "ji-paraná" ||
+            lower == "ji-parana - ro" || lower == "ji-paraná - ro"
+        ) {
+            return false
+        }
+        return trimmed.any { it.isLetter() }
     }
 
     private fun splitRawTextToNodes(rawText: String): List<String> {
