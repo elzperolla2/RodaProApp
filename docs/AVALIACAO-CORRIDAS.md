@@ -180,9 +180,25 @@ R$/h, lucro, distância/tempo, rota e atalhos de mapa):
 Os dois são independentes de propósito: algumas plataformas escondem overlays
 (`HIDE_OVERLAY_WINDOWS`) e o Android pode recusar o serviço em primeiro plano.
 Quando o card não chega à tela, o app registra **`CARD_FALHOU`** com o motivo
-real (permissão de sobreposição, FGS recusado, plataforma ocultando o card) e a
-notificação permanece como card de reserva. Quando o card aparece, a
-notificação sai junto com o fim da oferta.
+real (permissão de sobreposição, FGS recusado, plataforma ocultando o card) e
+diz também se a notificação pôde ser publicada (permissão negada, app ou canal
+desativado). A notificação-card é o **registro da última oferta**: fica na
+barra até a próxima oferta substituí-la ou até o motorista dispensá-la — fechar
+o card do overlay não a apaga mais.
+
+No Android 13+ a notificação exige `POST_NOTIFICATIONS`. A Home pede uma vez no
+primeiro acesso e mantém o item **Permitir notificações** nos primeiros passos;
+sem a permissão, só o overlay aparece e o `CARD_FALHOU` registra o bloqueio.
+
+### 7.2 Leitura de eventos sem travar o aparelho
+
+O serviço de acessibilidade recebe eventos o tempo todo. Só estes podem anunciar
+oferta nova: `WINDOW_STATE_CHANGED`, `WINDOW_CONTENT_CHANGED`, `WINDOWS_CHANGED`,
+`NOTIFICATION_STATE_CHANGED` e `VIEW_TEXT_CHANGED`. Eventos do próprio RodaNorte
+(card, bolha, barra de progresso animada) são ignorados, e rajadas de conteúdo do
+mesmo app têm no máximo **uma varredura completa a cada 250 ms** — exceto quando
+o próprio evento já traz `R$` + distância, que processa na hora. O settle de
+150 ms continua lendo a tela normalmente, então a latência do card não muda.
 
 ## 8. Backup, sincronização e turno
 

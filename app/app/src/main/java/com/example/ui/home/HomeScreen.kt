@@ -2,6 +2,7 @@ package com.example.ui.home
 
 import android.Manifest
 import android.content.Context
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -189,6 +190,42 @@ fun HomeScreen(
         }
     }
 
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        permissionsSnapshot = SystemPermissionsHelper.checkAll(context)
+    }
+
+    fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            SystemPermissionsHelper.openNotificationSettings(context)
+            return
+        }
+        val asked = firstStepsPrefs.getBoolean("notification_permission_asked", false)
+        if (!asked) {
+            firstStepsPrefs.edit().putBoolean("notification_permission_asked", true).apply()
+            runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        } else {
+            // Já pedimos uma vez e o Android não mostra mais o diálogo: manda
+            // para as configurações do app para o motorista ligar na mão.
+            SystemPermissionsHelper.openNotificationSettings(context)
+        }
+    }
+
+    // Pedido único ao entrar na Home: sem POST_NOTIFICATIONS o card da oferta
+    // não aparece no Android 13+ e o motorista ficaria sem o card de reserva.
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !permissionsSnapshot.backgroundNotificationsGranted &&
+            !firstStepsPrefs.getBoolean("notification_permission_asked", false)
+        ) {
+            firstStepsPrefs.edit().putBoolean("notification_permission_asked", true).apply()
+            runCatching {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
     // Inicia rastreamento GPS com segurança máxima (nunca causa crash FGS)
     LaunchedEffect(
         uiState.journeyStatus,
@@ -290,6 +327,14 @@ fun HomeScreen(
             done = permissionsSnapshot.overlayGranted,
             actionLabel = "Liberar",
             onAction = { SystemPermissionsHelper.openOverlaySettings(context) }
+        ),
+        FirstStepItem(
+            id = "notificacoes",
+            title = "Permitir notificações",
+            tip = "A última oferta fica na barra de notificação com valor, R$/km e atalhos de mapa.",
+            done = permissionsSnapshot.backgroundNotificationsGranted,
+            actionLabel = "Permitir",
+            onAction = { requestNotificationPermission() }
         ),
         FirstStepItem(
             id = "primeira_oferta",

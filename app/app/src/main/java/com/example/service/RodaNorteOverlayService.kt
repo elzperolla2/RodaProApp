@@ -100,10 +100,10 @@ class RodaNorteOverlayService : Service() {
             }
 
             ACTION_DISMISS -> {
-                // Fim da oferta: se o card chegou a aparecer, a notificação já
-                // cumpriu o papel e sai junto. Se o card nunca apareceu, ela
-                // fica como card de reserva até a próxima oferta.
-                removeCurrentOverlay(cancelOfferNotification = lastCardRenderedAtMillis > 0L)
+                // Fecha só o card do overlay. A notificação da oferta é o
+                // registro da ÚLTIMA oferta e fica no shade até a próxima
+                // substituí-la (ou o motorista dispensar).
+                removeCurrentOverlay()
                 // NAO encerra o servico: no Android 15 reiniciar um foreground
                 // service em segundo plano pode ser bloqueado e o proximo card
                 // nao apareceria. O servico fica aquecido para a proxima oferta.
@@ -548,7 +548,7 @@ class RodaNorteOverlayService : Service() {
         lastCardRenderedAtMillis = 0L
         lastCardError = null
 
-        val onClose = { removeCurrentOverlay(cancelOfferNotification = lastCardRenderedAtMillis > 0L) }
+        val onClose = { removeCurrentOverlay() }
         val built = try {
             OverlayViewBuilders.build(
                 context = this,
@@ -689,15 +689,15 @@ class RodaNorteOverlayService : Service() {
         }
 
         dismissRunnable = Runnable {
-            // Oferta expirou: a notificação só continua se o card nunca chegou
-            // à tela (nesse caso ela é o único card que o motorista viu).
-            removeCurrentOverlay(cancelOfferNotification = lastCardRenderedAtMillis > 0L)
+            // Oferta expirou: só o card do overlay sai. A notificação fica
+            // como registro da última oferta até a próxima chegar.
+            removeCurrentOverlay()
         }.also {
             mainHandler.postDelayed(it, spec.durationSec * 1000L)
         }
     }
 
-    private fun removeCurrentOverlay(cancelOfferNotification: Boolean = false) {
+    private fun removeCurrentOverlay() {
         dismissRunnable?.let { mainHandler.removeCallbacks(it) }
         dismissRunnable = null
         pulseAnimator?.cancel()
@@ -708,13 +708,10 @@ class RodaNorteOverlayService : Service() {
             runCatching { windowManager?.removeViewImmediate(view) }
         }
         overlayRoot = null
-        // Regra da notificação-card: ela nunca é cancelada junto com o card
-        // sem motivo. Só sai quando o card realmente apareceu (aí era
-        // duplicata) e a oferta terminou; quando o overlay foi bloqueado pela
-        // plataforma, ela permanece como card de reserva até a próxima oferta.
-        if (cancelOfferNotification && lastCardRenderedAtMillis > 0L) {
-            RideOfferNotifier.cancel(this)
-        }
+        // A notificação-card NÃO é cancelada aqui: ela é o registro da última
+        // oferta e só sai quando outra oferta a substitui (ou quando o próprio
+        // motorista a dispensa). Antes ela era cancelada junto com o card e o
+        // motorista nunca a encontrava na barra de notificações.
     }
 
     /**
@@ -788,7 +785,7 @@ class RodaNorteOverlayService : Service() {
         instance = null
         bubbleObserverJob?.cancel()
         detachFloatingBotBubble()
-        removeCurrentOverlay(cancelOfferNotification = lastCardRenderedAtMillis > 0L)
+        removeCurrentOverlay()
         removeUnlockWarning()
         removeBotNotice()
         // A notificação é compartilhada com o GPS da jornada: se ele ainda

@@ -48,7 +48,9 @@ object RideOfferNotifier {
     fun notifyOffer(
         context: Context,
         platformName: String,
-        outcome: DetectedOfferOutcome
+        outcome: DetectedOfferOutcome,
+        /** Reexibição com dados melhores (rota estimada): não toca de novo. */
+        silentUpdate: Boolean = false
     ) {
         val offer = outcome.offer
         val evaluation = outcome.evaluation
@@ -152,6 +154,11 @@ object RideOfferNotifier {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_directions)
+            // Título/texto padrão: alguns fabricantes ignoram o layout
+            // customizado no modo compacto. Com estes campos o motorista
+            // sempre vê valor e métricas, mesmo no pior caso.
+            .setContentTitle("Oferta • $platformName")
+            .setContentText("$fare • R$ $perKm/km • R$ $perHour/h")
             .setCustomContentView(collapsed)
             .setCustomBigContentView(expanded)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
@@ -161,7 +168,7 @@ object RideOfferNotifier {
             )
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setOnlyAlertOnce(false)
+            .setOnlyAlertOnce(silentUpdate)
             .setSilent(quiet)
             .setAutoCancel(true)
             .setWhen(System.currentTimeMillis())
@@ -180,13 +187,44 @@ object RideOfferNotifier {
         }
         // Cancelar antes de publicar força o heads-up a cada nova oferta; só
         // atualizar o mesmo ID poderia deixar a notificação muda no shade.
-        manager.cancel(NOTIFICATION_ID)
+        // Na reexibição silenciosa (rota estimada) não cancela: atualiza o
+        // card no lugar, sem alertar de novo.
+        if (!silentUpdate) {
+            manager.cancel(NOTIFICATION_ID)
+        }
         manager.notify(NOTIFICATION_ID, builder.build())
     }
 
     /** Remove a notificação da oferta atual (aceite, recusa, expiração). */
     fun cancel(context: Context) {
         runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
+    }
+
+    /**
+     * Diagnóstico para o Log do Robô: diz se a notificação-card realmente pode
+     * aparecer. Sem isso, quando o card do overlay falha e a notificação também
+     * está bloqueada, o painel não tinha como saber que o motorista ficou sem
+     * nenhum dos dois.
+     */
+    fun availability(context: Context): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return "permissão de notificação negada"
+        }
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            return "notificações do app desativadas"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+            val channel = manager?.getNotificationChannel(CHANNEL_ID)
+            if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
+                return "canal 'Ofertas de corrida' desativado"
+            }
+        }
+        return "notificação publicada"
     }
 
     private fun gradeColor(grade: SemaphoreGrade): Int = when (grade) {
@@ -206,7 +244,10 @@ object RideOfferNotifier {
         gradeColor: Int
     ) {
         views.setTextViewText(R.id.txt_app, "RodaNorte")
-        views.setTextViewText(R.id.txt_platform, "$platformName • agora")
+        // A notificação fica no shade como registro da última oferta, então o
+        // texto não pode dizer "agora" para sempre. O horário relativo fica a
+        // cargo do próprio Android (setWhen).
+        views.setTextViewText(R.id.txt_platform, "$platformName • oferta")
         views.setTextViewText(R.id.txt_grade, gradeLabel)
         views.setTextColor(R.id.txt_grade, gradeColor)
 

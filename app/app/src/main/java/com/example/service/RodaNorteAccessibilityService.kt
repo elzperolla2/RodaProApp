@@ -82,6 +82,12 @@ class RodaNorteAccessibilityService : AccessibilityService() {
 
     /** Throttle por plataforma (nao global). */
     private val lastProcessedAtByPlatform = mutableMapOf<String, Long>()
+    /**
+     * Ultima varredura completa da arvore por package. Eventos de conteudo
+     * (mapa, cronometro, animacao) chegam em rajada; sem esse teto cada um
+     * custava uma varredura inteira da tela e travava o aparelho.
+     */
+    private val lastTreeReadAtByPackage = mutableMapOf<String, Long>()
     /** Dedupe por assinatura de oferta (nao global). */
     private val offerSignatureTimestamps = mutableMapOf<String, Long>()
     /**
@@ -151,7 +157,45 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         return selected.isEmpty() || selected.contains(platformId.lowercase())
     }
 
+    /**
+     * Só estes eventos podem anunciar oferta nova. Scroll, foco, hover e
+     * clique nunca mudam o card da oferta e custavam uma varredura completa.
+     */
+    private fun isOfferEventType(type: Int): Boolean = when (type) {
+        AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+        AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+        AccessibilityEvent.TYPE_WINDOWS_CHANGED,
+        AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED,
+        AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> true
+        else -> false
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val eventType = event?.eventType ?: return
+        val eventPkg = event.packageName?.toString().orEmpty()
+        // Eventos do proprio RodaNorte (card do semaforo, bolha, barra de
+        // progresso animada) nao trazem oferta. Lia-los disparava uma varredura
+        // completa da arvore do app de corrida a cada frame da animacao, o que
+        // travava o aparelho justamente com o robo ligado.
+        if (eventPkg == packageName) return
+        // Tipos que nunca anunciam uma oferta nova (scroll, foco, hover,
+        // clique) saem antes de qualquer leitura da arvore.
+        if (!isOfferEventType(eventType)) return
+        // Rajadas de CONTENT_CHANGED (mapa, cronometro, progresso) chegam
+        // dezenas de vezes por segundo. Le no maximo a cada 250 ms; quando o
+        // proprio evento ja traz "R$" + distancia, processa na hora, e o
+        // settle de 150 ms continua lendo a tela de qualquer forma.
+        val now = System.currentTimeMillis()
+        val eventTexts = event?.text?.mapNotNull { it?.toString() } ?: emptyList()
+        val eventHasSignal = hasOfferSignal(eventTexts) || hasQuickOfferSignal(eventTexts)
+        val isWindowEvent = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+            eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
+        if (!eventHasSignal && !isWindowEvent) {
+            val lastReadAt = lastTreeReadAtByPackage[eventPkg] ?: 0L
+            if (now - lastReadAt < TREE_READ_INTERVAL_MS) return
+            lastTreeReadAtByPackage[eventPkg] = now
+        }
         val rawRoot = rootInActiveWindow ?: return
         // A fonte da verdade e a janela ATIVA, nao o pacote do evento: um
         // evento de notificacao da plataforma chega com o pacote dela, mas o
@@ -165,7 +209,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         if (rootSpec != null && !isCandidateSpec(rootSpec) && !isMonitoredNow(rootSpec.id)) {
             return
         }
-        val now = System.currentTimeMillis()
         if (rootPkg == MAPS_PACKAGE) {
             lastMapsForegroundAt = now
         } else if (
@@ -185,8 +228,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         (application as? RodaNorteApp)?.container?.robotRuntimeController
             ?.setMapsForeground(lastMapsForegroundAt > 0L)
         val isNotificationEvent =
-            event?.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
-        val eventPkg = event?.packageName?.toString().orEmpty()
+            eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
         if (!OfferWindowPolicy.shouldReadOffer(
                 isNotificationEvent = isNotificationEvent,
                 activeWindowPackage = rootPkg,
@@ -639,6 +681,19 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                                 )
                                             }
                                         }
+                                        // A notificação também recebe a
+                                        // distância estimada, sem alertar de
+                                        // novo (é a mesma oferta).
+                                        scope.launch {
+                                            runCatching {
+                                                RideOfferNotifier.notifyOffer(
+                                                    this@RodaNorteAccessibilityService,
+                                                    spec.name,
+                                                    updatedOutcome,
+                                                    silentUpdate = true
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -805,10 +860,10 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             )
                             mainHandler.post {
                                 // Corrida já aceita: o card de oferta não deve
-                                // reaparecer nem gerar nova notificação. Fecha
-                                // o card atual e limpa a notificação da oferta.
+                                // reaparecer. A notificação permanece como
+                                // registro da última oferta (o motorista ainda
+                                // usa os atalhos de embarque/destino).
                                 RodaNorteOverlayService.dismissIfShowing(this@RodaNorteAccessibilityService)
-                                RideOfferNotifier.cancel(this@RodaNorteAccessibilityService)
                             }
                             container.driverRepository.rememberBairrosAsync(
                                 chosenOutcome.offer.originText,
@@ -1142,6 +1197,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     etaEstimated = offer.etaEstimated,
                     action = "CARD_FALHOU",
                     reason = "Notificação exibida como card de reserva: $reason" +
+                        " • ${RideOfferNotifier.availability(this)}" +
                         offerDiagnostics(offer)
                 )
                 // Reforça a notificação para ela "acordar" como card de
@@ -1576,6 +1632,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
 
     companion object {
         const val SETTLE_MS = 150L
+        /** Teto de varredura da árvore por rajada de eventos do mesmo app. */
+        const val TREE_READ_INTERVAL_MS = 250L
         // Releitura rapida: cards que montam em pedacos precisam de uma nova
         // chance logo, nao 300ms depois. 120ms + 240ms cobre o pior caso sem
         // segurar o semaforo.
