@@ -1834,6 +1834,45 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
+    fun `rapidocar card with two addresses keeps pickup and destination`() {
+        val parser = RideTextAndRouteParser()
+        val nodes = listOf(
+            "RápidoCar",
+            "(Motorista)",
+            "R$ 16,11",
+            "4,9 km (R$ 3,29/km)",
+            "9 min (R$ 1,62/min)",
+            "2,4 km (4 min)",
+            "R. Uruguaí, 1642 - Mario Andreazza, Ji-Paraná - RO, 76913-078, Brasil",
+            "2,5 km (5 min)",
+            "Rua Camaçari - Jorge Teixeira de Oliveira, Ji-Paraná - RO",
+            "ACEITAR (12)"
+        )
+        val offer = parser.parseNodes(nodes, "br.com.devbase.rapidocar.prestador")
+        assertNotNull(offer)
+        assertTrue("origin='${offer!!.originText}'", offer.originText.contains("Uruguaí", ignoreCase = true))
+        assertTrue("dest='${offer.destinationText}'", offer.destinationText.contains("Camaçari", ignoreCase = true))
+
+        // Alguns aparelhos entregam distância e endereço no mesmo nó.
+        val combined = parser.parseNodes(
+            listOf(
+                "RápidoCar",
+                "(Motorista)",
+                "R$ 16,11",
+                "4,9 km (R$ 3,29/km)",
+                "9 min (R$ 1,62/min)",
+                "2,4 km (4 min)\nR. Uruguaí, 1642 - Mario Andreazza, Ji-Paraná - RO, 76913-078, Brasil",
+                "2,5 km (5 min)\nRua Camaçari - Jorge Teixeira de Oliveira, Ji-Paraná - RO",
+                "ACEITAR (12)"
+            ),
+            "br.com.devbase.rapidocar.prestador"
+        )
+        assertNotNull(combined)
+        assertTrue("origin='${combined!!.originText}'", combined.originText.contains("Uruguaí", ignoreCase = true))
+        assertTrue("dest='${combined.destinationText}'", combined.destinationText.contains("Camaçari", ignoreCase = true))
+    }
+
+    @Test
     fun `rapidocar recover pickup from summary when accessibility misses the origin line`() {
         val parser = RideTextAndRouteParser()
         val engine = RideEvaluationEngine()

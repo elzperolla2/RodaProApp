@@ -708,6 +708,8 @@ class RideTextAndRouteParser {
     private fun isLikelyStreetAddress(line: String): Boolean {
         val trimmed = line.trim()
         if (trimmed.length < 10) return false
+        // "2,4 km (4 min)" tem vírgula decimal, mas é distância, não rua.
+        if (isDistanceOnly(trimmed)) return false
         val l = trimmed.lowercase()
         if (MONEY_REGEX.containsMatchIn(l) || CURRENCY_TOKEN_REGEX.matches(l) || BARE_MONEY_REGEX.matches(l)) {
             return false
