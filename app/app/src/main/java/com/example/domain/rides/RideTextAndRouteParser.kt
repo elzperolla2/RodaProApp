@@ -657,15 +657,18 @@ class RideTextAndRouteParser {
             val lower = line.lowercase()
             when {
                 lower.startsWith("origem:") || lower.startsWith("de:") || lower.startsWith("embarque:") -> {
-                    origin = line.substringAfter(":").trim()
+                    val value = line.substringAfter(":").trim()
+                    // "Embarque: 3,2 km (6 min)" é distância, não endereço.
+                    if (!isDistanceOnly(value)) origin = value
                 }
                 lower.startsWith("destino:") || lower.startsWith("para:") || lower.startsWith("desembarque:") -> {
-                    destination = line.substringAfter(":").trim()
+                    val value = line.substringAfter(":").trim()
+                    if (!isDistanceOnly(value)) destination = value
                 }
             }
         }
 
-        if (origin.isNotBlank() || destination.isNotBlank()) {
+        if (origin.isNotBlank() && destination.isNotBlank()) {
             return origin to destination
         }
 
@@ -686,13 +689,20 @@ class RideTextAndRouteParser {
         if (anchored.size >= 2) {
             return anchored[0] to anchored[1]
         }
+        if (anchored.size == 1) {
+            if (origin.isBlank()) origin = anchored[0]
+            else if (destination.isBlank()) destination = anchored[0]
+        }
 
         val addressCandidates = lines.filter { isLikelyStreetAddress(it) }
-        return when {
-            addressCandidates.size >= 2 -> addressCandidates[0] to addressCandidates[1]
-            addressCandidates.size == 1 -> "" to addressCandidates[0]
-            else -> "" to ""
+        if (addressCandidates.size >= 2) {
+            if (origin.isBlank()) origin = addressCandidates[0]
+            if (destination.isBlank()) destination = addressCandidates.last()
+        } else if (addressCandidates.size == 1) {
+            if (origin.isBlank()) origin = addressCandidates[0]
+            else if (destination.isBlank()) destination = addressCandidates[0]
         }
+        return origin to destination
     }
 
     private fun isLikelyStreetAddress(line: String): Boolean {
@@ -727,6 +737,19 @@ class RideTextAndRouteParser {
      * condomínio) sem o prefixo "Rua/Av." e sem número. Eles só entram quando
      * a linha veio ancorada por distância/tempo, o que reduz falso positivo.
      */
+    private fun isDistanceOnly(value: String): Boolean {
+        val text = value.trim()
+        if (text.isEmpty()) return true
+        return Regex(
+            """^[\d.,]+\s*(km|m|metros?)\s*(\(\s*\d+\s*min(?:utos?)?\s*\))?$""",
+            RegexOption.IGNORE_CASE
+        ).matches(text) ||
+            Regex(
+                """^\(\s*[\d.,]+\s*(km|m|metros?)\s*\)$""",
+                RegexOption.IGNORE_CASE
+            ).matches(text)
+    }
+
     private fun isLikelyPlaceAddress(line: String): Boolean {
         val trimmed = line.trim()
         if (trimmed.length !in 6..70) return false

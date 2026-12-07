@@ -1873,7 +1873,7 @@ class RodaNorteDomainUnitTests {
         // 7 km de deslocamento nao pode ser aceito automaticamente.
         assertFalse(evaluation.autoAcceptApproved)
         assertTrue(evaluation.autoAcceptReason.contains("deslocamento", ignoreCase = true))
-        assertTrue(evaluation.rentabilityScore < 60)
+        assertTrue(evaluation.rentabilityScore < 65)
     }
 
     @Test

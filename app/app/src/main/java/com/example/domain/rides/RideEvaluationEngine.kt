@@ -631,7 +631,8 @@ class RideEvaluationEngine {
         val badKm = config.badPerKmBrl.coerceIn(0.0, targetKm)
         val targetHour = config.targetPerHourBrl.coerceAtLeast(1.0)
         val idealNetPerKm = (extraKm - costPerKmBrl).coerceAtLeast(0.10)
-        val perKmPoints = (30.0 * (netPerKm / idealNetPerKm).coerceIn(0.0, 1.0)).roundToInt()
+        // Pesos oficiais: 25/20/20/15/10/10.
+        val perKmPoints = (25.0 * (netPerKm / idealNetPerKm).coerceIn(0.0, 1.0)).roundToInt()
         val hourTarget = (targetHour * 1.4).coerceAtLeast(1.0)
         val perHourPoints = (20.0 * (netPerHour / hourTarget).coerceIn(0.0, 1.0)).roundToInt()
         val profitTarget = (config.minProfitPerRideBrl * 2.0).coerceAtLeast(1.0)
@@ -654,15 +655,15 @@ class RideEvaluationEngine {
         // Tempo total: 10 pontos até 20 min; zero a partir de 90 min.
         val timePoints = (10.0 * ((90.0 - safeMinutes) / 70.0).coerceIn(0.0, 1.0)).roundToInt()
         val marginTarget = config.targetProfitMarginPercent.coerceAtLeast(1.0)
-        val marginPoints = (5.0 * (marginPct / marginTarget).coerceIn(0.0, 1.0)).roundToInt()
+        val marginPoints = (10.0 * (marginPct / marginTarget).coerceIn(0.0, 1.0)).roundToInt()
 
         val breakdown = RideScoreBreakdown(
-            perKm = perKmPoints.coerceIn(0, 30),
+            perKm = perKmPoints.coerceIn(0, 25),
             perHour = perHourPoints.coerceIn(0, 20),
             netProfit = netProfitPoints.coerceIn(0, 20),
             pickup = pickupPoints,
             totalTime = timePoints.coerceIn(0, 10),
-            margin = marginPoints.coerceIn(0, 5)
+            margin = marginPoints.coerceIn(0, 10)
         )
         val score = breakdown.total()
 

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Traffic
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
@@ -413,7 +414,9 @@ internal fun RideDetailsBottomSheet(
         0.0
     }
     val touched = ride.rideState == RideRecordState.TOCADA.name
-    val origin = cleanAddress(ride.originText).ifBlank {
+    val rawOrigin = cleanAddress(ride.originText)
+    val originMapQuery = rawOrigin.takeIf { it.isNotBlank() && !isDistanceOnlyAddress(it) }
+    val origin = rawOrigin.ifBlank {
         ride.originNeighborhood.takeIf { it.isNotBlank() }?.let { "Bairro $it" }
             ?: if (ride.pickupDistanceKm > 0.0) {
                 "Embarque a ${RodaFormatters.km(ride.pickupDistanceKm)} • endereço não exibido pela plataforma"
@@ -619,7 +622,8 @@ internal fun RideDetailsBottomSheet(
                     RouteLine(
                         dotColor = ProfitGreen,
                         label = "Embarque:",
-                        address = origin
+                        address = origin,
+                        mapQuery = originMapQuery
                     )
                     RouteLine(
                         dotColor = AlertRed,
@@ -736,7 +740,7 @@ private fun DetailVerdictPill(grade: SemaphoreGrade, accent: Color) {
         SemaphoreGrade.EXTRAORDINARIA -> "EXTRAORDINÁRIA"
         SemaphoreGrade.OTIMA -> "EXCELENTE • COMPENSA"
         SemaphoreGrade.BOA -> "BOA • COMPENSA"
-        SemaphoreGrade.MEDIA -> "ATENÇÃO"
+        SemaphoreGrade.MEDIA -> "MÉDIA • ATENÇÃO"
         SemaphoreGrade.RUIM -> "RUIM"
         SemaphoreGrade.CATASTROFE -> "PÉSSIMA"
     }
@@ -792,7 +796,8 @@ private fun MetricCell(
 private fun RouteLine(
     dotColor: Color,
     label: String,
-    address: String
+    address: String,
+    mapQuery: String? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -811,11 +816,25 @@ private fun RouteLine(
                 fontWeight = FontWeight.Bold,
                 color = dotColor
             )
-            Text(
-                text = address,
-                fontSize = 12.sp,
-                color = TextPrimary
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (mapQuery != null) {
+                    val context = LocalContext.current
+                    Icon(
+                        imageVector = Icons.Filled.Map,
+                        contentDescription = "Abrir embarque no Maps",
+                        tint = ProfitGreen,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clickable { openAddressOnMap(context, mapQuery) }
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
+                Text(
+                    text = address,
+                    fontSize = 12.sp,
+                    color = TextPrimary
+                )
+            }
         }
     }
 }
@@ -937,6 +956,31 @@ private fun perKmLabel(perKm: Double?): String =
 
 private fun brlPlain(value: Double): String =
     String.format(Locale("pt", "BR"), "R$ %.2f", value).replace('.', ',')
+
+private fun isDistanceOnlyAddress(value: String): Boolean {
+    val text = value.trim()
+    if (text.isEmpty()) return true
+    return Regex(
+        """^[\d.,]+\s*(km|m|metros?)\s*(\(\s*\d+\s*min(?:utos?)?\s*\))?$""",
+        RegexOption.IGNORE_CASE
+    ).matches(text)
+}
+
+private fun openAddressOnMap(context: Context, query: String) {
+    val uri = Uri.parse(
+        "https://www.google.com/maps/search/?api=1&query=" + Uri.encode(query.trim())
+    )
+    val maps = Intent(Intent.ACTION_VIEW, uri).apply {
+        setPackage("com.google.android.apps.maps")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    if (runCatching { context.startActivity(maps); true }.getOrDefault(false)) return
+    runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, uri).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        )
+    }
+}
 
 private fun openFullRoute(context: Context, origin: String, destination: String) {
     val dest = destination.trim()

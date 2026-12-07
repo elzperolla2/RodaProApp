@@ -52,12 +52,12 @@ ainda não é o repasse. Assim nenhuma taxa é descontada duas vezes.
 
 | Critério | Pontos | Como é medido |
 |---|---:|---|
-| Rentabilidade por km | 30 | `lucro_por_km / (valor_extraordinário_por_km - custo_por_km)` |
+| Rentabilidade por km | 25 | `lucro_por_km / (valor_extraordinário_por_km - custo_por_km)` |
 | Ganho por hora | 20 | `lucro_por_hora / (meta_hora * 1,4)` |
 | Lucro líquido estimado | 20 | `lucro_estimado / (lucro_mínimo_corrida * 2)` |
 | Distância e tempo de embarque | 15 | 7,5 para distância + 7,5 para tempo |
 | Tempo total da corrida | 10 | 10 pontos até 20 min; zero a partir de 90 min |
-| Margem de lucro | 5 | `margem / margem_desejada` |
+| Margem de lucro | 10 | `margem / margem_desejada` |
 
 Cada componente é limitado ao peso máximo. A soma é limitada a 100.
 
