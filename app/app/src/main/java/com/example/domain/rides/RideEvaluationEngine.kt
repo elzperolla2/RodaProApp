@@ -178,6 +178,11 @@ data class RideEvaluationConfig(
     val badPerHourBrl: Double = 30.0,
     /** Tempo máximo aceitável para chegar ao embarque. */
     val maxPickupMinutes: Int = 10,
+    /**
+     * Velocidade média usada para estimar o tempo total pela distância (km/h).
+     * Vale para todas as plataformas; 0 desliga e volta a usar o tempo do card.
+     */
+    val estimatedTimeSpeedKmh: Double = 30.0,
     /** Lucro líquido mínimo esperado por corrida. */
     val minProfitPerRideBrl: Double = 5.0,
     /** Horas trabalhadas por dia, usadas para ratear o custo fixo. */
@@ -303,6 +308,8 @@ data class RideEvaluationResult(
     val pickupMinutes: Int = 0,
     val tripMinutes: Int = 0,
     val totalMinutes: Int = 0,
+    /** true quando o tempo total foi estimado pela distância (regra única). */
+    val timeEstimated: Boolean = false,
     val fuelCostBrl: Double = 0.0,
     val variableCostBrl: Double = 0.0,
     val fixedCostBrl: Double = 0.0,
@@ -433,22 +440,33 @@ class RideEvaluationEngine {
         val totalKm = (offer.tripDistanceKm + offer.pickupDistanceKm).coerceAtLeast(0.0)
         val hasDistance = totalKm > 0.0
 
-        // O parser já soma o embarque e a viagem em durationMinutes. Quando o
-        // card informa o tempo do embarque, usamos esse valor; senão ele é
-        // estimado pela distância a 30 km/h e a avaliação fica marcada como
-        // estimada (nunca inventamos um valor exato).
-        val estimatedPickupMinutes = estimateMinutes(offer.pickupDistanceKm)
-        val pickupMinutes = offer.pickupDurationMinutes.takeIf { it > 0 }
-            ?: estimatedPickupMinutes
-        var timeEstimated = offer.etaEstimated || offer.pickupDurationMinutes <= 0
-        var totalMinutes = offer.durationMinutes.coerceAtLeast(0)
+        // Regra única de tempo para TODAS as plataformas: como os cards informam
+        // o tempo de formas diferentes (às vezes só a viagem, às vezes com
+        // trânsito), o cálculo usa a distância a uma velocidade média fixa.
+        // Assim o R$/h fica comparável entre os apps e não depende da API do
+        // Google. Quando não há distância, cai no tempo do card.
+        val speedKmh = config.estimatedTimeSpeedKmh.coerceIn(0.0, 80.0)
+        val useDistanceTime = hasDistance && speedKmh > 0.0
+
+        val estimatedPickupMinutes = estimateMinutes(offer.pickupDistanceKm, speedKmh)
+        val pickupMinutes = if (useDistanceTime) {
+            estimatedPickupMinutes
+        } else {
+            offer.pickupDurationMinutes.takeIf { it > 0 } ?: estimatedPickupMinutes
+        }
+        var timeEstimated = useDistanceTime || offer.etaEstimated || offer.pickupDurationMinutes <= 0
+        var totalMinutes = if (useDistanceTime) {
+            estimateMinutes(totalKm, speedKmh)
+        } else {
+            offer.durationMinutes.coerceAtLeast(0)
+        }
         if (totalMinutes <= 0 && hasDistance) {
-            totalMinutes = estimateMinutes(totalKm)
+            totalMinutes = estimateMinutes(totalKm, speedKmh)
             timeEstimated = true
         }
         var tripMinutes = (totalMinutes - pickupMinutes).coerceAtLeast(0)
         if (tripMinutes <= 0 && offer.tripDistanceKm > 0.0) {
-            tripMinutes = estimateMinutes(offer.tripDistanceKm)
+            tripMinutes = estimateMinutes(offer.tripDistanceKm, speedKmh)
             if (totalMinutes <= 0) totalMinutes = pickupMinutes + tripMinutes
             timeEstimated = true
         }
@@ -590,6 +608,7 @@ class RideEvaluationEngine {
             pickupMinutes = pickupMinutes,
             tripMinutes = tripMinutes,
             totalMinutes = totalMinutes,
+            timeEstimated = timeEstimated,
             fuelCostBrl = fuelCost,
             variableCostBrl = variableCost,
             fixedCostBrl = fixedCost,
@@ -600,9 +619,9 @@ class RideEvaluationEngine {
         )
     }
 
-    private fun estimateMinutes(km: Double): Int {
-        if (km <= 0.0 || !km.isFinite()) return 0
-        return kotlin.math.ceil(km * 60.0 / 30.0).toInt().coerceAtLeast(1)
+    private fun estimateMinutes(km: Double, speedKmh: Double = 30.0): Int {
+        if (km <= 0.0 || !km.isFinite() || speedKmh <= 0.0) return 0
+        return kotlin.math.ceil(km * 60.0 / speedKmh).toInt().coerceAtLeast(1)
     }
 
     /**

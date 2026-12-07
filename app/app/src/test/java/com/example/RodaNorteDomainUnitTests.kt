@@ -1826,6 +1826,51 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
+    fun `time is standardized by distance for every platform`() {
+        val engine = RideEvaluationEngine()
+        val config = RideEvaluationConfig(
+            includeFuelCost = false,
+            includeMaintenanceCost = false,
+            includeFixedCost = false
+        )
+        // Mesma distância, tempos de card bem diferentes (10 e 60 min).
+        val laMove = ParsedRideOffer(
+            platform = RidePlatform.LAMOVE,
+            fareBrl = 30.0,
+            pickupDistanceKm = 1.0,
+            tripDistanceKm = 9.0,
+            durationMinutes = 10,
+            originText = "Rua A",
+            destinationText = "Rua B"
+        )
+        val uber = ParsedRideOffer(
+            platform = RidePlatform.UBER,
+            fareBrl = 30.0,
+            pickupDistanceKm = 1.0,
+            tripDistanceKm = 9.0,
+            durationMinutes = 60,
+            originText = "Rua A",
+            destinationText = "Rua B"
+        )
+        val laMoveEval = engine.evaluateOffer(laMove, config, 0.0, 0.0, 0.0, emptyList())
+        val uberEval = engine.evaluateOffer(uber, config, 0.0, 0.0, 0.0, emptyList())
+
+        // 10 km a 30 km/h = 20 min, independentemente do tempo do card.
+        assertEquals(20, laMoveEval.totalMinutes)
+        assertEquals(20, uberEval.totalMinutes)
+        assertTrue(laMoveEval.timeEstimated)
+        assertEquals(laMoveEval.earningsPerHour, uberEval.earningsPerHour, 0.01)
+
+        // Com a regra desligada (0 km/h), volta a usar o tempo do card.
+        val legacy = engine.evaluateOffer(
+            uber,
+            config.copy(estimatedTimeSpeedKmh = 0.0),
+            0.0, 0.0, 0.0, emptyList()
+        )
+        assertEquals(60, legacy.totalMinutes)
+    }
+
+    @Test
     fun `three anti-false-positive gates block post-accept and home screens while allowing valid offer cards`() {
         val parser = RideTextAndRouteParser()
 
@@ -2106,7 +2151,11 @@ class RodaNorteDomainUnitTests {
         assertEquals(20.31, evaluation.estimatedNetProfitBrl, 0.01)
         assertEquals(70.7, evaluation.profitMarginPercent, 0.5)
         assertEquals(2.39, evaluation.earningsPerKm, 0.01)
-        assertEquals(101.4, evaluation.earningsPerHour, 0.5)
+        // Tempo padronizado pela distância a 30 km/h: 12,03 km -> 25 min
+        // (antes o card dizia 17 min). O R$/h bruto acompanha esse tempo.
+        assertEquals(25, evaluation.totalMinutes)
+        assertTrue(evaluation.timeEstimated)
+        assertEquals(69.0, evaluation.earningsPerHour, 0.5)
     }
 
     @Test

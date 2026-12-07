@@ -915,7 +915,8 @@ class RodaNorteOverlayService : Service() {
                 putExtra(EXTRA_COST_BRL, outcome.evaluation.estimatedCostBrl)
                 putExtra(EXTRA_COST_PER_KM, outcome.evaluation.costPerKmBrl)
                 putExtra(EXTRA_DISTANCE_KM, outcome.evaluation.totalDistanceKm)
-                putExtra(EXTRA_DURATION_MIN, outcome.offer.durationMinutes)
+                // Mostra o mesmo tempo usado no R$/h (estimado pela distância).
+                putExtra(EXTRA_DURATION_MIN, outcome.evaluation.totalMinutes)
                 putExtra(EXTRA_ROUTE, routeSummary)
                 putExtra(EXTRA_NEIGHBORHOOD, neighborhoodSummary)
                 putExtra(EXTRA_GRADE, outcome.evaluation.semaphoreGrade.name)
@@ -933,7 +934,7 @@ class RodaNorteOverlayService : Service() {
                 putExtra(EXTRA_PICKUP_KM, outcome.offer.pickupDistanceKm)
                 putExtra(EXTRA_SCORE, outcome.evaluation.rentabilityScore)
                 putExtra(EXTRA_RETURN_POTENTIAL, outcome.evaluation.returnPotentialLabel)
-                putExtra(EXTRA_ETA_ESTIMATED, outcome.offer.etaEstimated)
+                putExtra(EXTRA_ETA_ESTIMATED, outcome.evaluation.timeEstimated)
                 outcome.evaluation.smartAlertMessage?.let { putExtra(EXTRA_SMART_ALERT, it) }
             }
             return startCompat(context, intent)

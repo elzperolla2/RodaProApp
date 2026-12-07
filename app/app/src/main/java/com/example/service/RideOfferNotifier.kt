@@ -89,7 +89,11 @@ object RideOfferNotifier {
             "—"
         }
         val timeLabel = if (evaluation.totalMinutes > 0) {
-            "${evaluation.totalMinutes} min"
+            if (evaluation.timeEstimated) {
+                "~${evaluation.totalMinutes} min"
+            } else {
+                "${evaluation.totalMinutes} min"
+            }
         } else {
             "—"
         }

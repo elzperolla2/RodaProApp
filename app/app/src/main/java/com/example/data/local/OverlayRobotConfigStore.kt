@@ -86,6 +86,7 @@ class OverlayRobotConfigStore(private val context: Context) {
         val ROBOT_BLOCK_UNKNOWN_NEIGHBORHOOD = booleanPreferencesKey("robot_block_unknown_neighborhood")
         val ROBOT_REQUIRE_COMPLETE_DATA = booleanPreferencesKey("robot_require_complete_data")
         val MAX_PICKUP_MINUTES = intPreferencesKey("max_pickup_minutes")
+        val ESTIMATED_TIME_SPEED_KMH = doublePreferencesKey("estimated_time_speed_kmh")
         val MIN_PROFIT_PER_RIDE = doublePreferencesKey("min_profit_per_ride")
         val HOURS_WORKED_PER_DAY = intPreferencesKey("hours_worked_per_day")
         val OTHER_VARIABLE_COST_PER_KM = doublePreferencesKey("other_variable_cost_per_km")
@@ -188,6 +189,8 @@ class OverlayRobotConfigStore(private val context: Context) {
             robotBlockUnknownNeighborhood = p[Keys.ROBOT_BLOCK_UNKNOWN_NEIGHBORHOOD] ?: false,
             robotRequireCompleteOfferData = p[Keys.ROBOT_REQUIRE_COMPLETE_DATA] ?: true,
             maxPickupMinutes = (p[Keys.MAX_PICKUP_MINUTES] ?: 10).coerceIn(1, 60),
+            estimatedTimeSpeedKmh = (p[Keys.ESTIMATED_TIME_SPEED_KMH] ?: 30.0)
+                .coerceIn(0.0, 80.0),
             minProfitPerRideBrl = (p[Keys.MIN_PROFIT_PER_RIDE] ?: 5.0).coerceIn(0.0, 200.0),
             hoursWorkedPerDay = (p[Keys.HOURS_WORKED_PER_DAY] ?: 8).coerceIn(1, 24),
             otherVariableCostPerKmBrl = (p[Keys.OTHER_VARIABLE_COST_PER_KM] ?: 0.0).coerceIn(0.0, 10.0),
@@ -274,6 +277,7 @@ class OverlayRobotConfigStore(private val context: Context) {
             p[Keys.ROBOT_BLOCK_UNKNOWN_NEIGHBORHOOD] = next.robotBlockUnknownNeighborhood
             p[Keys.ROBOT_REQUIRE_COMPLETE_DATA] = next.robotRequireCompleteOfferData
             p[Keys.MAX_PICKUP_MINUTES] = next.maxPickupMinutes.coerceIn(1, 60)
+            p[Keys.ESTIMATED_TIME_SPEED_KMH] = next.estimatedTimeSpeedKmh.coerceIn(0.0, 80.0)
             p[Keys.MIN_PROFIT_PER_RIDE] = next.minProfitPerRideBrl.coerceIn(0.0, 200.0)
             p[Keys.HOURS_WORKED_PER_DAY] = next.hoursWorkedPerDay.coerceIn(1, 24)
             p[Keys.OTHER_VARIABLE_COST_PER_KM] = next.otherVariableCostPerKmBrl.coerceIn(0.0, 10.0)

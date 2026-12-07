@@ -689,7 +689,9 @@ class DriverOperationsRepository(
             platformFeeAmount = 0.0,
             netPlatformAmount = offer.fareBrl,
             distanceKm = offer.tripDistanceKm,
-            durationMinutes = offer.durationMinutes,
+            // Guarda o mesmo tempo usado na avaliação (estimado pela
+            // distância), para o histórico mostrar o mesmo R$/h do card.
+            durationMinutes = evaluation.totalMinutes,
             captureSource = CaptureSource.AUTO_CAPTURE.name,
             estimatedCostBrl = evaluation.estimatedCostBrl,
             estimatedNetProfitBrl = evaluation.estimatedNetProfitBrl,

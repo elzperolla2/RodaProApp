@@ -211,6 +211,9 @@ fun SettingsCostsAndEvaluationPage(
     var maxPickupMinutes by rememberSaveable(config) {
         mutableStateOf(config.maxPickupMinutes.toString())
     }
+    var estimatedSpeed by rememberSaveable(config) {
+        mutableStateOf(evalInput(config.estimatedTimeSpeedKmh, 0))
+    }
     var maxPickupKm by rememberSaveable(config) {
         mutableStateOf(evalInput(config.robotMaxPickupKm, 1))
     }
@@ -238,7 +241,6 @@ fun SettingsCostsAndEvaluationPage(
     var previewFare by rememberSaveable { mutableStateOf("22,00") }
     var previewPickupKm by rememberSaveable { mutableStateOf("1,2") }
     var previewTripKm by rememberSaveable { mutableStateOf("6,0") }
-    var previewMinutes by rememberSaveable { mutableStateOf("18") }
 
     val days = (workDays.toIntOrNull() ?: 26).coerceIn(1, 31)
     val hours = (hoursPerDay.toIntOrNull() ?: 8).coerceIn(1, 24)
@@ -267,6 +269,7 @@ fun SettingsCostsAndEvaluationPage(
     fun safeMinProfit(): Double = parseEvalNumber(minProfitPerRide).coerceIn(0.0, 200.0)
     fun safeMaxPickupKm(): Double = parseEvalNumber(maxPickupKm).coerceIn(0.1, 30.0)
     fun safeMaxPickupMinutes(): Int = (maxPickupMinutes.toIntOrNull() ?: 10).coerceIn(1, 60)
+    fun safeEstimatedSpeed(): Double = parseEvalNumber(estimatedSpeed).coerceIn(10.0, 80.0)
 
     fun draftConfig(base: RideEvaluationConfig = config): RideEvaluationConfig = base.copy(
         targetPerKmBrl = safeTargetKm(),
@@ -274,6 +277,7 @@ fun SettingsCostsAndEvaluationPage(
         greatPerKmBrl = safeGreatKm(),
         targetPerHourBrl = safePerHour(),
         maxPickupMinutes = safeMaxPickupMinutes(),
+        estimatedTimeSpeedKmh = safeEstimatedSpeed(),
         robotMaxPickupKm = safeMaxPickupKm(),
         minProfitPerRideBrl = safeMinProfit(),
         targetProfitMarginPercent = safeMargin(),
@@ -290,20 +294,25 @@ fun SettingsCostsAndEvaluationPage(
     )
 
     val previewConfig = draftConfig(config)
+    val previewEstimatedMinutes = run {
+        val km = parseEvalNumber(previewPickupKm).coerceIn(0.0, 100.0) +
+            parseEvalNumber(previewTripKm).coerceIn(0.0, 500.0)
+        if (km <= 0.0) 0 else kotlin.math.ceil(km * 60.0 / safeEstimatedSpeed()).toInt()
+    }
     val previewResult: RideEvaluationResult = remember(
-        previewFare, previewPickupKm, previewTripKm, previewMinutes,
+        previewFare, previewPickupKm, previewTripKm,
         previewConfig, variablePerKm, fixedPerHour
     ) {
         val pickupKm = parseEvalNumber(previewPickupKm).coerceIn(0.0, 100.0)
         val tripKm = parseEvalNumber(previewTripKm).coerceIn(0.0, 500.0)
-        val minutes = (previewMinutes.toIntOrNull() ?: 0).coerceIn(0, 600)
         RideEvaluationEngine().evaluateOffer(
             offer = ParsedRideOffer(
                 platform = com.example.data.local.RidePlatform.UBER,
                 fareBrl = parseEvalNumber(previewFare).coerceIn(0.0, 5000.0),
                 pickupDistanceKm = pickupKm,
                 tripDistanceKm = tripKm,
-                durationMinutes = minutes,
+                // O tempo é estimado pela distância dentro do motor.
+                durationMinutes = 0,
                 originText = "Embarque da prévia",
                 destinationText = "Destino da prévia"
             ),
@@ -711,6 +720,23 @@ fun SettingsCostsAndEvaluationPage(
                             color = TextMuted
                         )
                     }
+
+                    EvalSection("TEMPO ESTIMADO") {
+                        EvalNumberField(
+                            label = "Velocidade média para estimar o tempo (km/h)",
+                            value = estimatedSpeed,
+                            onValueChange = { estimatedSpeed = it },
+                            placeholder = "30",
+                            digits = 0,
+                            testTag = "evaluation_estimated_speed",
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            "O tempo total é calculado por distância ÷ velocidade, igual para todas as plataformas. O tempo do card não entra na conta.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextMuted
+                        )
+                    }
                 }
 
                 EvalTab.PREFERENCES -> {
@@ -808,15 +834,18 @@ fun SettingsCostsAndEvaluationPage(
                                 testTag = "evaluation_preview_trip",
                                 modifier = Modifier.weight(1f)
                             )
-                            EvalNumberField(
-                                label = "Tempo total (min)",
-                                value = previewMinutes,
-                                onValueChange = { previewMinutes = it.filter { ch -> ch.isDigit() }.take(3) },
-                                placeholder = "18",
-                                keyboardType = KeyboardType.Number,
-                                testTag = "evaluation_preview_minutes",
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "Tempo estimado",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted
+                                )
+                                Text(
+                                    "~${previewEstimatedMinutes} min (${safeEstimatedSpeed().toInt()} km/h)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextPrimary
+                                )
+                            }
                         }
                         PreviewResultCard(result = previewResult)
                     }
