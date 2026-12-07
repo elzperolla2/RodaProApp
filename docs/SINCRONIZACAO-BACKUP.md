@@ -91,11 +91,14 @@ As corridas REGISTRADAS permanecem no histórico e alimentam o financeiro.
 
 1. Login concluído.
 2. O app consulta `GET /api/v1/backup`.
-3. Se o banco local estiver vazio (reinstalação), o snapshot é gravado em uma
+3. Se a conta ainda não tem snapshot (contas antigas), o servidor monta um
+   snapshot de recuperação a partir de `rides` REGISTRADAS, `journeys` e
+   `fuelings`. Ofertas TOCADAS ficam fora e continuam na base de aprendizado.
+4. Se o banco local estiver vazio (reinstalação), o snapshot é gravado em uma
    transação Room.
-4. Configurações são reaplicadas, mas `autoAcceptEnabled` é forçado para
+5. Configurações são reaplicadas, mas `autoAcceptEnabled` é forçado para
    `false`.
-5. Se o banco local já tiver corridas/jornadas/abastecimentos/despesas, a
+6. Se o banco local já tiver corridas/jornadas/abastecimentos/despesas, a
    restauração é ignorada para não duplicar.
 
 ## Limitações e riscos conhecidos

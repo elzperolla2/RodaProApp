@@ -27,11 +27,17 @@
 5. **Backup e restauração**
    - Backup imediato após corrida registrada/aceita e ao sair do app.
    - Snapshot vazio não sobrescreve backup bom.
+   - Se a conta antiga ainda não tem snapshot, o servidor monta um snapshot de
+     recuperação a partir das tabelas canônicas (`rides` REGISTRADAS,
+     `journeys`, `fuelings`) — ofertas TOCADAS não voltam, ficam na base de
+     aprendizado.
    - Restauração testada de ponta a ponta:
      - corrida registrada gerou snapshot de 4.096 bytes (`accepted_ride`);
      - app desinstalado e instalado novamente;
      - login com `teste.emulador` / `Teste1234`;
-     - dados restaurados: **R$ 42,72 e 2 corridas** na Home.
+     - dados restaurados: **R$ 42,72 e 2 corridas** na Home;
+     - segundo teste com snapshot apagado: o servidor gerou recuperação das
+       tabelas canônicas e o app voltou com **R$ 42,72 e 2 corridas**.
 
 ## Testes
 

@@ -5608,6 +5608,110 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         }
       | undefined;
     if (!row) {
+      // Recuperação de contas antigas: se nunca houve snapshot, monta um a
+      // partir das tabelas canônicas do painel. Só corridas REGISTRADAS
+      // entram; ofertas TOCADAS continuam apenas na base de aprendizado.
+      const driverId = req.appUser!.sub;
+      const rides = db
+        .prepare(
+          `SELECT local_id, platform, gross_amount, platform_fee, net_amount,
+                  distance_km, duration_min, pickup_dist_km, origin_text,
+                  destination_text, origin_neighborhood, destination_neighborhood,
+                  destination_risk, quality_rating, auto_accepted, captured_at,
+                  journey_local_id, estimated_cost, net_profit, notes,
+                  capture_source
+             FROM rides
+            WHERE driver_id = ?
+              AND (ride_state = 'REGISTRADA' OR COALESCE(status, 'aceita') = 'aceita')
+            ORDER BY captured_at ASC`
+        )
+        .all(driverId) as Array<Record<string, unknown>>;
+      const journeys = db
+        .prepare(
+          `SELECT local_id, status, start_odometer, end_odometer, distance_km,
+                  started_at, ended_at
+             FROM journeys WHERE driver_id = ? ORDER BY started_at ASC`
+        )
+        .all(driverId) as Array<Record<string, unknown>>;
+      const fuelings = db
+        .prepare(
+          `SELECT local_id, liters, total_paid, price_per_liter, odometer_km,
+                  fuel_type, station_name, is_electric_charge, timestamp_millis
+             FROM fuelings WHERE driver_id = ? ORDER BY timestamp_millis ASC`
+        )
+        .all(driverId) as Array<Record<string, unknown>>;
+      if (rides.length > 0 || journeys.length > 0 || fuelings.length > 0) {
+        const millis = (value: unknown): number => {
+          const parsed = Date.parse(String(value || ''));
+          return Number.isFinite(parsed) ? parsed : Date.now();
+        };
+        const snapshot = {
+          schemaVersion: 1,
+          exportedAtMillis: Date.now(),
+          journeys: journeys.map((j) => ({
+            id: Number(j.local_id || 0),
+            driverId,
+            status: String(j.status || 'FINISHED'),
+            startOdometerKm: Number(j.start_odometer || 0),
+            endOdometerKm: j.end_odometer == null ? null : Number(j.end_odometer),
+            startedAtMillis: millis(j.started_at),
+            endedAtMillis: j.ended_at == null ? null : millis(j.ended_at),
+            distanceKm: Number(j.distance_km || 0),
+            syncStatus: 'SYNCED',
+            distanceSource: 'ODOMETRO'
+          })),
+          rides: rides.map((r) => ({
+            id: Number(r.local_id || 0),
+            driverId,
+            journeyId: r.journey_local_id == null ? null : Number(r.journey_local_id),
+            platform: String(r.platform || 'OUTRA'),
+            grossAmount: Number(r.gross_amount || 0),
+            platformFeeAmount: Number(r.platform_fee || 0),
+            netPlatformAmount: Number(r.net_amount || 0),
+            distanceKm: Number(r.distance_km || 0),
+            durationMinutes: Number(r.duration_min || 0),
+            pickupDistanceKm: Number(r.pickup_dist_km || 0),
+            originText: String(r.origin_text || ''),
+            destinationText: String(r.destination_text || ''),
+            originNeighborhood: String(r.origin_neighborhood || ''),
+            destinationNeighborhood: String(r.destination_neighborhood || ''),
+            destinationRisk: String(r.destination_risk || 'DESCONHECIDO'),
+            qualityRating: String(r.quality_rating || 'MEDIA'),
+            autoAcceptedByRobot: Boolean(r.auto_accepted),
+            estimatedCostBrl: Number(r.estimated_cost || 0),
+            estimatedNetProfitBrl: Number(r.net_profit || 0),
+            notes: String(r.notes || ''),
+            captureSource: String(r.capture_source || 'AUTO_CAPTURE'),
+            rideState: 'REGISTRADA',
+            syncStatus: 'SYNCED',
+            timestampMillis: millis(r.captured_at)
+          })),
+          fuelings: fuelings.map((f) => ({
+            id: Number(f.local_id || 0),
+            driverId,
+            liters: Number(f.liters || 0),
+            totalPaid: Number(f.total_paid || 0),
+            pricePerLiter: Number(f.price_per_liter || 0),
+            odometerKm: f.odometer_km == null ? null : Number(f.odometer_km),
+            fuelType: String(f.fuel_type || 'Gasolina Comum'),
+            stationName: String(f.station_name || ''),
+            timestampMillis: Number(f.timestamp_millis || Date.now()),
+            syncStatus: 'SYNCED',
+            isElectricCharge: Boolean(f.is_electric_charge)
+          })),
+          expenses: [],
+          vehicleProfile: null,
+          neighborhoods: [],
+          config: null
+        };
+        return res.json({
+          schemaVersion: 1,
+          reason: 'server_recovery',
+          snapshot,
+          clientUpdatedAt: 0,
+          updatedAt: new Date().toISOString()
+        });
+      }
       return res.status(404).json({ error: 'Nenhum backup encontrado.' });
     }
     return res.json({
