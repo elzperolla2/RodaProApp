@@ -203,8 +203,12 @@ RodaPro:
 RodaNorte já tem:
 
 - `RideOfferNotifier` com **ID fixo** e layout próprio (última oferta apenas).
-- Canais de segundo plano silenciosos.
-- Notificações do painel e de atualização.
+- Card de oferta em **heads-up** (canal de importância alta) com valor, R$/km,
+  R$/h, lucro, distância/tempo, rota e atalhos de mapa.
+- Serviços em segundo plano com **uma única notificação** compartilhada e
+  silenciosa (`ServiceStatusNotifier`); os avisos do painel não geram mais
+  notificação de sistema (ficam só na central do app).
+- Notificação de atualização.
 
 Falta: categorias por tipo e notificações de meta/manutenção/abastecimento. O
 silêncio 22h–7h já existe para a notificação de oferta (configurável em

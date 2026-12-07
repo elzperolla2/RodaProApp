@@ -22,7 +22,6 @@ import com.example.data.local.RodaNorteDatabase
 import com.example.data.repository.AuthRepository
 import com.example.data.repository.DriverOperationsRepository
 import com.example.domain.rides.RobotRuntimeController
-import com.example.service.PanelNotificationHelper
 import com.example.service.RodaNorteOverlayService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -88,8 +87,7 @@ class AppContainer(application: Application) {
         sessionStore = sessionStore,
         networkMonitor = networkMonitor,
         httpsClientFactory = httpsClientFactory,
-        daySessionStore = daySessionStore,
-        onPanelNotifications = { items -> PanelNotificationHelper.notify(application, items) }
+        daySessionStore = daySessionStore
     )
 
     /**

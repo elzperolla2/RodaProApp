@@ -32,7 +32,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="RodaNorte"
-                android:textColor="#111827"
+                android:textColor="#FFFFFF"
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
@@ -43,7 +43,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="Plataforma • agora"
-                android:textColor="#6B7280"
+                android:textColor="#9DA2C7"
                 android:textSize="11sp" />
         </LinearLayout>
 
@@ -52,7 +52,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Boa"
-            android:textColor="#059669"
+            android:textColor="#4ADE80"
             android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -63,7 +63,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:text="R$ 0,00"
-        android:textColor="#111827"
+        android:textColor="#FFC800"
         android:textSize="26sp"
         android:textStyle="bold" />
 
@@ -72,7 +72,18 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
-        android:text="R$ 0,00/km • R$ 0/h"
-        android:textColor="#374151"
+        android:text="R$ 0,00/km • R$ 0/h • 0,0 km • 0 min"
+        android:textColor="#C7C9E2"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/txt_route"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="Embarque → Destino"
+        android:textColor="#9DA2C7"
         android:textSize="12sp" />
 </LinearLayout>

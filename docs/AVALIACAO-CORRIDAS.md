@@ -167,6 +167,23 @@ A linha compacta mostra plataforma, valor, R$/km, classificação e nota. Ao
 expandir, mostra embarque, viagem, total, lucro líquido, lucro/hora, pontuação,
 classificação e o motivo.
 
+### 7.1 Card da oferta: overlay + notificação
+
+A mesma oferta aparece em dois lugares, com o mesmo conteúdo (valor, R$/km,
+R$/h, lucro, distância/tempo, rota e atalhos de mapa):
+
+- **Overlay** (`RodaNorteOverlayService`), desenhado sobre a plataforma.
+- **Notificação-card** (`RideOfferNotifier`), ID fixo 4700: a oferta nova
+  substitui a anterior em vez de empilhar e o canal é de importância alta, então
+  ela aparece como heads-up mesmo com a tela bloqueada.
+
+Os dois são independentes de propósito: algumas plataformas escondem overlays
+(`HIDE_OVERLAY_WINDOWS`) e o Android pode recusar o serviço em primeiro plano.
+Quando o card não chega à tela, o app registra **`CARD_FALHOU`** com o motivo
+real (permissão de sobreposição, FGS recusado, plataforma ocultando o card) e a
+notificação permanece como card de reserva. Quando o card aparece, a
+notificação sai junto com o fim da oferta.
+
 ## 8. Backup, sincronização e turno
 
 - O app envia dados pendentes em lote a cada **5 minutos** enquanto a tela está
@@ -187,7 +204,7 @@ Detalhes de endpoints e limitações: `docs/SINCRONIZACAO-BACKUP.md`.
 - `RideEvaluationClassificationTest`: faixas 1,37 a 3,50, prejuízo, embarque
   distante, dados incompletos, filtros próprios do robô, regra por plataforma e
   round-trip do snapshot.
-- Suíte JVM: **92 testes, 0 falhas**.
+- Suíte JVM: **104 testes, 0 falhas**.
 - `lint`, `assembleDebug` e `assembleRelease`: BUILD SUCCESSFUL.
 - Painel: 15 testes, `tsc` e build passando.
 

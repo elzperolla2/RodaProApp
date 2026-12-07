@@ -365,6 +365,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     if (isNavigationActiveRecently()) {
                         scheduleDuringRideReject(spec, offer, runtime, container)
                     }
+                    // Oferta não exibida: a notificação anterior não deve
+                    // continuar no shade como se fosse a oferta atual.
+                    RideOfferNotifier.cancel(this@RodaNorteAccessibilityService)
                     return
                 }
 
@@ -389,6 +392,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             action = "BLOQUEADA_GATE",
                             reason = "${spec.name} desativado nas configurações do Semáforo"
                         )
+                        RideOfferNotifier.cancel(this@RodaNorteAccessibilityService)
                         return@launch
                     }
 
@@ -430,6 +434,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         if (outcome.savedState == RideRecordState.TOCADA) {
                             startPendingAcceptProbe(spec, outcome)
                         }
+                        RideOfferNotifier.cancel(this@RodaNorteAccessibilityService)
                         return@launch
                     }
 
@@ -514,6 +519,18 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                     action = "ACEITE_ENVIADO",
                                     reason = "Toque de aceite executado; bot travado e auto-aceite desligado" + offerDiagnostics(offer)
                                 )
+                                // Mesmo no aceite automático o motorista recebe
+                                // o card na notificação: é a confirmação visual
+                                // do que o robô acabou de aceitar.
+                                scope.launch {
+                                    runCatching {
+                                        RideOfferNotifier.notifyOffer(
+                                            this@RodaNorteAccessibilityService,
+                                            spec.name,
+                                            outcome
+                                        )
+                                    }
+                                }
                                 startPendingAcceptProbe(spec, outcome, autoAccepted = true)
                             } else {
                                 // O toque não aconteceu: NÃO trava o robô e NÃO
@@ -1082,12 +1099,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 .putBoolean("first_offer_seen", true)
                 .apply()
         }
+        val requestedAt = System.currentTimeMillis()
         val shown = RodaNorteOverlayService.showOffer(this, outcome)
-        if (shown) {
-            // Card efetivamente exibido: fecha a medicao da oferta.
-            perf?.cardShownAt = System.currentTimeMillis()
-            perf?.let { android.util.Log.i("RodaPerf", it.summary()) }
-        }
         // Notificacao discreta com detalhes e atalhos de mapa. AGORA depois do
         // card e fora da main thread: o binder do NotificationManager nao pode
         // competir com a primeira renderizacao do overlay.
@@ -1101,16 +1114,40 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 { RodaNorteOverlayService.showOffer(this, outcome) },
                 350L
             )
-            runtime.recordCapture(
-                platformName = spec.name,
-                fareBrl = offer.fareBrl,
-                totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
-                durationMinutes = offer.durationMinutes,
-                etaEstimated = offer.etaEstimated,
-                action = "CARD_FALHOU",
-                reason = "Oferta processada, mas o card nao pode ser exibido (overlay bloqueado)." + offerDiagnostics(offer)
-            )
         }
+
+        // O startForegroundService só confirma que o pedido saiu. Aqui
+        // conferimos se a janela do card realmente chegou à tela (incluindo a
+        // repescagem acima); quando a plataforma esconde overlays, a permissão
+        // está desligada ou o FGS é recusado, o motorista fica com a
+        // notificação-card como reserva e o painel registra o motivo real.
+        mainHandler.postDelayed({
+            val renderedAt = RodaNorteOverlayService.lastCardRenderedAtMillis
+            if (renderedAt >= requestedAt) {
+                perf?.cardShownAt = renderedAt
+                perf?.let { android.util.Log.i("RodaPerf", it.summary()) }
+            } else {
+                val reason = RodaNorteOverlayService.lastCardError
+                    ?: "Card não confirmado na tela (serviço iniciou, overlay não apareceu)."
+                runtime.recordCapture(
+                    platformName = spec.name,
+                    fareBrl = offer.fareBrl,
+                    totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                    durationMinutes = offer.durationMinutes,
+                    etaEstimated = offer.etaEstimated,
+                    action = "CARD_FALHOU",
+                    reason = "Notificação exibida como card de reserva: $reason" +
+                        offerDiagnostics(offer)
+                )
+                // Reforça a notificação para ela "acordar" como card de
+                // reserva em vez de ficar só atualizando em silêncio.
+                scope.launch {
+                    runCatching {
+                        RideOfferNotifier.notifyOffer(this@RodaNorteAccessibilityService, spec.name, outcome)
+                    }
+                }
+            }
+        }, CARD_RENDER_CHECK_MS)
         return shown
     }
 
@@ -1551,6 +1588,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         const val RIDE_WATCH_MS = 5_000L
         const val RIDE_WATCH_MAX_MS = 4 * 60 * 60 * 1000L
         const val REJECT_DELAY_MS = 5_000L
+        const val CARD_RENDER_CHECK_MS = 1_000L
         const val NAVIGATION_RECENT_MS = 5 * 60 * 1000L
         const val MAPS_PACKAGE = "com.google.android.apps.maps"
         const val CANDIDATE_PREFIX = "candidate:"

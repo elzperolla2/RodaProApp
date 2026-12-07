@@ -90,8 +90,14 @@ Classes relevantes:
 
 - A notificação da oferta usa **um ID fixo** (4700): a nova substitui a anterior
   em vez de empilhar. A faixa antiga (4700–5699) é limpa uma única vez.
-- O layout expandido segue o formato do RodaPro: valor, R$/km, R$/h, avaliação,
-  embarque/destino e botões "Ver embarque"/"Ver destino".
+- O canal novo (`rodanorte_ofertas_v2`) tem importância alta: cada oferta aparece
+  como **heads-up** com o card escuro do app, mesmo quando a plataforma bloqueia
+  overlays. Cancelar+publicar o mesmo ID garante o alerta em toda oferta.
+- O layout expandido segue o card do Semáforo: valor, R$/km, R$/h, lucro,
+  distância/tempo, embarque/destino e botões "Ver embarque"/"Ver destino".
+- Se o card não chega à tela, o app registra `CARD_FALHOU` com o motivo real
+  (permissão, FGS recusado ou plataforma ocultando overlay) e a notificação-card
+  permanece como reserva.
 - Ao recusar a oferta no Maps, o app volta para a tarefa existente do Maps com
   `getLaunchIntentForPackage` + `FLAG_ACTIVITY_BROUGHT_TO_FRONT`; não usa mais
   `google.navigation:`, que abria o diálogo "Sair da navegação?".
@@ -105,7 +111,8 @@ Classes relevantes:
   e régua 90/70.
 - Modo "Lucro por referência": custo por km e margem viram referência de R$/km
   e R$/h.
-- Silêncio de notificação de oferta entre 22h e 7h, configurável.
+- Silêncio de notificação de oferta entre 22h e 7h, configurável (o card continua
+  aparecendo, mas sem som/vibração).
 - Geocoder local: `painel/geo` ganhou um serviço Nominatim com o extrato Norte
   do Brasil; Photon não tem dump pequeno do Brasil (o menor é o planeta, 63 GB).
 - O mapa completo de cálculos está em `docs/RODAPRO-CALCULOS.md`.

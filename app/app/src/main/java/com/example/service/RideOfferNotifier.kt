@@ -26,14 +26,19 @@ import com.example.ui.components.RodaFormatters
 import java.util.Locale
 
 /**
- * Notificação da oferta mais recente. Usa um único ID para substituir a
- * anterior em vez de empilhar uma notificação por corrida, como o RodaPro.
- * O layout expandido mostra valor, R$/km, R$/h, avaliação, endereços e os
- * atalhos "Ver embarque"/"Ver destino".
+ * Notificação-card da oferta mais recente.
+ *
+ * - ID fixo: a oferta nova substitui a anterior em vez de empilhar.
+ * - Canal de importância alta: o card aparece como heads-up mesmo quando o
+ *   overlay é bloqueado pela plataforma (proteção contra overlay), que é o
+ *   cenário em que a notificação vira o card principal.
+ * - Layout próprio espelhando o card do Semáforo: plataforma, valor, R$/km,
+ *   R$/h, lucro, rota e atalhos de mapa.
  */
 object RideOfferNotifier {
 
-    private const val CHANNEL_ID = "rodanorte_ofertas"
+    private const val CHANNEL_ID = "rodanorte_ofertas_v2"
+    private const val CHANNEL_ID_LEGACY = "rodanorte_ofertas"
     private const val NOTIFICATION_ID = 4700
     private const val LEGACY_NOTIFICATION_END = 5699
     private const val PREFS = "rodanorte_offer_notifications"
@@ -55,7 +60,9 @@ object RideOfferNotifier {
             if (!granted) return
         }
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
-        if (NotificationQuietHours.isQuietNow(outcome.config)) return
+        // Horário de silêncio: o card continua aparecendo (o motorista pode
+        // estar com o overlay bloqueado), mas sem som/vibração.
+        val quiet = NotificationQuietHours.isQuietNow(outcome.config)
 
         ensureChannel(context)
 
@@ -72,15 +79,31 @@ object RideOfferNotifier {
         } else {
             "—"
         }
+        val netProfit = RodaFormatters.brl(evaluation.estimatedNetProfitBrl)
+        val distanceKm = evaluation.totalDistanceKm
+        val distanceLabel = if (distanceKm > 0.0) {
+            String.format(BR, "%.1f km", distanceKm)
+        } else {
+            "—"
+        }
+        val timeLabel = if (evaluation.totalMinutes > 0) {
+            "${evaluation.totalMinutes} min"
+        } else {
+            "—"
+        }
         val gradeLabel = evaluation.semaphoreGrade.label
-        val gradeColor = when (evaluation.semaphoreGrade) {
-            SemaphoreGrade.EXTRAORDINARIA -> Color.parseColor("#0891B2")
-            SemaphoreGrade.OTIMA, SemaphoreGrade.BOA -> Color.parseColor("#059669")
-            SemaphoreGrade.MEDIA -> Color.parseColor("#B45309")
-            SemaphoreGrade.RUIM, SemaphoreGrade.CATASTROFE -> Color.parseColor("#DC2626")
+        val gradeColor = gradeColor(evaluation.semaphoreGrade)
+        val profitColor = if (evaluation.estimatedNetProfitBrl >= 0.0) {
+            Color.parseColor("#00E676")
+        } else {
+            Color.parseColor("#FF5252")
         }
         val origin = cleanAddress(offer.originText)
         val destination = cleanAddress(offer.destinationText)
+        val routeSummary = listOf(origin, destination)
+            .filter { it.isNotBlank() }
+            .joinToString(" → ")
+            .ifBlank { "Embarque e destino não informados" }
         val openApp = PendingIntent.getActivity(
             context,
             0,
@@ -95,16 +118,21 @@ object RideOfferNotifier {
             setTextViewText(R.id.txt_fare, fare)
             setTextViewText(
                 R.id.txt_metrics,
-                "R$ $perKm/km • R$ $perHour/h • $gradeLabel"
+                "R$ $perKm/km • R$ $perHour/h • $distanceLabel • $timeLabel"
             )
+            setTextViewText(R.id.txt_route, routeSummary)
         }
         val expanded = RemoteViews(context.packageName, R.layout.notification_offer_expanded).apply {
             bindHeader(context, this, platformName, gradeLabel, gradeColor)
             setTextViewText(R.id.txt_fare, fare)
             setTextViewText(R.id.txt_per_km, perKm)
             setTextViewText(R.id.txt_per_hour, perHour)
-            setTextViewText(R.id.txt_verdict, gradeLabel)
-            setTextColor(R.id.txt_verdict, gradeColor)
+            setTextViewText(R.id.txt_profit, netProfit)
+            setTextColor(R.id.txt_profit, profitColor)
+            setTextViewText(
+                R.id.txt_distance_time,
+                "$distanceLabel • $timeLabel • $gradeLabel"
+            )
             setTextViewText(R.id.txt_origin, origin.ifBlank { "Embarque não informado" })
             setTextViewText(R.id.txt_destination, destination.ifBlank { "Destino não informado" })
 
@@ -128,11 +156,16 @@ object RideOfferNotifier {
             .setCustomBigContentView(expanded)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setContentIntent(openApp)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(
+                if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH
+            )
             .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setOnlyAlertOnce(true)
+            .setOnlyAlertOnce(false)
+            .setSilent(quiet)
             .setAutoCancel(true)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
 
         val manager = NotificationManagerCompat.from(context)
         // Versões anteriores empilhavam uma notificação por corrida. Limpa
@@ -145,12 +178,24 @@ object RideOfferNotifier {
             }
             prefs.edit().putBoolean(KEY_LEGACY_CLEARED, true).apply()
         }
+        // Cancelar antes de publicar força o heads-up a cada nova oferta; só
+        // atualizar o mesmo ID poderia deixar a notificação muda no shade.
+        manager.cancel(NOTIFICATION_ID)
         manager.notify(NOTIFICATION_ID, builder.build())
     }
 
-    /** Remove a notificação da oferta atual (aceite, recusa, expiração ou card fechado). */
+    /** Remove a notificação da oferta atual (aceite, recusa, expiração). */
     fun cancel(context: Context) {
         runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
+    }
+
+    private fun gradeColor(grade: SemaphoreGrade): Int = when (grade) {
+        SemaphoreGrade.EXTRAORDINARIA -> Color.parseColor("#00E5FF")
+        SemaphoreGrade.OTIMA -> Color.parseColor("#00E676")
+        SemaphoreGrade.BOA -> Color.parseColor("#4ADE80")
+        SemaphoreGrade.MEDIA -> Color.parseColor("#FFB300")
+        SemaphoreGrade.RUIM -> Color.parseColor("#FF5252")
+        SemaphoreGrade.CATASTROFE -> Color.parseColor("#FF5252")
     }
 
     private fun bindHeader(
@@ -207,18 +252,21 @@ object RideOfferNotifier {
     private fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ID,
-                "Ofertas de corrida",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Última oferta detectada com valor, R$/km, R$/h e atalhos de mapa"
-                setSound(null, null)
-                enableVibration(false)
-                setShowBadge(false)
-            }
-        )
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "Ofertas de corrida",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Card da última oferta com valor, R$/km, R$/h, lucro e atalhos de mapa"
+                    enableVibration(true)
+                    setShowBadge(true)
+                }
+            )
+        }
+        // Canal antigo (importância baixa): removê-lo evita dois canais com o
+        // mesmo assunto nas configurações do Android.
+        runCatching { manager.deleteNotificationChannel(CHANNEL_ID_LEGACY) }
     }
 }

@@ -3,9 +3,6 @@ package com.example.service
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -37,8 +34,6 @@ import com.example.core.network.PlatformLogoCache
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.Toast
-import androidx.core.app.NotificationCompat
-import com.example.MainActivity
 import com.example.RodaNorteApp
 import com.example.data.repository.DetectedOfferOutcome
 import com.example.domain.rides.NeighborhoodRisk
@@ -87,7 +82,6 @@ class RodaNorteOverlayService : Service() {
         isRunning = true
         instance = this
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        ensureChannel()
         startBubbleStateObserver()
     }
 
@@ -106,7 +100,10 @@ class RodaNorteOverlayService : Service() {
             }
 
             ACTION_DISMISS -> {
-                removeCurrentOverlay()
+                // Fim da oferta: se o card chegou a aparecer, a notificação já
+                // cumpriu o papel e sai junto. Se o card nunca apareceu, ela
+                // fica como card de reserva até a próxima oferta.
+                removeCurrentOverlay(cancelOfferNotification = lastCardRenderedAtMillis > 0L)
                 // NAO encerra o servico: no Android 15 reiniciar um foreground
                 // service em segundo plano pode ser bloqueado e o proximo card
                 // nao apareceria. O servico fica aquecido para a proxima oferta.
@@ -133,8 +130,13 @@ class RodaNorteOverlayService : Service() {
         }
 
         if (!Settings.canDrawOverlays(this)) {
+            lastCardError = "Permissão de sobreposição desativada."
+            Log.e(TAG, "Card nao exibido: permissao de sobreposicao desativada.")
             return START_NOT_STICKY
         }
+        lastCardError = null
+        lastCardRenderedAtMillis = 0L
+        lastCardRequestedAtMillis = System.currentTimeMillis()
 
         val spec = OverlayRenderSpec(
             rideId = intent.getLongExtra(EXTRA_RIDE_ID, -1L),
@@ -517,29 +519,19 @@ class RodaNorteOverlayService : Service() {
 
     private fun startForegroundSafely(): Boolean {
         return try {
-            val openAppIntent = PendingIntent.getActivity(
-                this,
-                0,
-                Intent(this, MainActivity::class.java),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
-            val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_compass)
-                .setContentTitle("RodaNorte • Semáforo")
-                .setContentText("Ativo em segundo plano")
-                .setOngoing(true)
-                .setSilent(true)
-                .setPriority(NotificationCompat.PRIORITY_MIN)
-                .setContentIntent(openAppIntent)
-                .build()
-
+            val notification: Notification = ServiceStatusNotifier.build(this)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                startForeground(
+                    ServiceStatusNotifier.NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
             } else {
-                startForeground(NOTIFICATION_ID, notification)
+                startForeground(ServiceStatusNotifier.NOTIFICATION_ID, notification)
             }
             true
         } catch (err: Throwable) {
+            lastCardError = "Serviço em primeiro plano recusado pelo Android: ${err.javaClass.simpleName}"
             Log.e(
                 TAG,
                 "startForeground falhou (sdk=${Build.VERSION.SDK_INT}, " +
@@ -550,22 +542,12 @@ class RodaNorteOverlayService : Service() {
         }
     }
 
-    private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val mgr = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-            val ch = NotificationChannel(
-                CHANNEL_ID,
-                "Semáforo em segundo plano",
-                NotificationManager.IMPORTANCE_MIN
-            )
-            mgr.createNotificationChannel(ch)
-        }
-    }
-
     private fun showSemaphoreCard(spec: OverlayRenderSpec) {
         removeCurrentOverlay()
+        lastCardRenderedAtMillis = 0L
+        lastCardError = null
 
-        val onClose = { removeCurrentOverlay() }
+        val onClose = { removeCurrentOverlay(cancelOfferNotification = lastCardRenderedAtMillis > 0L) }
         val built = try {
             OverlayViewBuilders.build(
                 context = this,
@@ -582,6 +564,7 @@ class RodaNorteOverlayService : Service() {
                 )
             } catch (fallbackErr: Throwable) {
                 Log.e(TAG, "Falha ao montar o card mesmo no estilo basico", fallbackErr)
+                lastCardError = "Falha ao montar o card: ${fallbackErr.javaClass.simpleName}"
                 runCatching {
                     Toast.makeText(this, "RodaNorte: falha ao montar o card", Toast.LENGTH_LONG).show()
                 }
@@ -649,7 +632,9 @@ class RodaNorteOverlayService : Service() {
         runCatching {
             windowManager?.addView(root, params)
             overlayRoot = root
+            lastCardRenderedAtMillis = System.currentTimeMillis()
         }.onFailure { err ->
+            lastCardError = "Falha ao adicionar o card: ${err.javaClass.simpleName}"
             Log.e(TAG, "Falha ao exibir o card do overlay (addView)", err)
             runCatching {
                 Toast.makeText(this, "RodaNorte: não foi possível exibir o card", Toast.LENGTH_LONG).show()
@@ -665,6 +650,8 @@ class RodaNorteOverlayService : Service() {
             val shown = root.isShown
             val visibility = root.windowVisibility
             if (!attached || !shown || visibility != View.VISIBLE) {
+                lastCardRenderedAtMillis = 0L
+                lastCardError = "A plataforma ocultou o card (proteção contra overlay)."
                 Log.e(
                     TAG,
                     "Card adicionado mas NAO visivel (attached=$attached shown=$shown " +
@@ -701,13 +688,15 @@ class RodaNorteOverlayService : Service() {
         }
 
         dismissRunnable = Runnable {
-            removeCurrentOverlay()
+            // Oferta expirou: a notificação só continua se o card nunca chegou
+            // à tela (nesse caso ela é o único card que o motorista viu).
+            removeCurrentOverlay(cancelOfferNotification = lastCardRenderedAtMillis > 0L)
         }.also {
             mainHandler.postDelayed(it, spec.durationSec * 1000L)
         }
     }
 
-    private fun removeCurrentOverlay() {
+    private fun removeCurrentOverlay(cancelOfferNotification: Boolean = false) {
         dismissRunnable?.let { mainHandler.removeCallbacks(it) }
         dismissRunnable = null
         pulseAnimator?.cancel()
@@ -718,7 +707,13 @@ class RodaNorteOverlayService : Service() {
             runCatching { windowManager?.removeViewImmediate(view) }
         }
         overlayRoot = null
-        RideOfferNotifier.cancel(this)
+        // Regra da notificação-card: ela nunca é cancelada junto com o card
+        // sem motivo. Só sai quando o card realmente apareceu (aí era
+        // duplicata) e a oferta terminou; quando o overlay foi bloqueado pela
+        // plataforma, ela permanece como card de reserva até a próxima oferta.
+        if (cancelOfferNotification && lastCardRenderedAtMillis > 0L) {
+            RideOfferNotifier.cancel(this)
+        }
     }
 
     /**
@@ -792,9 +787,17 @@ class RodaNorteOverlayService : Service() {
         instance = null
         bubbleObserverJob?.cancel()
         detachFloatingBotBubble()
-        removeCurrentOverlay()
+        removeCurrentOverlay(cancelOfferNotification = lastCardRenderedAtMillis > 0L)
         removeUnlockWarning()
         removeBotNotice()
+        // A notificação é compartilhada com o GPS da jornada: se ele ainda
+        // estiver ativo, deixa o item no lugar em vez de apagar os dois.
+        val mode = if (RodaNorteLocationService.isRunning) {
+            STOP_FOREGROUND_DETACH
+        } else {
+            STOP_FOREGROUND_REMOVE
+        }
+        runCatching { stopForeground(mode) }
         scope.cancel()
         super.onDestroy()
     }
@@ -803,14 +806,27 @@ class RodaNorteOverlayService : Service() {
 
     companion object {
         private const val TAG = "RodaNorteOverlay"
-        private const val CHANNEL_ID = "rodanorte_semaphore_overlay"
-        private const val NOTIFICATION_ID = 4401
         private const val ACTION_SHOW_OFFER = "com.example.action.SHOW_OFFER"
         private const val ACTION_WARM_UP = "com.example.action.WARM_UP"
         private const val ACTION_DISMISS = "com.example.action.DISMISS"
         private const val ACTION_SYNC_FLOATING_BOT = "com.example.action.SYNC_FLOATING_BOT"
         private const val ACTION_HIDE_FLOATING_BOT = "com.example.action.HIDE_FLOATING_BOT"
         private const val ACTION_REQUEST_UNLOCK = "com.example.action.REQUEST_UNLOCK"
+
+        /** Última vez que um card foi realmente desenhado na tela. */
+        @Volatile
+        var lastCardRenderedAtMillis: Long = 0L
+            private set
+
+        /** Momento do último pedido de card (para saber se a tentativa atual falhou). */
+        @Volatile
+        var lastCardRequestedAtMillis: Long = 0L
+            private set
+
+        /** Motivo legível quando o card não chegou a ficar visível. */
+        @Volatile
+        var lastCardError: String? = null
+            private set
 
         private const val EXTRA_RIDE_ID = "ride_id"
         private const val EXTRA_PLATFORM = "platform"
@@ -861,9 +877,13 @@ class RodaNorteOverlayService : Service() {
 
         fun showOffer(context: Context, outcome: DetectedOfferOutcome): Boolean {
             if (!Settings.canDrawOverlays(context)) {
+                lastCardError = "Permissão de sobreposição desativada."
                 Log.e(TAG, "Sem permissao de sobreposicao: card nao exibido (${outcome.offer.platform.displayName})")
                 return false
             }
+            lastCardRenderedAtMillis = 0L
+            lastCardError = null
+            lastCardRequestedAtMillis = System.currentTimeMillis()
             val destNeigh = outcome.evaluation.destinationNeighborhood
             val routeSummary = buildString {
                 if (outcome.offer.originText.isNotBlank()) append(outcome.offer.originText)
@@ -1085,7 +1105,11 @@ class RodaNorteOverlayService : Service() {
                 // startForegroundService em segundo plano.
                 runCatching { context.startService(intent) }
                     .onSuccess { return true }
-                    .onFailure { Log.e(TAG, "Fallback startService também falhou", it) }
+                    .onFailure {
+                        lastCardError =
+                            "Android recusou o serviço do card: ${it.javaClass.simpleName}"
+                        Log.e(TAG, "Fallback startService também falhou", it)
+                    }
                 false
             }
         }

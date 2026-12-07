@@ -137,8 +137,7 @@ class DriverOperationsRepository(
     val monthlyGoalEngine: MonthlyGoalAndProjectionEngine = MonthlyGoalAndProjectionEngine(),
     val maintenanceEngine: MaintenanceEngine = MaintenanceEngine(),
     val rideEvaluationEngine: RideEvaluationEngine = RideEvaluationEngine(),
-    val rideTextParser: RideTextAndRouteParser = RideTextAndRouteParser(),
-    private val onPanelNotifications: (List<NotificationEntity>) -> Unit = {}
+    val rideTextParser: RideTextAndRouteParser = RideTextAndRouteParser()
 ) {
     fun observeCurrentOpenJourney(driverId: String): Flow<JourneyEntity?> =
         journeyDao.observeCurrentOpenJourney(driverId)
@@ -1165,7 +1164,6 @@ class DriverOperationsRepository(
                 }
                 if (items.isNotEmpty()) {
                     notificationDao.insertAll(items)
-                    onPanelNotifications(items)
                 }
             }
             val pendingShift = daySessionStore?.getPendingShiftClose() ?: 0L
