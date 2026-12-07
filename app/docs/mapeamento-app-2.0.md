@@ -154,7 +154,6 @@ Tela `Configurações` com chip **"⚠ Permissões"** no topo e **4 abas**: `Ove
   4. **Background / Notificações** — Pendente → `Ativar`
   5. **Bateria (Otimização desativada)** — Pendente → `Liberar`
   6. **Acessibilidade (leitura & aceite)** — Pendente → `Configurar`
-- **Autenticação Biométrica** — toggle ("Cadastre uma biometria no Android")
 - **Conexão Backend HTTPS** — "Servidor não configurado"; expandido mostra:
   - Campo **"URL HTTPS do servidor / túnel"**
   - Botão **Atualizar URL HTTPS**

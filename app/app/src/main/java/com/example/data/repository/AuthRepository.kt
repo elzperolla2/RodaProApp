@@ -94,8 +94,6 @@ class AuthRepository(
     private val deviceHwidProvider: () -> String = { "" }
 ) {
     val activeSessionFlow: Flow<AuthenticatedSession?> = sessionStore.activeSessionFlow
-    val isBiometricEnabledFlow: Flow<Boolean> = sessionStore.isBiometricEnabledFlow
-    val biometricIdentifierFlow: Flow<String?> = sessionStore.biometricIdentifierFlow
     val attemptStateFlow: Flow<AttemptLimitState> = sessionStore.attemptStateFlow
     val configuredHttpsBaseUrlFlow: Flow<String> = sessionStore.configuredHttpsBaseUrlFlow
     val isOnlineFlow: Flow<Boolean> = networkMonitor.isOnline
@@ -694,18 +692,6 @@ class AuthRepository(
         }
     }
 
-    suspend fun unlockSessionWithBiometrics(): AuthResult {
-        val session = sessionStore.restoreSessionViaBiometrics()
-            ?: return AuthResult.Error(
-                "Biometria disponível somente após uma autenticação convencional bem-sucedida."
-            )
-        return AuthResult.Success(session)
-    }
-
-    suspend fun setBiometricEnabled(enabled: Boolean): Boolean {
-        return sessionStore.setBiometricEnabled(enabled)
-    }
-
     suspend fun requestPasswordRecovery(identifier: String): PasswordRecoveryResult {
         val trimmed = identifier.trim()
         if (trimmed.isEmpty()) {
@@ -844,7 +830,12 @@ class AuthRepository(
             true
         }.getOrDefault(false)
     }
-    suspend fun signOut(keepBiometricVault: Boolean = true) {
+    /**
+     * Saída da conta: encerra a sessão no servidor e limpa os tokens do
+     * aparelho. O conceito de "manter cofre biométrico" saiu junto com a
+     * biometria — sair é sair.
+     */
+    suspend fun signOut() {
         clearAccessBlock()
         val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
         if (baseUrl.isNotBlank() && httpsClientFactory.isValidHttpsUrl(baseUrl) && networkMonitor.hasActiveInternet()) {
@@ -852,7 +843,7 @@ class AuthRepository(
                 httpsClientFactory.createService(baseUrl).logout()
             }
         }
-        sessionStore.signOut(keepBiometricVault = keepBiometricVault)
+        sessionStore.signOut()
     }
 
     companion object {

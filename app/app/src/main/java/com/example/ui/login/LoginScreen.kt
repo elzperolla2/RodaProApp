@@ -32,7 +32,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
@@ -83,8 +82,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import com.example.R
-import com.example.core.security.BiometricAuthHelper
-import com.example.core.security.BiometricHardwareStatus
 import com.example.ui.components.HighwayCurveBackdrop
 import com.example.ui.components.RodaNorteTowersEmblem
 import com.example.ui.components.RodaNorteWordmark
@@ -110,7 +107,6 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun LoginScreen(
     uiState: LoginUiState,
-    biometricAuthHelper: BiometricAuthHelper,
     onIdentifierChanged: (String) -> Unit,
     onPasswordChanged: (String) -> Unit,
     onLicenseKeyChanged: (String) -> Unit = {},
@@ -127,9 +123,6 @@ fun LoginScreen(
     onSwitchToRegistration: () -> Unit = {},
     onSwitchToKeylessLogin: () -> Unit = {},
     onSwitchToLicenseActivation: () -> Unit = {},
-    onBiometricSuccess: () -> Unit,
-    onBiometricError: (String) -> Unit,
-    onBiometricNotReady: () -> Unit,
     onOpenResetDialog: () -> Unit,
     onCloseResetDialog: () -> Unit,
     onResetLicenseKeyChanged: (String) -> Unit,

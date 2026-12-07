@@ -8,8 +8,6 @@ import com.example.core.location.DriverLocationHelper
 import com.example.core.location.LiveGpsTelemetry
 import com.example.core.network.FreeRouteCalculatorService
 import com.example.core.network.RouteCalculationResult
-import com.example.core.security.BiometricAuthHelper
-import com.example.core.security.BiometricHardwareStatus
 import com.example.core.security.DriverProfile
 import com.example.data.local.ExpenseCategory
 import com.example.data.local.ExpenseEntity
@@ -77,7 +75,6 @@ data class HomeUiState(
     ),
     val notifications: List<NotificationEntity> = emptyList(),
     val unreadNotificationsCount: Int = 0,
-    val shouldOfferBiometricPrompt: Boolean = false,
     val serverConnectivity: ServerConnectivityUiState = ServerConnectivityUiState(),
     val routeCalculator: RouteCalculatorUiState = RouteCalculatorUiState(),
     val robotRuntime: RobotRuntimeState = RobotRuntimeState(),
@@ -90,14 +87,12 @@ data class HomeUiState(
 class HomeViewModel(
     private val authRepository: AuthRepository,
     private val operationsRepository: DriverOperationsRepository,
-    private val biometricAuthHelper: BiometricAuthHelper,
     private val routeCalculatorService: FreeRouteCalculatorService = FreeRouteCalculatorService(),
     private val liveGpsTelemetryFlow: StateFlow<LiveGpsTelemetry> = MutableStateFlow(LiveGpsTelemetry()),
     private val robotRuntimeController: RobotRuntimeController = RobotRuntimeController
 ) : ViewModel() {
 
     private val _feedback = MutableStateFlow<Pair<String, Boolean>?>(null)
-    private val _biometricPromptDismissed = MutableStateFlow(false)
     private val _useRealGoalMetrics = MutableStateFlow(true)
     private val _serverConnectivity = MutableStateFlow(ServerConnectivityUiState())
     private val _routeCalculator = MutableStateFlow(RouteCalculatorUiState())
@@ -144,11 +139,9 @@ class HomeViewModel(
             val metaFlow = combine(
                 operationsRepository.observeNotifications(driverId),
                 operationsRepository.observeUnreadNotificationsCount(driverId),
-                authRepository.isBiometricEnabledFlow,
                 operationsRepository.observeOverlayRobotConfig(),
                 _useRealGoalMetrics,
                 _feedback,
-                _biometricPromptDismissed,
                 _serverConnectivity,
                 _routeCalculator,
                 liveGpsTelemetryFlow
@@ -157,14 +150,12 @@ class HomeViewModel(
                 HomeMetaBundle(
                     notifications = values[0] as List<NotificationEntity>,
                     unreadCount = values[1] as Int,
-                    bioEnabled = values[2] as Boolean,
-                    overlayConfig = values[3] as RideEvaluationConfig,
-                    useRealGoals = values[4] as Boolean,
-                    feedback = values[5] as Pair<String, Boolean>?,
-                    dismissedBio = values[6] as Boolean,
-                    serverConnectivity = values[7] as ServerConnectivityUiState,
-                    routeCalculator = values[8] as RouteCalculatorUiState,
-                    liveGpsTelemetry = values[9] as LiveGpsTelemetry
+                    overlayConfig = values[2] as RideEvaluationConfig,
+                    useRealGoals = values[3] as Boolean,
+                    feedback = values[4] as Pair<String, Boolean>?,
+                    serverConnectivity = values[5] as ServerConnectivityUiState,
+                    routeCalculator = values[6] as RouteCalculatorUiState,
+                    liveGpsTelemetry = values[7] as LiveGpsTelemetry
                 )
             }
 
@@ -201,9 +192,6 @@ class HomeViewModel(
                     dayStartMillis = ops.dayStartMillis
                 )
 
-                val offerBio = !meta.bioEnabled && !meta.dismissedBio &&
-                    biometricAuthHelper.checkHardwareStatus() == BiometricHardwareStatus.AVAILABLE
-
                 val todayRideMins = dayRides.sumOf { it.durationMinutes.coerceAtLeast(0) }
 
                 HomeUiState(
@@ -226,7 +214,6 @@ class HomeViewModel(
                     financialSummary = summary,
                     notifications = meta.notifications,
                     unreadNotificationsCount = meta.unreadCount,
-                    shouldOfferBiometricPrompt = offerBio,
                     serverConnectivity = meta.serverConnectivity,
                     routeCalculator = meta.routeCalculator,
                     robotRuntime = runtimeState,
@@ -257,11 +244,9 @@ class HomeViewModel(
     private data class HomeMetaBundle(
         val notifications: List<NotificationEntity>,
         val unreadCount: Int,
-        val bioEnabled: Boolean,
         val overlayConfig: RideEvaluationConfig,
         val useRealGoals: Boolean,
         val feedback: Pair<String, Boolean>?,
-        val dismissedBio: Boolean,
         val serverConnectivity: ServerConnectivityUiState,
         val routeCalculator: RouteCalculatorUiState,
         val liveGpsTelemetry: LiveGpsTelemetry
@@ -576,21 +561,6 @@ class HomeViewModel(
         }
     }
 
-    fun enableBiometricsAfterLogin() {
-        viewModelScope.launch {
-            val ok = authRepository.setBiometricEnabled(true)
-            _feedback.value = if (ok) {
-                "Autenticação biométrica ativada para próximos acessos." to false
-            } else {
-                "Não foi possível habilitar biometria sem sessão ativa." to true
-            }
-        }
-    }
-
-    fun dismissBiometricOffer() {
-        _biometricPromptDismissed.value = true
-    }
-
     fun markNotificationsRead() {
         val driverId = uiState.value.driver?.id ?: return
         viewModelScope.launch {
@@ -621,7 +591,6 @@ class HomeViewModel(
     class Factory(
         private val authRepository: AuthRepository,
         private val operationsRepository: DriverOperationsRepository,
-        private val biometricAuthHelper: BiometricAuthHelper,
         private val routeCalculatorService: FreeRouteCalculatorService = FreeRouteCalculatorService(),
         private val liveGpsTelemetryFlow: StateFlow<LiveGpsTelemetry> = MutableStateFlow(LiveGpsTelemetry()),
         private val robotRuntimeController: RobotRuntimeController = RobotRuntimeController
@@ -631,7 +600,6 @@ class HomeViewModel(
             return HomeViewModel(
                 authRepository = authRepository,
                 operationsRepository = operationsRepository,
-                biometricAuthHelper = biometricAuthHelper,
                 routeCalculatorService = routeCalculatorService,
                 liveGpsTelemetryFlow = liveGpsTelemetryFlow,
                 robotRuntimeController = robotRuntimeController

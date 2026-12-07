@@ -65,8 +65,11 @@ class SecureSessionStore(
         val ENCRYPTED_DRIVER_JSON = stringPreferencesKey("enc_driver_json")
         val SESSION_EXPIRES_AT = longPreferencesKey("session_expires_at")
         val ACTIVE_SESSION_LOGGED_IN = booleanPreferencesKey("active_session_logged_in")
-        val BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
-        val ENCRYPTED_BIOMETRIC_IDENTIFIER = stringPreferencesKey("enc_biometric_identifier")
+        // Chaves da biometria (removida): usadas só para limpar restos de
+        // versões antigas no signOut.
+        val LEGACY_BIOMETRIC_ENABLED = booleanPreferencesKey("biometric_enabled")
+        val LEGACY_ENCRYPTED_BIOMETRIC_IDENTIFIER =
+            stringPreferencesKey("enc_biometric_identifier")
         val FAILED_ATTEMPTS = intPreferencesKey("failed_attempts")
         val LOCKOUT_UNTIL = longPreferencesKey("lockout_until")
         val HTTPS_BASE_URL = stringPreferencesKey("https_base_url")
@@ -76,17 +79,6 @@ class SecureSessionStore(
         val isActive = prefs[Keys.ACTIVE_SESSION_LOGGED_IN] ?: false
         if (!isActive) return@map null
         decodeSession(prefs)
-    }
-
-    val isBiometricEnabledFlow: Flow<Boolean> = context.rodanorteSessionDataStore.data.map { prefs ->
-        val enabled = prefs[Keys.BIOMETRIC_ENABLED] ?: false
-        val hasStoredToken = !prefs[Keys.ENCRYPTED_REFRESH_TOKEN].isNullOrBlank() ||
-            !prefs[Keys.ENCRYPTED_ACCESS_TOKEN].isNullOrBlank()
-        enabled && hasStoredToken
-    }
-
-    val biometricIdentifierFlow: Flow<String?> = context.rodanorteSessionDataStore.data.map { prefs ->
-        prefs[Keys.ENCRYPTED_BIOMETRIC_IDENTIFIER]?.let { cryptoProvider.decrypt(it) }
     }
 
     val attemptStateFlow: Flow<AttemptLimitState> = context.rodanorteSessionDataStore.data.map { prefs ->
@@ -123,7 +115,6 @@ class SecureSessionStore(
         val encAccess = cryptoProvider.encrypt(session.accessToken)
         val encRefresh = session.refreshToken?.let { cryptoProvider.encrypt(it) }
         val encDriver = cryptoProvider.encrypt(json.encodeToString(session.driver))
-        val encIdentifier = cryptoProvider.encrypt(session.driver.email.ifBlank { session.driver.username })
 
         context.rodanorteSessionDataStore.edit { prefs ->
             prefs[Keys.ENCRYPTED_ACCESS_TOKEN] = encAccess
@@ -135,7 +126,8 @@ class SecureSessionStore(
             prefs[Keys.ENCRYPTED_DRIVER_JSON] = encDriver
             prefs[Keys.SESSION_EXPIRES_AT] = session.expiresAtMillis
             prefs[Keys.ACTIVE_SESSION_LOGGED_IN] = true
-            prefs[Keys.ENCRYPTED_BIOMETRIC_IDENTIFIER] = encIdentifier
+            prefs.remove(Keys.LEGACY_ENCRYPTED_BIOMETRIC_IDENTIFIER)
+            prefs.remove(Keys.LEGACY_BIOMETRIC_ENABLED)
             prefs[Keys.FAILED_ATTEMPTS] = 0
             prefs[Keys.LOCKOUT_UNTIL] = 0L
         }
@@ -202,44 +194,18 @@ class SecureSessionStore(
     }
 
     /**
-     * Biometric unlock is strictly permitted only if a prior conventional login persisted
-     * an encrypted session token in Android Keystore and biometric opt-in was enabled.
+     * Saída da conta: encerra a sessão local e limpa os tokens do aparelho.
+     * Também remove restos da biometria de versões antigas.
      */
-    suspend fun setBiometricEnabled(enabled: Boolean): Boolean {
-        val prefs = context.rodanorteSessionDataStore.data.first()
-        val hasValidPriorAuth = !prefs[Keys.ENCRYPTED_ACCESS_TOKEN].isNullOrBlank() ||
-            !prefs[Keys.ENCRYPTED_REFRESH_TOKEN].isNullOrBlank()
-        if (enabled && !hasValidPriorAuth) {
-            return false
-        }
-        context.rodanorteSessionDataStore.edit { editPrefs ->
-            editPrefs[Keys.BIOMETRIC_ENABLED] = enabled
-        }
-        return true
-    }
-
-    suspend fun restoreSessionViaBiometrics(): AuthenticatedSession? {
-        val prefs = context.rodanorteSessionDataStore.data.first()
-        val biometricAllowed = prefs[Keys.BIOMETRIC_ENABLED] ?: false
-        if (!biometricAllowed) return null
-        val session = decodeSession(prefs) ?: return null
-        context.rodanorteSessionDataStore.edit { editPrefs ->
-            editPrefs[Keys.ACTIVE_SESSION_LOGGED_IN] = true
-        }
-        return session
-    }
-
-    suspend fun signOut(keepBiometricVault: Boolean = true) {
+    suspend fun signOut() {
         context.rodanorteSessionDataStore.edit { prefs ->
             prefs[Keys.ACTIVE_SESSION_LOGGED_IN] = false
-            if (!keepBiometricVault) {
-                prefs.remove(Keys.ENCRYPTED_ACCESS_TOKEN)
-                prefs.remove(Keys.ENCRYPTED_REFRESH_TOKEN)
-                prefs.remove(Keys.ENCRYPTED_DRIVER_JSON)
-                prefs.remove(Keys.SESSION_EXPIRES_AT)
-                prefs[Keys.BIOMETRIC_ENABLED] = false
-                prefs.remove(Keys.ENCRYPTED_BIOMETRIC_IDENTIFIER)
-            }
+            prefs.remove(Keys.ENCRYPTED_ACCESS_TOKEN)
+            prefs.remove(Keys.ENCRYPTED_REFRESH_TOKEN)
+            prefs.remove(Keys.ENCRYPTED_DRIVER_JSON)
+            prefs.remove(Keys.SESSION_EXPIRES_AT)
+            prefs.remove(Keys.LEGACY_BIOMETRIC_ENABLED)
+            prefs.remove(Keys.LEGACY_ENCRYPTED_BIOMETRIC_IDENTIFIER)
         }
     }
 

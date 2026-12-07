@@ -356,7 +356,7 @@ class AdminViewModel(
 
     fun signOut() {
         viewModelScope.launch {
-            authRepository.signOut(keepBiometricVault = false)
+            authRepository.signOut()
         }
     }
 

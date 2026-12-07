@@ -13,8 +13,6 @@ import com.example.core.network.FreeRouteCalculatorService
 import com.example.core.network.LocalEventNewsItem
 import com.example.core.network.RouteCalculationResult
 import com.example.core.network.WeatherAndEventsService
-import com.example.core.security.BiometricAuthHelper
-import com.example.core.security.BiometricHardwareStatus
 import com.example.core.security.DriverProfile
 import com.example.data.local.CaptureSource
 import com.example.data.local.ExpenseCategory
@@ -123,8 +121,6 @@ data class SectionsUiState(
     val muralPosts: List<MuralPostEntity> = emptyList(),
     val notifications: List<NotificationEntity> = emptyList(),
     val vehicleProfile: VehicleProfileEntity? = null,
-    val isBiometricEnabled: Boolean = false,
-    val biometricHardwareStatus: BiometricHardwareStatus = BiometricHardwareStatus.UNAVAILABLE,
     val configuredHttpsUrl: String = "",
     val isOnline: Boolean = true,
     val isSyncingMural: Boolean = false,
@@ -136,7 +132,6 @@ data class SectionsUiState(
 class AppSectionsViewModel(
     private val authRepository: AuthRepository,
     private val operationsRepository: DriverOperationsRepository,
-    private val biometricAuthHelper: BiometricAuthHelper,
     private val routeCalculatorService: FreeRouteCalculatorService = FreeRouteCalculatorService(),
     private val weatherAndEventsService: WeatherAndEventsService = WeatherAndEventsService(routeCalculatorService),
     private val geminiAiService: RodaNorteGeminiAiService = RodaNorteGeminiAiService(),
@@ -204,7 +199,6 @@ class AppSectionsViewModel(
             }
 
             val prefsFlow = combine(
-                authRepository.isBiometricEnabledFlow,
                 authRepository.configuredHttpsBaseUrlFlow,
                 authRepository.isOnlineFlow,
                 _selectedPeriod,
@@ -216,16 +210,15 @@ class AppSectionsViewModel(
                 _selectedCalendarDay
             ) { values ->
                 PrefsBundle(
-                    bioEnabled = values[0] as Boolean,
-                    httpsUrl = values[1] as String,
-                    isOnline = values[2] as Boolean,
-                    period = values[3] as MetricsPeriod,
-                    showRealMode = values[4] as Boolean,
-                    syncingMural = values[5] as Boolean,
-                    detectedOutcome = values[6] as DetectedOfferOutcome?,
-                    feedback = @Suppress("UNCHECKED_CAST") (values[7] as Pair<String, Boolean>?),
-                    calendarMonthOffset = values[8] as Int,
-                    selectedCalendarDay = values[9] as Int
+                    httpsUrl = values[0] as String,
+                    isOnline = values[1] as Boolean,
+                    period = values[2] as MetricsPeriod,
+                    showRealMode = values[3] as Boolean,
+                    syncingMural = values[4] as Boolean,
+                    detectedOutcome = values[5] as DetectedOfferOutcome?,
+                    feedback = @Suppress("UNCHECKED_CAST") (values[6] as Pair<String, Boolean>?),
+                    calendarMonthOffset = values[7] as Int,
+                    selectedCalendarDay = values[8] as Int
                 )
             }
 
@@ -386,8 +379,6 @@ class AppSectionsViewModel(
                     muralPosts = base.mural,
                     notifications = base.notifications,
                     vehicleProfile = base.vehicleProfile,
-                    isBiometricEnabled = prefs.bioEnabled,
-                    biometricHardwareStatus = biometricAuthHelper.checkHardwareStatus(),
                     configuredHttpsUrl = prefs.httpsUrl,
                     isOnline = prefs.isOnline,
                     isSyncingMural = prefs.syncingMural,
@@ -422,7 +413,6 @@ class AppSectionsViewModel(
     )
 
     private data class PrefsBundle(
-        val bioEnabled: Boolean,
         val httpsUrl: String,
         val isOnline: Boolean,
         val period: MetricsPeriod,
@@ -1418,17 +1408,6 @@ class AppSectionsViewModel(
         }
     }
 
-    fun toggleBiometricSetting(enabled: Boolean) {
-        viewModelScope.launch {
-            val ok = authRepository.setBiometricEnabled(enabled)
-            _feedback.value = when {
-                enabled && ok -> "Login por biometria ativado." to false
-                !enabled -> "Login por biometria desativado." to false
-                else -> "Faça login com senha antes de ativar a biometria." to true
-            }
-        }
-    }
-
     fun updateHttpsServerUrl(url: String) {
         viewModelScope.launch {
             runCatching { authRepository.setConfiguredHttpsBaseUrl(url) }
@@ -1450,9 +1429,9 @@ class AppSectionsViewModel(
         }
     }
 
-    fun signOut(keepBiometricVault: Boolean) {
+    fun signOut() {
         viewModelScope.launch {
-            authRepository.signOut(keepBiometricVault = keepBiometricVault)
+            authRepository.signOut()
         }
     }
 
@@ -1470,7 +1449,6 @@ class AppSectionsViewModel(
     class Factory(
         private val authRepository: AuthRepository,
         private val operationsRepository: DriverOperationsRepository,
-        private val biometricAuthHelper: BiometricAuthHelper,
         private val routeCalculatorService: FreeRouteCalculatorService = FreeRouteCalculatorService(),
         private val weatherAndEventsService: WeatherAndEventsService = WeatherAndEventsService(routeCalculatorService),
         private val geminiAiService: RodaNorteGeminiAiService = RodaNorteGeminiAiService(),
@@ -1481,7 +1459,6 @@ class AppSectionsViewModel(
             return AppSectionsViewModel(
                 authRepository = authRepository,
                 operationsRepository = operationsRepository,
-                biometricAuthHelper = biometricAuthHelper,
                 routeCalculatorService = routeCalculatorService,
                 weatherAndEventsService = weatherAndEventsService,
                 geminiAiService = geminiAiService,

@@ -4,9 +4,6 @@ import android.Manifest
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,7 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EvStation
-import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Stop
@@ -77,7 +73,6 @@ import com.example.ui.components.RodaNorteCard
 import com.example.ui.sections.RadarUiState
 import com.example.ui.theme.BorderNavy
 import com.example.ui.theme.CardNavy
-import com.example.ui.theme.CardNavyElevated
 import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.NightNavy
 import com.example.ui.theme.ProfitGreen
@@ -108,8 +103,6 @@ fun HomeScreen(
     onRegisterFueling: (Double, Double, Double?, String, String, Long, Boolean) -> Unit,
     onRegisterExpense: (ExpenseCategory, Double, String) -> Unit = { _, _, _ -> },
     onUpdateMonthlyGoalConfig: (Double, Int, Boolean) -> Unit = { _, _, _ -> },
-    onEnableBiometrics: () -> Unit,
-    onDismissBiometricOffer: () -> Unit,
     onMarkNotificationsRead: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToMetrics: () -> Unit = {},
@@ -309,7 +302,6 @@ fun HomeScreen(
     )
 
     val needsScroll = !firstStepsDismissed ||
-        uiState.shouldOfferBiometricPrompt ||
         (uiState.robotRuntime.isHardLocked && uiState.driver?.robotEnabled != false)
 
     Column(
@@ -358,50 +350,8 @@ fun HomeScreen(
             )
         }
 
-        // Enrollment biométrico opcional
-        if (uiState.shouldOfferBiometricPrompt) {
-            AnimatedVisibility(
-                visible = uiState.shouldOfferBiometricPrompt,
-                enter = fadeIn(),
-                exit = fadeOut()
-            ) {
-                RodaNorteCard(
-                    containerColor = CardNavyElevated,
-                    borderColor = RodaPurpleBorder
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        QuickActionIconBadge(
-                            icon = Icons.Filled.Fingerprint,
-                            tint = RodaYellow,
-                            size = 40.dp
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Ativar biometria?", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                            Text(
-                                "Desbloqueie próximos acessos com digital ou face.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = onDismissBiometricOffer) { Text("Depois", color = TextMuted) }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = onEnableBiometrics,
-                            colors = ButtonDefaults.buttonColors(containerColor = RodaYellow, contentColor = MidnightBg),
-                            modifier = Modifier.testTag("home_enable_biometrics_button")
-                        ) {
-                            Text("Ativar")
-                        }
-                    }
-                }
-            }
-        }
+        // Enrollment biométrico removido: recurso desativado por decisão de
+        // produto (motorista usa login por senha).
 
         // 2. Painel Financeiro Hero com Estatísticas Extras e Gráfico de Meta Aprimorado
         HeroTodayPanelCard(

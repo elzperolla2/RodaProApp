@@ -407,7 +407,6 @@ fun RodaNorteRoot(
                 val loginViewModel: LoginViewModel = viewModel(
                     factory = LoginViewModel.Factory(
                         authRepository = container.authRepository,
-                        biometricAuthHelper = container.biometricAuthHelper,
                         onSessionReady = { driverId ->
                             container.driverRepository.restoreAccountSnapshot(driverId)
                         }
@@ -417,7 +416,6 @@ fun RodaNorteRoot(
 
                 LoginScreen(
                     uiState = loginState,
-                    biometricAuthHelper = container.biometricAuthHelper,
                     onIdentifierChanged = loginViewModel::onIdentifierChanged,
                     onPasswordChanged = loginViewModel::onPasswordChanged,
                     onLicenseKeyChanged = loginViewModel::onLicenseKeyChanged,
@@ -427,9 +425,6 @@ fun RodaNorteRoot(
                     onRegistrationFullNameChanged = loginViewModel::onRegistrationFullNameChanged,
                     onRegistrationEmailChanged = loginViewModel::onRegistrationEmailChanged,
                     onRegistrationPhoneChanged = loginViewModel::onRegistrationPhoneChanged,
-                    onBiometricSuccess = loginViewModel::onBiometricAuthSucceeded,
-                    onBiometricError = loginViewModel::onBiometricError,
-                    onBiometricNotReady = loginViewModel::onBiometricUnavailableOrNotEnabled,
                     onRegistrationUsernameChanged = loginViewModel::onRegistrationUsernameChanged,
                     onRegistrationPasswordChanged = loginViewModel::onRegistrationPasswordChanged,
                     onRegistrationPasswordConfirmChanged = loginViewModel::onRegistrationPasswordConfirmChanged,
@@ -510,7 +505,6 @@ fun RodaNorteMainShell(container: AppContainer) {
         factory = HomeViewModel.Factory(
             authRepository = container.authRepository,
             operationsRepository = container.driverRepository,
-            biometricAuthHelper = container.biometricAuthHelper,
             routeCalculatorService = container.routeCalculatorService,
             liveGpsTelemetryFlow = container.liveJourneyGpsTracker.telemetry,
             robotRuntimeController = container.robotRuntimeController
@@ -520,7 +514,6 @@ fun RodaNorteMainShell(container: AppContainer) {
         factory = AppSectionsViewModel.Factory(
             authRepository = container.authRepository,
             operationsRepository = container.driverRepository,
-            biometricAuthHelper = container.biometricAuthHelper,
             routeCalculatorService = container.routeCalculatorService,
             weatherAndEventsService = container.weatherAndEventsService,
             geminiAiService = container.geminiAiService,
@@ -667,8 +660,6 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onSetGpsTracking = homeViewModel::setGpsJourneyTracking,
                                 onRegisterFueling = homeViewModel::registerFueling,
                                 onRegisterExpense = homeViewModel::registerExpense,
-                                onEnableBiometrics = homeViewModel::enableBiometricsAfterLogin,
-                                onDismissBiometricOffer = homeViewModel::dismissBiometricOffer,
                                 onMarkNotificationsRead = homeViewModel::markNotificationsRead,
                                 onNavigateToSettings = { navigateToTopLevel(RodaNorteDestination.Settings) },
                                 onClearFeedback = homeViewModel::clearFeedback,
@@ -810,7 +801,6 @@ fun RodaNorteMainShell(container: AppContainer) {
                                     sectionsViewModel.saveVehicleProfile(m, p, t, r, df, mk)
                                 },
                                 onSaveFullVehicleProfile = sectionsViewModel::saveVehicleProfile,
-                                onToggleBiometric = sectionsViewModel::toggleBiometricSetting,
                                 onUpdateHttpsUrl = sectionsViewModel::updateHttpsServerUrl,
                                 onClearFeedback = sectionsViewModel::clearFeedback,
                                 onNavigateToProfile = {

@@ -34,15 +34,15 @@ Dois artefatos independentes, no mesmo repositório:
 | `ui/` | Telas Compose: `login`, `home`, `sections` (métricas, corridas, financeiro, radar), `admin`, tema e componentes |
 | `domain/` | Regras puras: `financial` (heatmap, metas, projeções), `rides` (semáforo, parser de ofertas, robô), `journey`, `maintenance` |
 | `data/` | `local` (Room, DataStore) e `repository` (Auth, DriverOperations) |
-| `core/` | `network` (Retrofit/OkHttp, HTTPS, clima, rotas), `security` (Keystore, biometria, HWID, sessão), `update`, `ai` (Gemini + App Check) |
+| `core/` | `network` (Retrofit/OkHttp, HTTPS, clima, rotas), `security` (Keystore, HWID, sessão), `update`, `ai` (Gemini + App Check) |
 | `service/` | Serviços em background: overlay flutuante, acessibilidade (leitura de ofertas), localização, notificações |
 
 ### Dados e segurança no app
 
 - **Room** guarda corridas, abastecimentos, jornadas e sessões do dia; **DataStore** guarda
   preferências (overlay, robô, configuração de veículo).
-- **Android Keystore** cifra segredos de sessão (`KeystoreCryptoManager`, `SecureSessionStore`)
-  com biometria opcional (`BiometricAuthHelper`).
+- **Android Keystore** cifra segredos de sessão (`KeystoreCryptoManager`, `SecureSessionStore`).
+  O acesso é sempre por usuário e senha; não há login biométrico (recurso removido em 2.9.6).
 - **HWID**: SHA-256 do `ANDROID_ID` (`DeviceIdentity`), enviado no login para vincular a licença
   ao aparelho.
 - **Rede**: toda comunicação é HTTPS; `usesCleartextTraffic=false`. A URL base vem do

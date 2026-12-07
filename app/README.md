@@ -8,14 +8,14 @@ plano.
 - **namespace Kotlin:** `com.example`
 - **Versão atual:** `versionCode 240` / `versionName 2.6.10`
 - **SDK:** min 24, compile/target 36
-- **Stack:** Kotlin, Jetpack Compose, Room, Retrofit/OkHttp/Moshi, DataStore, Biometric,
+- **Stack:** Kotlin, Jetpack Compose, Room, Retrofit/OkHttp/Moshi, DataStore,
   Firebase AI (Gemini) + App Check
 
 ## Estrutura do módulo
 
 ```
 app/app/src/main/java/com/example/
-├── core/      # rede, segurança (Keystore/biometria), IA, atualização
+├── core/      # rede, segurança (Keystore), IA, atualização
 ├── data/      # Room, DataStore, repositórios
 ├── domain/    # regras puras (financeiro, corridas, jornada, manutenção)
 ├── service/   # overlay, acessibilidade, localização, notificações

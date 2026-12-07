@@ -30,7 +30,7 @@ RodaProApp/
 
 | Camada | Tecnologias |
 |---|---|
-| App | Kotlin 2.2, Jetpack Compose, Material 3, Room, Retrofit + OkHttp + Moshi, DataStore, Biometric, Firebase AI (Gemini) + App Check, AGP 9.1.1 |
+| App | Kotlin 2.2, Jetpack Compose, Material 3, Room, Retrofit + OkHttp + Moshi, DataStore, Firebase AI (Gemini) + App Check, AGP 9.1.1 |
 | Painel (front) | React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide, Motion |
 | Painel (back) | Node.js >= 24, Express 4, `node:sqlite` (runtime), `pg` (backup no Supabase), scrypt, Ed25519, AES-256-GCM |
 | Rotas/geo | OSRM + OpenStreetMap em Docker |

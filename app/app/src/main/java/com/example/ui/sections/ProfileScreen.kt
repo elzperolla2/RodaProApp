@@ -62,7 +62,7 @@ fun ProfileScreen(
     uiState: SectionsUiState,
     onNavigateToSettings: () -> Unit,
     onNavigateToMetrics: () -> Unit,
-    onSignOut: (Boolean) -> Unit,
+    onSignOut: () -> Unit,
     onNavigateToMural: () -> Unit = {},
     onNavigateBack: (() -> Unit)? = null
 ) {
@@ -242,7 +242,7 @@ fun ProfileScreen(
             title = { Text("Encerrar Sessão", color = TextPrimary) },
             text = {
                 Text(
-                    "Deseja manter sua biometria vinculada para o próximo acesso ou remover completamente os tokens deste aparelho?",
+                    "Deseja sair da conta? Os tokens deste aparelho serão removidos.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -251,21 +251,16 @@ fun ProfileScreen(
                 Button(
                     onClick = {
                         showLogoutDialog = false
-                        onSignOut(true)
+                        onSignOut()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = RodaYellow, contentColor = MidnightBg)
                 ) {
-                    Text("Sair (Manter biometria)")
+                    Text("Sair")
                 }
             },
             dismissButton = {
-                TextButton(
-                    onClick = {
-                        showLogoutDialog = false
-                        onSignOut(false)
-                    }
-                ) {
-                    Text("Limpar tudo", color = AlertRed)
+                TextButton(onClick = { showLogoutDialog = false }) {
+                    Text("Cancelar", color = TextSecondary)
                 }
             }
         )

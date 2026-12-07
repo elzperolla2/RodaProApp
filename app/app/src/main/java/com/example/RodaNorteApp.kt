@@ -9,7 +9,6 @@ import com.example.core.network.HttpsClientFactory
 import com.example.core.network.NetworkMonitor
 import com.example.core.network.WeatherAndEventsService
 import com.example.core.security.AuthAttemptLimiter
-import com.example.core.security.BiometricAuthHelper
 import com.example.core.security.DeviceIdentity
 import com.example.core.security.ResilientCryptoManager
 import com.example.core.security.SecureSessionStore
@@ -43,7 +42,6 @@ class AppContainer(application: Application) {
     val cryptoManager = ResilientCryptoManager(application)
     val sessionStore = SecureSessionStore(application, cryptoManager)
     val networkMonitor = NetworkMonitor(application)
-    val biometricAuthHelper = BiometricAuthHelper(application)
     val overlayRobotConfigStore = OverlayRobotConfigStore(application)
     val daySessionStore = DaySessionStore(application)
 

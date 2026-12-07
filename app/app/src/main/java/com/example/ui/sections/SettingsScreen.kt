@@ -137,7 +137,6 @@ fun SettingsScreen(
     ) -> Unit = { m, p, t, r, df, mk, _, _, _, _, _, _, _, _, _, _, _, _, _, _ ->
         onSaveVehicleProfile(m, p, t, r, df, mk)
     },
-    onToggleBiometric: (Boolean) -> Unit,
     onUpdateHttpsUrl: (String) -> Unit,
     onClearFeedback: () -> Unit,
     onNavigateToProfile: () -> Unit = {},

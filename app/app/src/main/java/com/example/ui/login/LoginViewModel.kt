@@ -4,8 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.core.security.AttemptLimitState
-import com.example.core.security.BiometricAuthHelper
-import com.example.core.security.BiometricHardwareStatus
 import com.example.data.repository.AuthRepository
 import com.example.data.repository.AuthResult
 import com.example.data.repository.LicenseCheckResult
@@ -29,9 +27,6 @@ data class LoginUiState(
     val errorMessage: String? = null,
     val infoMessage: String? = null,
     val isOnline: Boolean = true,
-    val isBiometricEnabled: Boolean = false,
-    val biometricIdentifier: String? = null,
-    val biometricHardwareStatus: BiometricHardwareStatus = BiometricHardwareStatus.UNAVAILABLE,
     val attemptState: AttemptLimitState = AttemptLimitState(),
     val lockoutRemainingSeconds: Long = 0L,
     val configuredBaseUrl: String = "",
@@ -106,37 +101,27 @@ val LoginUiState.primaryAction: LoginPrimaryAction
 
 class LoginViewModel(
     private val authRepository: AuthRepository,
-    private val biometricAuthHelper: BiometricAuthHelper,
     private val onSessionReady: suspend (driverId: String) -> Unit = {}
 ) : ViewModel() {
 
-    private val _localState = MutableStateFlow(
-        LoginUiState(biometricHardwareStatus = biometricAuthHelper.checkHardwareStatus())
-    )
+    private val _localState = MutableStateFlow(LoginUiState())
     private var countdownJob: Job? = null
 
     val uiState: StateFlow<LoginUiState> = combine(
         _localState,
         authRepository.isOnlineFlow,
-        authRepository.isBiometricEnabledFlow,
-        authRepository.biometricIdentifierFlow,
         authRepository.attemptStateFlow,
         authRepository.configuredHttpsBaseUrlFlow
     ) { values ->
         val local = values[0] as LoginUiState
         val isOnline = values[1] as Boolean
-        val bioEnabled = values[2] as Boolean
-        val bioIdentifier = values[3] as String?
-        val attempts = values[4] as AttemptLimitState
-        val baseUrl = values[5] as String
+        val attempts = values[2] as AttemptLimitState
+        val baseUrl = values[3] as String
 
         local.copy(
             isOnline = isOnline,
-            isBiometricEnabled = bioEnabled,
-            biometricIdentifier = bioIdentifier,
             attemptState = attempts,
-            configuredBaseUrl = baseUrl,
-            biometricHardwareStatus = biometricAuthHelper.checkHardwareStatus()
+            configuredBaseUrl = baseUrl
         )
     }.stateIn(
         scope = viewModelScope,
@@ -685,7 +670,7 @@ class LoginViewModel(
             }
             authRepository.resetAccessWithLicenseKey(snapshot.resetLicenseKey)
                 .onSuccess {
-                    runCatching { authRepository.signOut(keepBiometricVault = false) }
+                    runCatching { authRepository.signOut() }
                     _localState.update {
                         it.copy(
                             isResettingAccess = false,
@@ -725,41 +710,6 @@ class LoginViewModel(
                     }
                 }
         }
-    }
-
-    fun onBiometricAuthSucceeded() {
-        viewModelScope.launch {
-            _localState.update { it.copy(isLoading = true, errorMessage = null) }
-            when (val res = authRepository.unlockSessionWithBiometrics()) {
-                is AuthResult.Success -> {
-                    _localState.update { it.copy(isLoading = false, password = "") }
-                }
-                is AuthResult.Error -> {
-                    _localState.update { it.copy(isLoading = false, errorMessage = res.message) }
-                }
-                else -> {
-                    _localState.update { it.copy(isLoading = false) }
-                }
-            }
-        }
-    }
-
-    fun onBiometricUnavailableOrNotEnabled() {
-        val current = uiState.value
-        val msg = when {
-            current.biometricHardwareStatus == BiometricHardwareStatus.UNAVAILABLE ->
-                "Este dispositivo não possui sensor biométrico compatível."
-            current.biometricHardwareStatus == BiometricHardwareStatus.NONE_ENROLLED ->
-                "Nenhuma digital ou face cadastrada nas configurações do aparelho."
-            !current.isBiometricEnabled ->
-                "A biometria só pode ser habilitada após um primeiro login bem-sucedido com usuário e senha."
-            else -> null
-        }
-        _localState.update { it.copy(infoMessage = msg) }
-    }
-
-    fun onBiometricError(message: String) {
-        _localState.update { it.copy(errorMessage = message) }
     }
 
     fun openServerConfigDialog() {
@@ -853,12 +803,11 @@ class LoginViewModel(
 
     class Factory(
         private val authRepository: AuthRepository,
-        private val biometricAuthHelper: BiometricAuthHelper,
         private val onSessionReady: suspend (driverId: String) -> Unit = {}
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return LoginViewModel(authRepository, biometricAuthHelper, onSessionReady) as T
+            return LoginViewModel(authRepository, onSessionReady) as T
         }
     }
 }
