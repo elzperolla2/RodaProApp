@@ -200,6 +200,14 @@ mesmo app têm no máximo **uma varredura completa a cada 250 ms** — exceto qu
 o próprio evento já traz `R$` + distância, que processa na hora. O settle de
 150 ms continua lendo a tela normalmente, então a latência do card não muda.
 
+### 7.3 Telas que não são oferta
+
+Telas de **histórico/ganhos** das plataformas (ex.: "Histórico de ganhos",
+"Seus ganhos neste dia", "Tempo online", "Horas trabalhadas") são bloqueadas
+como tela inicial/carteira: o card do semáforo não aparece e a oferta não é
+registrada. Antes, a tela de ganhos da Urbano Norte podia ser lida como uma
+oferta (R$ 21,00 / 37 min), gerando um R$/h sem sentido.
+
 ## 8. Backup, sincronização e turno
 
 - O app envia dados pendentes em lote a cada **5 minutos** enquanto a tela está

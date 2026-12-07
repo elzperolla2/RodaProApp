@@ -201,6 +201,15 @@ class RideTextAndRouteParser {
             "voce esta offline",
             "você está offline",
             "ganhos de hoje",
+            // Urbano Norte (e afins): tela de histórico/ganhos não é oferta.
+            "historico de ganhos",
+            "historico de corridas",
+            "seus ganhos neste dia",
+            "ganhos neste dia",
+            "ganho por km",
+            "tempo online",
+            "horas trabalhadas",
+            "corridas por forma de pagamento",
             "taxa de aceita",
             "taxa de cancelamento",
             "procurando corridas",
@@ -353,7 +362,9 @@ class RideTextAndRouteParser {
 
     fun applyEtaEstimate(offer: ParsedRideOffer): ParsedRideOffer {
         if (offer.durationMinutes > 0) {
-            return offer.copy(etaEstimated = false)
+            // Preserva o total já calculado (inclusive quando o parser somou
+            // o embarque estimado a um tempo de viagem).
+            return offer
         }
         val baseKm = if (offer.tripDistanceKm > 0.0) offer.tripDistanceKm else offer.pickupDistanceKm
         return if (baseKm > 0.0) {
@@ -603,17 +614,49 @@ class RideTextAndRouteParser {
                 ?.toDoubleOrNull()
         }
 
+        // Um único tempo no card costuma ser só o da VIAGEM: La Move e Urban66
+        // não mostram o tempo até o embarque, enquanto Urbano Norte e RápidoCar
+        // mostram as duas pernas (dois tempos, total já correto). Sem isso o
+        // R$/h dessas plataformas saía inflado porque o deslocamento não entrava
+        // na conta. O total normalizado é o mesmo em todas.
+        var durationMinutes = totalMin
+        var pickupDurationMinutes = 0
+        var etaEstimated = false
+        if (totalMin > 0 && pickupKm > 0.0 && tripKm > 0.0 && countTimeMatches(nodes) == 1) {
+            val estimatedPickup = kotlin.math.ceil((pickupKm / ETA_AVG_KMH) * 60.0)
+                .toInt()
+                .coerceAtLeast(1)
+            durationMinutes = totalMin + estimatedPickup
+            pickupDurationMinutes = estimatedPickup
+            etaEstimated = true
+        }
+
         return ParsedRideOffer(
             platform = platform,
             fareBrl = fareBrl,
             pickupDistanceKm = pickupKm,
             tripDistanceKm = tripKm,
-            durationMinutes = totalMin,
+            durationMinutes = durationMinutes,
             originText = origin,
             destinationText = destination,
             rawText = joinedRawText,
-            displayedRatePerKm = displayedRate
+            displayedRatePerKm = displayedRate,
+            etaEstimated = etaEstimated,
+            pickupDurationMinutes = pickupDurationMinutes
         )
+    }
+
+    /** Quantos tempos ("X min") o card traz fora das taxas R$/min. */
+    private fun countTimeMatches(nodes: List<String>): Int {
+        var count = 0
+        for (node in nodes) {
+            if (node.contains("/min", ignoreCase = true)) continue
+            MIN_REGEX.findAll(node).forEach { m ->
+                val mins = m.groupValues[1].toIntOrNull() ?: 0
+                if (mins in 1..360) count++
+            }
+        }
+        return count
     }
 
     private fun extractFareFromNodes(nodes: List<String>, maxCap: Double): Double? {

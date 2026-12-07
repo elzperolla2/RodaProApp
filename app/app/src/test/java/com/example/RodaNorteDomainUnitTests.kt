@@ -549,7 +549,12 @@ class RodaNorteDomainUnitTests {
         assertEquals(21.60, offer.fareBrl, 0.01)
         assertEquals(1.2, offer.pickupDistanceKm, 0.01)
         assertEquals(4.8, offer.tripDistanceKm, 0.01)
-        assertEquals(15, offer.durationMinutes)
+        // O card mostra só o tempo da viagem (15 min); o deslocamento de
+        // 1,2 km entra estimado (3 min), igual às plataformas que mostram as
+        // duas pernas.
+        assertEquals(18, offer.durationMinutes)
+        assertEquals(3, offer.pickupDurationMinutes)
+        assertTrue(offer.etaEstimated)
         assertTrue(offer.originText.contains("Nova Brasília"))
         assertTrue(offer.destinationText.contains("Jardim Presidencial"))
     }
@@ -1745,6 +1750,79 @@ class RodaNorteDomainUnitTests {
         assertNotNull(onlyFare)
         assertEquals(0, onlyFare!!.durationMinutes)
         assertFalse(onlyFare.etaEstimated)
+    }
+
+    @Test
+    fun `urbano norte earnings history is not read as an offer`() {
+        val parser = RideTextAndRouteParser()
+        val nodes = listOf(
+            "Histórico de ganhos",
+            "Seus ganhos neste dia",
+            "R$ 21,00",
+            "Ganho por km",
+            "R$ 2,66",
+            "Corridas",
+            "2",
+            "Tempo online",
+            "4h 9min",
+            "Horas trabalhadas",
+            "28min",
+            "Corridas por forma de pagamento",
+            "1 corrida em Dinheiro",
+            "R$ 11,25"
+        )
+
+        assertTrue(parser.isHomeOrWalletScreen(nodes))
+        val gated = parser.parseAndValidateAutoOffer(
+            nodes,
+            "br.com.urbanonorte.taxi.drivermachine"
+        )
+        assertTrue(gated is com.example.domain.rides.OfferGateResult.Rejected)
+    }
+
+    @Test
+    fun `trip-only time gets pickup added so hourly matches platforms that show both legs`() {
+        val parser = RideTextAndRouteParser()
+
+        // Urban66: card só com o tempo da viagem (12 min para 5,85 km); o
+        // embarque de 2,75 km não tem tempo no card.
+        val tripOnly = parser.parseNodes(
+            listOf("R$ 15,80", "2,75 km", "5,85 km", "12 min", "Aceitar"),
+            "br.com.urban66.taxi.drivermachine"
+        )
+        assertNotNull(tripOnly)
+        // 12 da viagem + 6 do embarque a 30 km/h.
+        assertEquals(18, tripOnly!!.durationMinutes)
+        assertEquals(6, tripOnly.pickupDurationMinutes)
+        assertTrue(tripOnly.etaEstimated)
+
+        // Urbano Norte: o card já traz as duas pernas (5 + 16 = 21). Não pode
+        // somar o embarque de novo.
+        val fullTime = parser.parseNodes(
+            listOf("R$ 15,97", "5 min (2,29 km)", "16 min (8,13 km)", "Aceitar"),
+            "br.com.urbanonorte.taxi.drivermachine"
+        )
+        assertNotNull(fullTime)
+        assertEquals(21, fullTime!!.durationMinutes)
+        assertEquals(0, fullTime.pickupDurationMinutes)
+        assertFalse(fullTime.etaEstimated)
+
+        // La Move: card só com distâncias e um tempo (6 min) que é o da
+        // viagem; o embarque de 1,48 km entra estimado (3 min).
+        val laMove = parser.parseNodes(
+            listOf(
+                "R$ 11,67",
+                "Embarque - (1,48 km)",
+                "Destino - (3,10 km)",
+                "6 min",
+                "Aceitar"
+            ),
+            "br.com.lamover.taxi.drivermachine"
+        )
+        assertNotNull(laMove)
+        assertEquals(9, laMove!!.durationMinutes)
+        assertEquals(3, laMove.pickupDurationMinutes)
+        assertTrue(laMove.etaEstimated)
     }
 
     @Test

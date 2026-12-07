@@ -900,7 +900,10 @@ class RodaNorteOverlayService : Service() {
                 putExtra(EXTRA_PLATFORM_PACKAGE, PlatformCatalog.forPlatform(outcome.offer.platform)?.packageName.orEmpty())
                 putExtra(EXTRA_FARE_BRL, outcome.offer.fareBrl)
                 putExtra(EXTRA_PER_KM, outcome.evaluation.earningsPerKm)
-                putExtra(EXTRA_PER_HOUR, outcome.evaluation.netPerHourBrl)
+                // R$/h BRUTO, igual ao R$/km do card e à fórmula documentada
+                // (valor / tempo). O lucro líquido continua no campo "Lucro" e
+                // é ele que decide a nota e os filtros do robô.
+                putExtra(EXTRA_PER_HOUR, outcome.evaluation.earningsPerHour)
                 putExtra(EXTRA_PER_MINUTE, outcome.evaluation.earningsPerMinute)
                 putExtra(EXTRA_SHOW_PER_KM, outcome.config.overlayShowPerKm)
                 putExtra(EXTRA_SHOW_PER_HOUR, outcome.config.overlayShowPerHour)

@@ -74,10 +74,10 @@ object RideOfferNotifier {
         } else {
             "—"
         }
-        // Ganho por hora é líquido (lucro estimado ÷ tempo total), conforme a
-        // mesma fórmula usada na classificação e na tela de Corridas.
+        // Ganho por hora BRUTO (valor ÷ tempo total), igual ao R$/km do card.
+        // O lucro líquido aparece em "Lucro" e é o que a nota usa.
         val perHour = if (evaluation.totalMinutes > 0) {
-            String.format(BR, "%.1f", evaluation.netPerHourBrl)
+            String.format(BR, "%.1f", evaluation.earningsPerHour)
         } else {
             "—"
         }

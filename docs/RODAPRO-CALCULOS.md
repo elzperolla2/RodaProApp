@@ -28,6 +28,18 @@ forma independente no RodaNorte.
 No RodaPro o cartão mostra R$/km, R$/h, lucro e, opcionalmente, R$/min. No RodaNorte
 os três primeiros já aparecem; R$/min é opcional desde a configuração do overlay.
 
+**Tempo total (base do R$/h):** embarque + viagem. Quando o card da plataforma
+mostra as duas pernas (Urbano Norte, RápidoCar), o parser soma as duas. Quando
+mostra só um tempo (La Move, Urban66, Uber/99), esse tempo é tratado como o da
+**viagem** e o embarque entra estimado a 30 km/h, marcado como estimado. Sem
+essa normalização, quem não mostra o tempo de embarque tinha R$/h inflado e não
+dava para comparar com as demais.
+
+O card e a notificação mostram **R$/km e R$/h brutos** (valor ÷ distância/tempo),
+igual à conta que o motorista faz na plataforma. O campo **Lucro** é líquido
+(desconta combustível, desgaste e custo fixo) e é o valor usado na nota, nas
+travas e nos filtros do robô.
+
 ## 2. Modos de avaliação
 
 O RodaPro tem cinco modos (`Prefs.getCriterioModo()`):
