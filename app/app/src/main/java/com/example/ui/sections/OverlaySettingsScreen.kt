@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.Divider
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,9 +36,12 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Traffic
-import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -50,11 +54,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -102,7 +108,7 @@ import com.example.ui.theme.TextSecondary
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// Tokens do design system (antes hex duplicados).
+// Tokens do design system.
 private val OverlayScreenBg = MidnightBg
 private val OverlayCardBg = CardNavy
 private val OverlayCardBorder = BorderNavy
@@ -115,10 +121,23 @@ private fun overlaySliderColors() = SliderDefaults.colors(
     inactiveTrackColor = OverlayCardBorder
 )
 
+/** Abas da tela de configurações do Overlay. */
+enum class OverlayTab(
+    val label: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector
+) {
+    VISUAL("Visual", Icons.Filled.Palette),
+    COMPORTAMENTO("Comportamento", Icons.Filled.Tune),
+    POSICAO("Posição", Icons.Filled.DragIndicator),
+    AVANCADO("Avançado", Icons.Filled.Settings)
+}
+
 /**
- * Tela única de configuração do Overlay & Semáforo.
- * Substitui as antigas sub-telas fragmentadas (modelo, posição, tempo, lucro, custos, preview):
- * custos e exibição de lucro/critério ficam em "Veículo, Consumo & Custos".
+ * Tela de configuração do Overlay & Semáforo organizada em abas.
+ * Visual: modelo, opacidade, tamanho
+ * Comportamento: métricas, vibração, silêncio, lucro
+ * Posição: presets, arrastar, X/Y
+ * Avançado: tempo, registro, preview
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -131,6 +150,7 @@ fun OverlaySettingsScreen(
     val context = LocalContext.current
     var previewGrade by remember { mutableStateOf(SemaphoreGrade.OTIMA) }
     var showPreviewDrawer by rememberSaveable { mutableStateOf(false) }
+    var selectedTab by rememberSaveable { mutableStateOf(OverlayTab.VISUAL) }
 
     BackHandler { onBack() }
 
@@ -138,28 +158,79 @@ fun OverlaySettingsScreen(
         containerColor = OverlayScreenBg,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                title = {
-                    Text(
-                        text = "Overlay & Semáforo",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.testTag("settings_overlay_back")) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Voltar",
-                            tint = TextPrimary
+            Column {
+                TopAppBar(
+                    windowInsets = WindowInsets(0, 0, 0, 0),
+                    title = {
+                        Text(
+                            text = "Overlay & Semáforo",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack, modifier = Modifier.testTag("settings_overlay_back")) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Voltar",
+                                tint = TextPrimary
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = OverlayScreenBg)
+                )
+                // Tab row - FilterChips horizontais
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = OverlayScreenBg,
+                    border = BorderStroke(1.dp, OverlayCardBorder.copy(alpha = 0.3f))
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OverlayTab.values().forEach { tab ->
+                            val selected = selectedTab == tab
+                            FilterChip(
+                                selected = selected,
+                                onClick = { selectedTab = tab },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_tab_${tab.name.lowercase()}"),
+                                label = {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(tab.icon, contentDescription = null, tint = if (selected) OverlayAccent else TextMuted, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = tab.label,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
+                                            ),
+                                            color = if (selected) OverlayAccent else TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = OverlayAccent.copy(alpha = 0.15f),
+                                    selectedLabelColor = OverlayAccent,
+                                    containerColor = OverlayScreenBg,
+                                    labelColor = TextSecondary,
+                                    disabledContainerColor = OverlayCardBorder.copy(alpha = 0.3f),
+                                    disabledLabelColor = TextMuted
+                                )
+                            )
+                        }
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = OverlayScreenBg)
-            )
+                }
+            }
         },
         bottomBar = {
             Row(
@@ -235,42 +306,26 @@ fun OverlaySettingsScreen(
                 .padding(innerPadding)
                 .background(OverlayScreenBg)
                 .testTag("settings_overlay_screen"),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                OverlayCard(modifier = Modifier.testTag("settings_overlay_model_card")) {
-                    OverlayModelSection(config = config, onUpdateOverlayConfig = onUpdateOverlayConfig)
-                }
-            }
-
-            item {
-                OverlayCard(modifier = Modifier.testTag("settings_overlay_metrics_card")) {
-                    OverlayMetricsSection(config = config, onUpdateOverlayConfig = onUpdateOverlayConfig)
-                }
-            }
-
-            item {
-                OverlayCard(modifier = Modifier.testTag("settings_overlay_position_card")) {
-                    OverlayPositionSection(
-                        posXPercent = config.overlayPositionXPercent,
-                        posYPercent = config.overlayPositionYPercent,
-                        style = config.overlayStyle,
-                        onUpdatePosition = { xPct, yPct ->
-                            onUpdateOverlayConfig {
-                                it.copy(
-                                    overlayPositionXPercent = xPct.coerceIn(0, 100),
-                                    overlayPositionYPercent = yPct.coerceIn(0, 100)
-                                )
-                            }
-                        }
+                when (selectedTab) {
+                    OverlayTab.VISUAL -> VisualTabContent(config = config, onUpdate = onUpdateOverlayConfig)
+                    OverlayTab.COMPORTAMENTO -> ComportamentoTabContent(config = config, onUpdate = onUpdateOverlayConfig)
+                    OverlayTab.POSICAO -> PosicaoTabContent(config = config, onUpdatePosition = { x, y ->
+                        onUpdateOverlayConfig { it.copy(overlayPositionXPercent = x.coerceIn(0, 100), overlayPositionYPercent = y.coerceIn(0, 100)) }
+                    })
+                    OverlayTab.AVANCADO -> AvancadoTabContent(
+                        config = config,
+                        onUpdate = onUpdateOverlayConfig,
+                        previewGrade = previewGrade,
+                        onPreviewGradeChange = { previewGrade = it },
+                        onShowPreviewDrawerChange = { showPreviewDrawer = it },
+                        showPreviewDrawer = showPreviewDrawer,
+                        context = context,
+                        overlayPermissionGranted = overlayPermissionGranted
                     )
-                }
-            }
-
-            item {
-                OverlayCard(modifier = Modifier.testTag("settings_overlay_timing_card")) {
-                    OverlayTimingSection(config = config, onUpdateOverlayConfig = onUpdateOverlayConfig)
                 }
             }
         }
@@ -297,20 +352,21 @@ fun OverlaySettingsScreen(
     }
 }
 
+/** Container de seção padrão - mais compacto. */
 @Composable
-private fun OverlayCard(
+private fun SettingsSection(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = OverlayCardBg,
         border = BorderStroke(1.dp, OverlayCardBorder),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             content()
         }
@@ -318,254 +374,66 @@ private fun OverlayCard(
 }
 
 @Composable
-private fun OverlaySectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium.copy(
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp
-        ),
-        color = TextSecondary
-    )
-}
-
-/** CARD 1: modelo (grid 2x3) e opacidade. */
-@Composable
-private fun OverlayModelSection(
-    config: RideEvaluationConfig,
-    onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit
-) {
-    OverlaySectionTitle("MODELO & OPACIDADE")
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SemaphoreOverlayStyle.entries.chunked(2).forEach { pair ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                pair.forEach { style ->
-                    val selected = config.overlayStyle == style
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (selected) OverlayCardBorder else OverlayScreenBg,
-                        border = BorderStroke(1.5.dp, if (selected) OverlayAccent else OverlayCardBorder),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onUpdateOverlayConfig { it.copy(overlayStyle = style) } }
-                            .testTag("settings_overlay_style_${style.name.lowercase()}")
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = style.shortLabel,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
-                                ),
-                                color = if (selected) OverlayAccent else TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-                if (pair.size == 1) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
-            }
+private fun SectionHeader(title: String, subtitle: String? = null) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.5.sp
+            ),
+            color = TextSecondary
+        )
+        subtitle?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted
+            )
         }
     }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text("Opacidade do overlay", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-        Text(
-            text = "${config.overlayOpacityPercent}%",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = OverlayAccent
-        )
-    }
-    Slider(
-        value = config.overlayOpacityPercent.toFloat(),
-        onValueChange = { v ->
-            onUpdateOverlayConfig { it.copy(overlayOpacityPercent = v.roundToInt().coerceIn(65, 100)) }
-        },
-        valueRange = 65f..100f,
-        colors = overlaySliderColors(),
-        modifier = Modifier.testTag("settings_overlay_opacity_slider")
-    )
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text("Tamanho do overlay", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-        Text(
-            text = "${config.overlayScalePercent}%",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = OverlayAccent
-        )
-    }
-    Slider(
-        value = config.overlayScalePercent.toFloat(),
-        onValueChange = { v ->
-            onUpdateOverlayConfig { it.copy(overlayScalePercent = v.roundToInt().coerceIn(60, 110)) }
-        },
-        valueRange = 60f..110f,
-        steps = 6,
-        colors = overlaySliderColors(),
-        modifier = Modifier.testTag("settings_overlay_scale_slider")
-    )
-    Text(
-        text = "Menor = card inteiro proporcional, como um zoom. Nenhum elemento ou letra é removido.",
-        style = MaterialTheme.typography.labelSmall,
-        color = TextMuted,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis
-    )
 }
 
-/** CARD 2: o que aparece no card, igual aos interruptores do RodaPro. */
+/** Linha label + valor + slider alinhados. */
 @Composable
-private fun OverlayMetricsSection(
-    config: RideEvaluationConfig,
-    onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit
+private fun SliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    steps: Int? = null,
+    enabled: Boolean = true
 ) {
-    OverlaySectionTitle("O QUE MOSTRAR")
-
-    OverlayToggleRow(
-        title = "Ganho por km (R$/km)",
-        subtitle = "Valor da corrida dividido pelos km totais",
-        checked = config.overlayShowPerKm,
-        onCheckedChange = { enabled ->
-            onUpdateOverlayConfig { it.copy(overlayShowPerKm = enabled) }
-        },
-        testTag = "settings_overlay_show_rkm"
-    )
-    OverlayToggleRow(
-        title = "Ganho por hora (R$/h)",
-        subtitle = "Valor da corrida dividido pelo tempo",
-        checked = config.overlayShowPerHour,
-        onCheckedChange = { enabled ->
-            onUpdateOverlayConfig { it.copy(overlayShowPerHour = enabled) }
-        },
-        testTag = "settings_overlay_show_rh"
-    )
-    OverlayToggleRow(
-        title = "Lucro",
-        subtitle = "Quanto sobra depois dos custos",
-        checked = config.overlayShowProfit,
-        onCheckedChange = { enabled ->
-            onUpdateOverlayConfig { it.copy(overlayShowProfit = enabled) }
-        },
-        testTag = "settings_overlay_show_profit"
-    )
-    OverlayToggleRow(
-        title = "Ganho por minuto (R$/min)",
-        subtitle = "Detalhe extra para corridas curtas",
-        checked = config.overlayShowPerMinute,
-        onCheckedChange = { enabled ->
-            onUpdateOverlayConfig { it.copy(overlayShowPerMinute = enabled) }
-        },
-        testTag = "settings_overlay_show_rpm"
-    )
-    OverlayToggleRow(
-        title = "Vibrar ao aparecer",
-        subtitle = "Uma vibração curta quando chega oferta nova",
-        checked = config.overlayVibrate,
-        onCheckedChange = { enabled ->
-            onUpdateOverlayConfig { it.copy(overlayVibrate = enabled) }
-        },
-        testTag = "settings_overlay_vibrate"
-    )
-    OverlayToggleRow(
-        title = "Silenciar notificações",
-        subtitle = "A oferta continua no card; a barra não avisa neste horário",
-        checked = config.notificationQuietEnabled,
-        onCheckedChange = { enabled ->
-            onUpdateOverlayConfig { it.copy(notificationQuietEnabled = enabled) }
-        },
-        testTag = "settings_notification_quiet"
-    )
-    if (config.notificationQuietEnabled) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("Início do silêncio", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
             Text(
-                "${config.notificationQuietStartHour}h",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                text = valueText,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = OverlayAccent
             )
         }
         Slider(
-            value = config.notificationQuietStartHour.toFloat(),
-            onValueChange = { value ->
-                onUpdateOverlayConfig {
-                    it.copy(notificationQuietStartHour = value.toInt().coerceIn(0, 23))
-                }
-            },
-            valueRange = 0f..23f,
-            steps = 22,
-            colors = overlaySliderColors(),
-            modifier = Modifier.testTag("settings_notification_quiet_start")
+            modifier = Modifier
+                .width(140.dp)
+                .testTag("slider_${label.lowercase().replace(" ", "_")}"),
+            enabled = enabled,
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = range,
+            steps = steps ?: 0,
+            colors = overlaySliderColors()
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text("Fim do silêncio", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-            Text(
-                "${config.notificationQuietEndHour}h",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = OverlayAccent
-            )
-        }
-        Slider(
-            value = config.notificationQuietEndHour.toFloat(),
-            onValueChange = { value ->
-                onUpdateOverlayConfig {
-                    it.copy(notificationQuietEndHour = value.toInt().coerceIn(0, 23))
-                }
-            },
-            valueRange = 0f..23f,
-            steps = 22,
-            colors = overlaySliderColors(),
-            modifier = Modifier.testTag("settings_notification_quiet_end")
-        )
-    }
-
-    Spacer(modifier = Modifier.height(2.dp))
-    Text("Mostrar o lucro como", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ProfitDisplayMode.entries.forEach { mode ->
-            val selected = config.profitDisplayMode == mode
-            FilterChip(
-                selected = selected,
-                onClick = { onUpdateOverlayConfig { it.copy(profitDisplayMode = mode) } },
-                label = { Text(mode.label) },
-                modifier = Modifier.testTag("settings_overlay_profit_${mode.name.lowercase()}"),
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = OverlayAccent,
-                    selectedLabelColor = MidnightBg,
-                    containerColor = OverlayScreenBg,
-                    labelColor = TextSecondary
-                )
-            )
-        }
     }
 }
 
+/** Toggle row padronizado. */
 @Composable
-private fun OverlayToggleRow(
+private fun ToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -593,272 +461,528 @@ private fun OverlayToggleRow(
     }
 }
 
-/** CARD 3: posição na tela (atalhos, visualizador compacto e sliders X/Y). */
-@OptIn(ExperimentalLayoutApi::class)
+/** ==================== ABA VISUAL ==================== */
 @Composable
-private fun OverlayPositionSection(
-    posXPercent: Int,
-    posYPercent: Int,
-    style: SemaphoreOverlayStyle,
-    onUpdatePosition: (Int, Int) -> Unit
+private fun VisualTabContent(
+    config: RideEvaluationConfig,
+    onUpdate: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit
 ) {
-    OverlaySectionTitle("POSIÇÃO NA TELA")
+    SettingsSection {
+        SectionHeader("Modelo do Card", "Escolha o estilo visual do semáforo")
 
-    val presets = listOf(
-        Triple("Topo", 50, 12),
-        Triple("Centro", 50, 44),
-        Triple("Acima Aceitar", 50, 68),
-        Triple("Sup. Dir.", 96, 12),
-        Triple("Inf. Dir.", 96, 78)
-    )
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        presets.forEach { (label, px, py) ->
-            val active = abs(posXPercent - px) <= 3 && abs(posYPercent - py) <= 3
-            FilterChip(
-                selected = active,
-                onClick = { onUpdatePosition(px, py) },
-                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                modifier = Modifier.testTag("settings_overlay_preset_${px}_${py}"),
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = OverlayAccent,
-                    selectedLabelColor = MidnightBg,
-                    containerColor = OverlayScreenBg,
-                    labelColor = TextSecondary
-                )
-            )
-        }
-    }
-
-    Spacer(modifier = Modifier.height(4.dp))
-
-    var padSize by remember { mutableStateOf(IntSize.Zero) }
-    val overlayFractionW = when (style) {
-        SemaphoreOverlayStyle.BOLHA_FLUTUANTE_MINIMAL -> 0.56f
-        SemaphoreOverlayStyle.PILULA_COMPACTA -> 0.72f
-        else -> 0.80f
-    }
-    val overlayFractionH = when (style) {
-        SemaphoreOverlayStyle.BOLHA_FLUTUANTE_MINIMAL,
-        SemaphoreOverlayStyle.PILULA_COMPACTA -> 0.14f
-        else -> 0.22f
-    }
-
-    fun updateFromOffset(offsetX: Float, offsetY: Float, widthPx: Int, heightPx: Int) {
-        if (widthPx <= 0 || heightPx <= 0) return
-        val boxW = widthPx * overlayFractionW
-        val boxH = heightPx * overlayFractionH
-        val availW = (widthPx - boxW).coerceAtLeast(1f)
-        val availH = (heightPx - boxH).coerceAtLeast(1f)
-        val xPct = (((offsetX - boxW / 2f) / availW) * 100f).roundToInt().coerceIn(0, 100)
-        val yPct = (((offsetY - boxH / 2f) / availH) * 100f).roundToInt().coerceIn(0, 100)
-        onUpdatePosition(xPct, yPct)
-    }
-
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MidnightBg,
-            border = BorderStroke(1.dp, OverlayCardBorder)
-        ) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .size(width = 112.dp, height = 160.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MidnightBg)
-                    .onSizeChanged { padSize = it }
-                    .pointerInput(style) {
-                        detectTapGestures { tap ->
-                            updateFromOffset(tap.x, tap.y, padSize.width, padSize.height)
-                        }
-                    }
-                    .pointerInput(style) {
-                        detectDragGestures { change, _ ->
-                            change.consume()
-                            updateFromOffset(change.position.x, change.position.y, padSize.width, padSize.height)
-                        }
-                    }
-                    .testTag("settings_overlay_position_pad")
-            ) {
-                val padW = constraints.maxWidth.toFloat()
-                val padH = constraints.maxHeight.toFloat()
-                val markerWPx = padW * overlayFractionW
-                val markerHPx = padH * overlayFractionH
-                val availWPx = (padW - markerWPx).coerceAtLeast(0f)
-                val availHPx = (padH - markerHPx).coerceAtLeast(0f)
-                val xPx = ((posXPercent / 100f) * availWPx).roundToInt()
-                val yPx = ((posYPercent / 100f) * availHPx).roundToInt()
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
+        // Grid 2x3 de estilos
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SemaphoreOverlayStyle.entries.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(OverlayCardBorder.copy(alpha = 0.6f))
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = OverlayCardBorder.copy(alpha = 0.4f),
-                        border = BorderStroke(1.dp, OverlayCardBorder.copy(alpha = 0.7f))
-                    ) {
-                        Box(
+                    pair.forEach { style ->
+                        val selected = config.overlayStyle == style
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) OverlayCardBorder.copy(alpha = 0.3f) else OverlayScreenBg,
+                            border = BorderStroke(1.5.dp, if (selected) OverlayAccent else OverlayCardBorder),
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 5.dp),
-                            contentAlignment = Alignment.Center
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onUpdate { it.copy(overlayStyle = style) } }
+                                .testTag("settings_style_${style.name.lowercase()}")
                         ) {
-                            Text(
-                                "Área do Botão Aceitar",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextMuted,
-                                fontSize = 8.sp
-                            )
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = style.shortLabel,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
+                                    ),
+                                    color = if (selected) OverlayAccent else TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .offset { IntOffset(xPx, yPx) }
-                        .size(width = markerWPx.dp, height = markerHPx.dp),
-                    shape = RoundedCornerShape(8.dp),
-                    color = OverlayAccent.copy(alpha = 0.16f),
-                    border = BorderStroke(1.5.dp, OverlayAccent)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = style.shortLabel,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = OverlayAccent,
-                            fontSize = 9.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "X:$posXPercent% Y:$posYPercent%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextPrimary,
-                            fontSize = 8.sp,
-                            maxLines = 1
-                        )
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
         }
-    }
 
-    Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text("Horizontal (X)", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+        // Opacidade e Tamanho - sliders alinhados
+        SettingsDivider()
+        SectionHeader("Aparência", "Opacidade e escala do card")
+
+        SliderRow(
+            label = "Opacidade",
+            valueText = "${config.overlayOpacityPercent}%",
+            value = config.overlayOpacityPercent.toFloat(),
+            range = 65f..100f,
+            onValueChange = { v -> onUpdate { it.copy(overlayOpacityPercent = v.roundToInt().coerceIn(65, 100)) } }
+        )
+
+        SliderRow(
+            label = "Tamanho",
+            valueText = "${config.overlayScalePercent}%",
+            value = config.overlayScalePercent.toFloat(),
+            range = 60f..110f,
+            steps = 6,
+            onValueChange = { v -> onUpdate { it.copy(overlayScalePercent = v.roundToInt().coerceIn(60, 110)) } }
+        )
+
         Text(
-            "$posXPercent%",
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-            color = OverlayAccent
+            text = "Escala uniforme do card — nenhum elemento removido, como zoom.",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted,
+            maxLines = 2
         )
     }
-    Slider(
-        value = posXPercent.toFloat(),
-        onValueChange = { v -> onUpdatePosition(v.roundToInt(), posYPercent) },
-        valueRange = 0f..100f,
-        colors = overlaySliderColors(),
-        modifier = Modifier.testTag("settings_overlay_pos_x_slider")
-    )
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text("Vertical (Y)", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-        Text(
-            "$posYPercent%",
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-            color = OverlayAccent
-        )
-    }
-    Slider(
-        value = posYPercent.toFloat(),
-        onValueChange = { v -> onUpdatePosition(posXPercent, v.roundToInt()) },
-        valueRange = 0f..100f,
-        colors = overlaySliderColors(),
-        modifier = Modifier.testTag("settings_overlay_pos_y_slider")
-    )
 }
 
-/** CARD 3: tempo na tela e modo de registro. */
+/** ==================== ABA COMPORTAMENTO ==================== */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OverlayTimingSection(
+private fun ComportamentoTabContent(
     config: RideEvaluationConfig,
-    onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit
+    onUpdate: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit
 ) {
-    OverlaySectionTitle("TEMPO & REGISTRO")
+    SettingsSection {
+        SectionHeader("Métricas no Card", "O que aparece no semáforo")
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text("Tempo na tela", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-        Text(
-            text = "${config.overlayDurationSeconds}s",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = OverlayAccent
+        ToggleRow(
+            title = "Ganho por km (R$/km)",
+            subtitle = "Valor total ÷ km totais",
+            checked = config.overlayShowPerKm,
+            onCheckedChange = { enabled -> onUpdate { it.copy(overlayShowPerKm = enabled) } },
+            testTag = "settings_show_rkm"
         )
+        ToggleRow(
+            title = "Ganho por hora (R$/h)",
+            subtitle = "Valor total ÷ tempo estimado",
+            checked = config.overlayShowPerHour,
+            onCheckedChange = { enabled -> onUpdate { it.copy(overlayShowPerHour = enabled) } },
+            testTag = "settings_show_rh"
+        )
+        ToggleRow(
+            title = "Lucro líquido",
+            subtitle = "Valor − custos estimados",
+            checked = config.overlayShowProfit,
+            onCheckedChange = { enabled -> onUpdate { it.copy(overlayShowProfit = enabled) } },
+            testTag = "settings_show_profit"
+        )
+        ToggleRow(
+            title = "Ganho por minuto (R$/min)",
+            subtitle = "Útil para corridas curtas",
+            checked = config.overlayShowPerMinute,
+            onCheckedChange = { enabled -> onUpdate { it.copy(overlayShowPerMinute = enabled) } },
+            testTag = "settings_show_rpm"
+        )
+
+        SettingsDivider()
+        SectionHeader("Feedback", "Vibração e notificações")
+
+        ToggleRow(
+            title = "Vibrar ao aparecer",
+            subtitle = "Pulso curto na nova oferta",
+            checked = config.overlayVibrate,
+            onCheckedChange = { enabled -> onUpdate { it.copy(overlayVibrate = enabled) } },
+            testTag = "settings_vibrate"
+        )
+
+        ToggleRow(
+            title = "Silenciar notificações",
+            subtitle = "Oferta no card, sem aviso na barra",
+            checked = config.notificationQuietEnabled,
+            onCheckedChange = { enabled -> onUpdate { it.copy(notificationQuietEnabled = enabled) } },
+            testTag = "settings_notification_quiet"
+        )
+
+        AnimatedVisibility(visible = config.notificationQuietEnabled) {
+            Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SliderRow(
+                    label = "Início do silêncio",
+                    valueText = "${config.notificationQuietStartHour}h",
+                    value = config.notificationQuietStartHour.toFloat(),
+                    range = 0f..23f,
+                    steps = 23,
+                    onValueChange = { v -> onUpdate { it.copy(notificationQuietStartHour = v.toInt().coerceIn(0, 23)) } }
+                )
+                SliderRow(
+                    label = "Fim do silêncio",
+                    valueText = "${config.notificationQuietEndHour}h",
+                    value = config.notificationQuietEndHour.toFloat(),
+                    range = 0f..23f,
+                    steps = 23,
+                    onValueChange = { v -> onUpdate { it.copy(notificationQuietEndHour = v.toInt().coerceIn(0, 23)) } }
+                )
+            }
+        }
+
+        SettingsDivider()
+        SectionHeader("Exibição do Lucro", "Como mostrar o valor líquido")
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ProfitDisplayMode.entries.forEach { mode ->
+                val selected = config.profitDisplayMode == mode
+                FilterChip(
+                    selected = selected,
+                    onClick = { onUpdate { it.copy(profitDisplayMode = mode) } },
+                    label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.weight(1f).testTag("settings_profit_${mode.name.lowercase()}"),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = OverlayAccent,
+                        selectedLabelColor = MidnightBg,
+                        containerColor = OverlayScreenBg,
+                        labelColor = TextSecondary
+                    )
+                )
+            }
+        }
     }
-    Slider(
-        value = config.overlayDurationSeconds.toFloat(),
-        onValueChange = { value ->
-            onUpdateOverlayConfig { it.copy(overlayDurationSeconds = value.roundToInt().coerceIn(5, 60)) }
-        },
-        valueRange = 5f..60f,
-        colors = overlaySliderColors(),
-        modifier = Modifier.testTag("settings_overlay_duration_slider")
-    )
+}
 
-    Spacer(modifier = Modifier.height(2.dp))
+/** ==================== ABA POSIÇÃO ==================== */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun PosicaoTabContent(
+    config: RideEvaluationConfig,
+    onUpdatePosition: (Int, Int) -> Unit
+) {
+    val posX = config.overlayPositionXPercent
+    val posY = config.overlayPositionYPercent
+    val style = config.overlayStyle
 
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        RegistrationModeChip(
-            title = "Auto-registrar",
-            subtitle = "Ao aceitar",
-            icon = Icons.Filled.Bolt,
-            selected = config.registrationMode == OverlayRegistrationMode.AUTO_REGISTER,
-            onClick = {
-                onUpdateOverlayConfig { it.copy(registrationMode = OverlayRegistrationMode.AUTO_REGISTER) }
-            },
-            modifier = Modifier.weight(1f).testTag("settings_mode_auto_register")
+    SettingsSection {
+        SectionHeader("Presets Rápidos", "Toque para posicionar")
+
+        val presets = listOf(
+            Triple("Topo", 50, 12),
+            Triple("Centro", 50, 44),
+            Triple("Acima Aceitar", 50, 68),
+            Triple("Sup. Dir.", 96, 12),
+            Triple("Inf. Dir.", 96, 78)
         )
-        RegistrationModeChip(
-            title = "Por toque",
-            subtitle = "No overlay",
-            icon = Icons.Filled.TouchApp,
-            selected = config.registrationMode == OverlayRegistrationMode.TAP_TO_REGISTER,
-            onClick = {
-                onUpdateOverlayConfig { it.copy(registrationMode = OverlayRegistrationMode.TAP_TO_REGISTER) }
-            },
-            modifier = Modifier.weight(1f).testTag("settings_mode_tap_register")
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            maxItemsInEachRow = 3
+        ) {
+            presets.forEach { (label, px, py) ->
+                val active = abs(posX - px) <= 3 && abs(posY - py) <= 3
+                FilterChip(
+                    selected = active,
+                    onClick = { onUpdatePosition(px, py) },
+                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                    modifier = Modifier.testTag("settings_preset_${px}_${py}"),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = OverlayAccent,
+                        selectedLabelColor = MidnightBg,
+                        containerColor = OverlayScreenBg,
+                        labelColor = TextSecondary
+                    )
+                )
+            }
+        }
+
+        SettingsDivider()
+        SectionHeader("Arrastar na Tela", "Visualize e posicione livremente")
+
+        // Visualizador compacto
+        var padSize by remember { mutableStateOf(IntSize.Zero) }
+        val overlayFractionW = when (style) {
+            SemaphoreOverlayStyle.BOLHA_FLUTUANTE_MINIMAL -> 0.56f
+            SemaphoreOverlayStyle.PILULA_COMPACTA -> 0.72f
+            else -> 0.80f
+        }
+        val overlayFractionH = when (style) {
+            SemaphoreOverlayStyle.BOLHA_FLUTUANTE_MINIMAL,
+            SemaphoreOverlayStyle.PILULA_COMPACTA -> 0.14f
+            else -> 0.22f
+        }
+
+        fun updateFromOffset(offsetX: Float, offsetY: Float, widthPx: Int, heightPx: Int) {
+            if (widthPx <= 0 || heightPx <= 0) return
+            val boxW = widthPx * overlayFractionW
+            val boxH = heightPx * overlayFractionH
+            val availW = (widthPx - boxW).coerceAtLeast(1f)
+            val availH = (heightPx - boxH).coerceAtLeast(1f)
+            val xPct = (((offsetX - boxW / 2f) / availW) * 100f).roundToInt().coerceIn(0, 100)
+            val yPct = (((offsetY - boxH / 2f) / availH) * 100f).roundToInt().coerceIn(0, 100)
+            onUpdatePosition(xPct, yPct)
+        }
+
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MidnightBg,
+                border = BorderStroke(1.dp, OverlayCardBorder)
+            ) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .size(width = 100.dp, height = 140.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MidnightBg)
+                        .onSizeChanged { padSize = it }
+                        .pointerInput(style) {
+                            detectTapGestures { tap -> updateFromOffset(tap.x, tap.y, padSize.width, padSize.height) }
+                        }
+                        .pointerInput(style) {
+                            detectDragGestures { change, _ ->
+                                change.consume()
+                                updateFromOffset(change.position.x, change.position.y, padSize.width, padSize.height)
+                            }
+                        }
+                        .testTag("settings_position_pad")
+                ) {
+                    val padW = constraints.maxWidth.toFloat()
+                    val padH = constraints.maxHeight.toFloat()
+                    val markerWPx = padW * overlayFractionW
+                    val markerHPx = padH * overlayFractionH
+                    val availWPx = (padW - markerWPx).coerceAtLeast(0f)
+                    val availHPx = (padH - markerHPx).coerceAtLeast(0f)
+                    val xPx = ((posX / 100f) * availWPx).roundToInt()
+                    val yPx = ((posY / 100f) * availHPx).roundToInt()
+
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(6.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(OverlayCardBorder.copy(alpha = 0.5f))
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = OverlayCardBorder.copy(alpha = 0.3f),
+                            border = BorderStroke(1.dp, OverlayCardBorder.copy(alpha = 0.6f))
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "Área do Botão Aceitar",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextMuted,
+                                    fontSize = 7.sp
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .offset { IntOffset(xPx, yPx) }
+                            .size(width = markerWPx.dp, height = markerHPx.dp),
+                        shape = RoundedCornerShape(6.dp),
+                        color = OverlayAccent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.2.dp, OverlayAccent)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(1.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = style.shortLabel,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = OverlayAccent,
+                                fontSize = 8.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "X:$posX% Y:$posY%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextPrimary,
+                                fontSize = 7.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        SettingsDivider()
+        SectionHeader("Ajuste Fino", "Sliders X e Y alinhados")
+
+        SliderRow(
+            label = "Horizontal (X)",
+            valueText = "$posX%",
+            value = posX.toFloat(),
+            range = 0f..100f,
+            onValueChange = { v -> onUpdatePosition(v.roundToInt(), posY) }
+        )
+
+        SliderRow(
+            label = "Vertical (Y)",
+            valueText = "$posY%",
+            value = posY.toFloat(),
+            range = 0f..100f,
+            onValueChange = { v -> onUpdatePosition(posX, v.roundToInt()) }
         )
     }
 }
 
+/** ==================== ABA AVANÇADO ==================== */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AvancadoTabContent(
+    config: RideEvaluationConfig,
+    onUpdate: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
+    previewGrade: SemaphoreGrade,
+    onPreviewGradeChange: (SemaphoreGrade) -> Unit,
+    onShowPreviewDrawerChange: (Boolean) -> Unit,
+    showPreviewDrawer: Boolean,
+    context: android.content.Context,
+    overlayPermissionGranted: Boolean
+) {
+    SettingsSection {
+        SectionHeader("Tempo na Tela", "Duração do card do semáforo")
+
+        SliderRow(
+            label = "Duração",
+            valueText = "${config.overlayDurationSeconds}s",
+            value = config.overlayDurationSeconds.toFloat(),
+            range = 5f..60f,
+            onValueChange = { v -> onUpdate { it.copy(overlayDurationSeconds = v.roundToInt().coerceIn(5, 60)) } }
+        )
+
+        SettingsDivider()
+        SectionHeader("Modo de Registro", "Como a corrida entra no histórico")
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            RegistrationModeChip(
+                title = "Auto-registrar",
+                subtitle = "Ao aceitar a corrida",
+                icon = Icons.Filled.Bolt,
+                selected = config.registrationMode == OverlayRegistrationMode.AUTO_REGISTER,
+                onClick = { onUpdate { it.copy(registrationMode = OverlayRegistrationMode.AUTO_REGISTER) } },
+                modifier = Modifier.weight(1f).testTag("settings_mode_auto")
+            )
+            RegistrationModeChip(
+                title = "Por toque",
+                subtitle = "Toque no card para registrar",
+                icon = Icons.Filled.DragIndicator,
+                selected = config.registrationMode == OverlayRegistrationMode.TAP_TO_REGISTER,
+                onClick = { onUpdate { it.copy(registrationMode = OverlayRegistrationMode.TAP_TO_REGISTER) } },
+                modifier = Modifier.weight(1f).testTag("settings_mode_tap")
+            )
+        }
+
+        SettingsDivider()
+        SectionHeader("Preview Local", "Teste visual do semáforo")
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SemaphoreGrade.entries.forEach { g ->
+                val gColor = semaphoreAccentColor(g)
+                FilterChip(
+                    selected = previewGrade == g,
+                    onClick = { onPreviewGradeChange(g) },
+                    label = { Text(g.label, style = MaterialTheme.typography.labelSmall) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = gColor.copy(alpha = 0.22f),
+                        selectedLabelColor = gColor,
+                        containerColor = OverlayScreenBg,
+                        labelColor = TextSecondary
+                    )
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        val previewEval = buildPreviewEvaluation(previewGrade, config.autoAcceptEnabled)
+        val previewFare = when (previewGrade) {
+            SemaphoreGrade.CATASTROFE -> 8.90
+            SemaphoreGrade.EXTRAORDINARIA -> 27.90
+            SemaphoreGrade.OTIMA -> 20.80
+            SemaphoreGrade.BOA -> 13.20
+            SemaphoreGrade.MEDIA -> 12.90
+            SemaphoreGrade.RUIM -> 9.45
+        }
+        SemaphoreOverlayCard(
+            platform = RidePlatform.UBER,
+            fareBrl = previewFare,
+            pickupDistanceKm = 0.9,
+            durationMinutes = 14,
+            originText = "Av. Brasil • Centro",
+            destinationText = "Rua Paraná • ${previewEval.destinationNeighborhood.name}",
+            evaluation = previewEval,
+            config = config,
+            animateCountdown = false
+        )
+
+        SettingsDivider()
+        SectionHeader("Ações", "Teste e permissões")
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = { onShowPreviewDrawerChange(!showPreviewDrawer) },
+                modifier = Modifier.weight(1f).height(44.dp).testTag("settings_preview_toggle"),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, OverlayCardBorder)
+            ) {
+                Icon(
+                    imageVector = if (showPreviewDrawer) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                    contentDescription = if (showPreviewDrawer) "Fechar preview" else "Ver preview",
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Preview", color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+
+            Button(
+                onClick = {
+                    if (overlayPermissionGranted) {
+                        RodaNorteOverlayService.showPreviewSample(context, config, previewGrade)
+                    } else {
+                        SystemPermissionsHelper.openOverlaySettings(context)
+                    }
+                },
+                modifier = Modifier.weight(1.2f).height(44.dp).testTag("settings_test_overlay"),
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = OverlayAccent,
+                    contentColor = OverlayScreenBg
+                )
+            ) {
+                Icon(
+                    imageVector = if (overlayPermissionGranted) Icons.Filled.Traffic else Icons.Filled.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Testar Overlay", color = OverlayScreenBg, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** Chip de modo de registro - mais compacto. */
 @Composable
 private fun RegistrationModeChip(
     title: String,
@@ -869,12 +993,12 @@ private fun RegistrationModeChip(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         color = if (selected) OverlayCardBorder else OverlayScreenBg,
-        border = BorderStroke(1.5.dp, if (selected) OverlayAccent else OverlayCardBorder),
+        border = BorderStroke(1.2.dp, if (selected) OverlayAccent else OverlayCardBorder),
         modifier = modifier
-            .height(56.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .height(48.dp)
+            .clip(RoundedCornerShape(10.dp))
             .clickable { onClick() }
     ) {
         Row(
@@ -882,11 +1006,11 @@ private fun RegistrationModeChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = OverlayAccent, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = OverlayAccent, modifier = Modifier.size(16.dp))
             Column {
                 Text(
                     title,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = TextPrimary,
                     maxLines = 1
                 )
@@ -896,7 +1020,18 @@ private fun RegistrationModeChip(
     }
 }
 
-/** Preview local não destrutivo: renderiza o card do semáforo na tela, sem simular persistência. */
+/** Divisor visual entre seções. */
+@Composable
+private fun SettingsDivider() {
+    Spacer(modifier = Modifier.height(4.dp))
+    Divider(
+        color = OverlayCardBorder.copy(alpha = 0.3f),
+        thickness = 1.dp
+    )
+    Spacer(modifier = Modifier.height(4.dp))
+}
+
+/** Preview local não destrutivo. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OverlayLocalPreviewSection(
@@ -904,7 +1039,7 @@ private fun OverlayLocalPreviewSection(
     previewGrade: SemaphoreGrade,
     onGradeChange: (SemaphoreGrade) -> Unit
 ) {
-    OverlaySectionTitle("PREVIEW LOCAL")
+    SectionHeader("Preview do Semáforo", "Escolha a nota para simular")
 
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         SemaphoreGrade.entries.forEach { g ->
@@ -923,7 +1058,7 @@ private fun OverlayLocalPreviewSection(
         }
     }
 
-    Spacer(modifier = Modifier.height(4.dp))
+    Spacer(modifier = Modifier.height(8.dp))
 
     val previewEval = buildPreviewEvaluation(previewGrade, config.autoAcceptEnabled)
     val previewFare = when (previewGrade) {
@@ -947,7 +1082,7 @@ private fun OverlayLocalPreviewSection(
     )
 }
 
-/** Dados fixos de simulação por nota do semáforo (mesmos valores usados antes da unificação). */
+/** Dados fixos de simulação por nota do semáforo. */
 internal fun buildPreviewEvaluation(grade: SemaphoreGrade, autoAcceptEnabled: Boolean): RideEvaluationResult = when (grade) {
     SemaphoreGrade.CATASTROFE -> RideEvaluationResult(
         earningsPerKm = 0.95,
