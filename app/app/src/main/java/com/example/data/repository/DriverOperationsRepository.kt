@@ -50,6 +50,7 @@ import com.example.data.local.VehicleProfileEntity
 import com.example.data.local.VehiclePropulsionType
 import com.example.domain.financial.FinancialEngine
 import com.example.domain.financial.MonthlyGoalAndProjectionEngine
+import com.example.domain.financial.VehicleIndicators
 import com.example.domain.journey.JourneyStateMachine
 import com.example.domain.journey.JourneyTransitionResult
 import com.example.domain.journey.OdometerInput
@@ -139,6 +140,24 @@ class DriverOperationsRepository(
     val rideEvaluationEngine: RideEvaluationEngine = RideEvaluationEngine(),
     val rideTextParser: RideTextAndRouteParser = RideTextAndRouteParser()
 ) {
+    /**
+     * Custos do veículo mudam raramente. Guardar por 60s evita 2 consultas ao
+     * Room + o cálculo de indicadores a cada oferta — diferença grande em
+     * aparelhos fracos. Um novo abastecimento/perfil entra no próximo minuto.
+     */
+    private data class CachedCostInputs(
+        val driverId: String,
+        val atMillis: Long,
+        val fallbackFuelPriceBrl: Double,
+        val hoursWorkedPerDay: Int,
+        val plannedWorkDaysPerMonth: Int,
+        val indicators: VehicleIndicators,
+        val fixedCostPerHourBrl: Double,
+        val rules: List<NeighborhoodRuleEntity>
+    )
+
+    @Volatile
+    private var cachedCostInputs: CachedCostInputs? = null
     fun observeCurrentOpenJourney(driverId: String): Flow<JourneyEntity?> =
         journeyDao.observeCurrentOpenJourney(driverId)
 
@@ -644,16 +663,40 @@ class DriverOperationsRepository(
     suspend fun processDetectedOffer(
         driverId: String,
         offer: ParsedRideOffer,
-        promoteImmediatelyIfRobotAccepts: Boolean = true
-    ): DetectedOfferOutcome {        val config = overlayRobotConfigStore.getCurrent()
-        val rules = neighborhoodRuleDao.getRulesOnce()
-        val fuelings = fuelingDao.getFuelingsOnce(driverId)
-        val vehicleProfile = vehicleProfileDao.getVehicleProfileOnce(driverId)
-        val indicators = financialEngine.calculateVehicleIndicators(
-            fuelings = fuelings,
-            vehicleProfile = vehicleProfile,
-            fallbackFuelPricePerL = config.referenceFuelPriceBrl
-        )
+        promoteImmediatelyIfRobotAccepts: Boolean = true,
+        /** Config já em memória (serviço); evita reler o DataStore por oferta. */
+        configOverride: RideEvaluationConfig? = null
+    ): DetectedOfferOutcome {
+        val config = configOverride ?: overlayRobotConfigStore.getCurrent()
+        val now = System.currentTimeMillis()
+        val cached = cachedCostInputs
+        val costInputs = if (
+            cached != null &&
+            cached.driverId == driverId &&
+            now - cached.atMillis < COST_INPUTS_TTL_MS &&
+            cached.fallbackFuelPriceBrl == config.referenceFuelPriceBrl &&
+            cached.hoursWorkedPerDay == config.hoursWorkedPerDay &&
+            cached.plannedWorkDaysPerMonth == config.plannedWorkDaysPerMonth
+        ) {
+            cached
+        } else {
+            val fuelings = fuelingDao.getFuelingsOnce(driverId)
+            val vehicleProfile = vehicleProfileDao.getVehicleProfileOnce(driverId)
+            CachedCostInputs(
+                driverId = driverId,
+                atMillis = now,
+                fallbackFuelPriceBrl = config.referenceFuelPriceBrl,
+                hoursWorkedPerDay = config.hoursWorkedPerDay,
+                plannedWorkDaysPerMonth = config.plannedWorkDaysPerMonth,
+                indicators = financialEngine.calculateVehicleIndicators(
+                    fuelings = fuelings,
+                    vehicleProfile = vehicleProfile,
+                    fallbackFuelPricePerL = config.referenceFuelPriceBrl
+                ),
+                fixedCostPerHourBrl = financialEngine.fixedCostPerHour(vehicleProfile, config),
+                rules = neighborhoodRuleDao.getRulesOnce()
+            ).also { cachedCostInputs = it }
+        }
 
         // A referência dinâmica saiu do caminho crítico: o classificador usa
         // faixas absolutas e a lista de Corridas calcula o comparativo quando
@@ -661,13 +704,13 @@ class DriverOperationsRepository(
         val evaluation = rideEvaluationEngine.evaluateOffer(
             offer = offer,
             config = config,
-            fuelCostPerKmBrl = indicators.fuelCostPerKmBrl ?: 0.0,
-            maintenanceCostPerKmBrl = indicators.maintenanceCostPerKmBrl +
-                indicators.tireCostPerKmBrl +
-                indicators.depreciationPerKmBrl,
+            fuelCostPerKmBrl = costInputs.indicators.fuelCostPerKmBrl ?: 0.0,
+            maintenanceCostPerKmBrl = costInputs.indicators.maintenanceCostPerKmBrl +
+                costInputs.indicators.tireCostPerKmBrl +
+                costInputs.indicators.depreciationPerKmBrl,
             dailyFixedCostPerRideBrl = 0.0,
-            neighborhoodRules = rules,
-            fixedCostPerHourBrl = financialEngine.fixedCostPerHour(vehicleProfile, config)
+            neighborhoodRules = costInputs.rules,
+            fixedCostPerHourBrl = costInputs.fixedCostPerHourBrl
         )
 
         val shouldAutoRegister = promoteImmediatelyIfRobotAccepts &&
@@ -914,6 +957,9 @@ class DriverOperationsRepository(
     }
 
     companion object {
+        /** Custos do veículo revalidados no máximo a cada 60s. */
+        private const val COST_INPUTS_TTL_MS = 60_000L
+
         /** Nomes que claramente não são bairros (fragmento de endereço). */
         val JUNK_NEIGHBORHOOD_REGEX = Regex(
             """^[^\p{L}]+$""" +

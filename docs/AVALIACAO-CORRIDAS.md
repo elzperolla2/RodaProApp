@@ -200,15 +200,21 @@ mesmo app têm no máximo **uma varredura completa a cada 250 ms** — exceto qu
 o próprio evento já traz `R$` + distância, que processa na hora. O settle de
 150 ms continua lendo a tela normalmente, então a latência do card não muda.
 
-**Só apps de corrida são lidos.** O serviço não varre mais qualquer app em
-primeiro plano: pacotes de Instagram, YouTube, jogos (Clash Royale e afins),
-bancos, lojas e navegadores são ignorados antes de qualquer leitura da árvore.
-Apps desconhecidos só entram se o pacote tiver cara de plataforma de corrida
-(`RideAppPolicy`: uber, taxi, driver, motorista, corrida, ride, mobilidade,
-passageiro, inDrive, La Move, RápidoCar, Urban, simulador). O Google Maps
-também não é varrido: ele só atualiza o estado de navegação. Para cadastrar uma
-plataforma nova com pacote fora desses termos, cadastre o pacote no painel — o
-catálogo passa a reconhecê-lo.
+**Só plataforma cadastrada e monitorada é lida.** O serviço não varre mais
+qualquer app em primeiro plano: pacotes de Instagram, YouTube, jogos (Clash
+Royale e afins), bancos, lojas, navegadores — e também plataforma **não
+cadastrada** — são ignorados antes de qualquer leitura da árvore. Não há mais
+leitura de "candidato" nem print de app desconhecido. O Google Maps também não é
+varrido: ele só atualiza o estado de navegação. Para uma plataforma nova, cadastre
+o pacote no painel; o catálogo passa a reconhecê-la e o robô a lê normalmente.
+
+**Leituras economizadas.** Com a tela apagada ou bloqueada o serviço sai antes de
+qualquer leitura. No caminho rápido (oferta com valor + distância), o texto já
+coletado no evento é reaproveitado, evitando uma segunda varredura completa da
+árvore por oferta. As flags de acessibilidade não usadas foram removidas.
+Configuração, custos do veículo, perfil e regras de bairro ficam em memória por
+até **60 s**, fora do caminho crítico; um abastecimento/perfil novo entra no
+próximo minuto.
 
 ### 7.3 Telas que não são oferta
 

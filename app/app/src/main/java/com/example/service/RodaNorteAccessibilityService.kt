@@ -2,6 +2,8 @@ package com.example.service
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Path
 import android.graphics.Rect
@@ -9,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -24,7 +27,6 @@ import com.example.domain.rides.PlatformBotMode
 import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.PlatformSpec
 import com.example.domain.rides.RideRecordState
-import com.example.domain.rides.RideAppPolicy
 import com.example.domain.rides.RobotRuntimeController
 import com.example.domain.rides.SemaphoreGrade
 import com.example.domain.rides.TextNormalizer
@@ -55,6 +57,14 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     /** Ultimo instante em que o Google Maps esteve em primeiro plano. */
     @Volatile
     private var lastMapsForegroundAt: Long = 0L
+
+    /** Estado da tela: com o aparelho apagado/bloqueado não há card para ler. */
+    private val powerManager: PowerManager? by lazy {
+        getSystemService(Context.POWER_SERVICE) as? PowerManager
+    }
+    private val keyguardManager: KeyguardManager? by lazy {
+        getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+    }
 
     /** Throttle do envio de candidatos (por package, 60s). */
     private val lastCandidateSentAtByPackage = mutableMapOf<String, Long>()
@@ -128,6 +138,13 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     @Volatile
     private var monitoredPlatformIdsCache: Set<String>? = null
 
+    /**
+     * Configuração completa em memória, atualizada pelo collector. Evita uma
+     * leitura de DataStore no caminho crítico de cada oferta.
+     */
+    @Volatile
+    private var robotConfigCache: com.example.domain.rides.RideEvaluationConfig? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         val app = application as? RodaNorteApp ?: return
@@ -140,6 +157,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             app.container.overlayRobotConfigStore.configFlow.collect { cfg ->
                 adminCaptureAuthorizedCache = cfg.adminScreenCaptureAuthorized
                 monitoredPlatformIdsCache = cfg.monitoredPlatforms
+                robotConfigCache = cfg
             }
         }
         // P1: retoma prints que ficaram pendentes (app fechado no meio do
@@ -158,8 +176,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         return selected.isEmpty() || selected.contains(platformId.lowercase())
     }
 
-    private fun mayBeRideApp(pkg: String): Boolean = RideAppPolicy.mayBeRideApp(pkg)
-
     /**
      * Só estes eventos podem anunciar oferta nova. Scroll, foco, hover e
      * clique nunca mudam o card da oferta e custavam uma varredura completa.
@@ -174,6 +190,12 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // Tela apagada ou bloqueada: nenhum card de oferta pode ser tocado.
+        // Sair antes de qualquer leitura economiza CPU/bateria em aparelhos
+        // fracos e à noite.
+        if (powerManager?.isInteractive == false) return
+        if (keyguardManager?.isKeyguardLocked == true) return
+
         val eventType = event?.eventType ?: return
         val eventPkg = event.packageName?.toString().orEmpty()
         // Eventos do proprio RodaNorte (card do semaforo, bolha, barra de
@@ -207,15 +229,21 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             }
             return
         }
-        val eventSpec = resolvePlatformSpec(eventPkg)
-        if (eventSpec != null && !isMonitoredNow(eventSpec.id)) return
-        if (eventSpec == null && !mayBeRideApp(eventPkg)) {
-            // App comum assumiu a tela: o Maps não está mais em primeiro plano.
+        // Só consulta o CATÁLOGO por package (sem PackageManager/label): em app
+        // comum isso é uma comparação de lista e sai. A resolução por label,
+        // que faz IPC, fica só no processamento de uma oferta já aceita.
+        val eventSpec = PlatformCatalog.forPackage(eventPkg)
+        if (eventSpec == null) {
+            // Plataforma NÃO cadastrada no painel não é lida: nada de varredura,
+            // parse, candidato ou print. O robô só tem obrigação com as
+            // plataformas cadastradas e monitoradas.
             lastMapsForegroundAt = 0L
             (application as? RodaNorteApp)?.container?.robotRuntimeController
                 ?.setMapsForeground(false)
             return
         }
+        // Plataforma cadastrada mas desmarcada no Semáforo: também não lê.
+        if (!isMonitoredNow(eventSpec.id)) return
         // Rajadas de CONTENT_CHANGED (mapa, cronometro, progresso) chegam
         // dezenas de vezes por segundo. Le no maximo a cada 250 ms; quando o
         // proprio evento ja traz "R$" + distancia, processa na hora, e o
@@ -238,10 +266,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         // nao o card. Ler esse texto virava uma "oferta" falsa (0,0 km de
         // embarque, destino "sab.") e um segundo semaforo errado.
         val rootPkg = rawRoot.packageName?.toString().orEmpty()
-        val rootSpec = resolvePlatformSpec(rootPkg)
-        // Leitura somente das plataformas selecionadas no Semáforo. Apps
-        // desconhecidos continuam chegando como candidatos para cadastro.
-        if (rootSpec != null && !isCandidateSpec(rootSpec) && !isMonitoredNow(rootSpec.id)) {
+        val rootSpec = PlatformCatalog.forPackage(rootPkg)
+        // Leitura somente das plataformas cadastradas e marcadas no Semáforo.
+        if (rootSpec != null && !isMonitoredNow(rootSpec.id)) {
             return
         }
         if (rootPkg == MAPS_PACKAGE) {
@@ -313,8 +340,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         retryCount: Int = 0,
         eventAtMillis: Long = 0L
     ) {
-        val expectedSpec = resolvePlatformSpec(expectedPkg) ?: candidateSpec(expectedPkg) ?: return
-        if (!isCandidateSpec(expectedSpec) && !isMonitoredNow(expectedSpec.id)) return
+        val expectedSpec = PlatformCatalog.forPackage(expectedPkg) ?: return
+        if (!isMonitoredNow(expectedSpec.id)) return
         // Medicao obrigatoria: cada etapa do card ganha timestamp. O resumo
         // vai para o Logcat (tag RodaPerf) e para o Log do Robo.
         val perf = OfferPerf(expectedSpec.id)
@@ -324,11 +351,20 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         // Usa a tela atual apenas se ela ainda for da mesma plataforma. Caso
         // outra plataforma tenha assumido a tela, aproveita o texto capturado
         // no evento para nao perder a oferta.
-        val activeSpec = activePkg?.let { resolvePlatformSpec(it) ?: candidateSpec(it) }
+        val activeSpec = activePkg?.let { PlatformCatalog.forPackage(it) }
         val activeMatches = root != null && !activePkg.isNullOrBlank() &&
             activeSpec?.id == expectedSpec.id
+        // Caminho rápido: o texto acabou de ser coletado no evento. Reusar
+        // evita uma segunda varredura completa da árvore por oferta.
+        val cachedIsFresh = !cachedTexts.isNullOrEmpty() &&
+            eventAtMillis > 0L &&
+            System.currentTimeMillis() - eventAtMillis <= CACHED_TEXT_TTL_MS
         val nodeTexts = if (activeMatches) {
-            mutableListOf<String>().also { collectTexts(root, it, depth = 0) }
+            if (cachedIsFresh) {
+                cachedTexts!!
+            } else {
+                mutableListOf<String>().also { collectTexts(root, it, depth = 0) }
+            }
         } else {
             cachedTexts ?: pendingNodeTexts[expectedPkg] ?: emptyList()
         }
@@ -453,7 +489,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         ?: return@launch
                     val driverId = session.driver.id
                     val robotEnabled = session.driver.robotEnabled
-                    val config = container.overlayRobotConfigStore.getCurrent()
+                    val config = robotConfigCache
+                        ?: container.overlayRobotConfigStore.getCurrent()
                     // Atualiza apenas o cache de captura; o aceite NAO depende
                     // de o ADM permitir prints.
                     adminCaptureAuthorizedCache = config.adminScreenCaptureAuthorized
@@ -488,7 +525,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         // Nao registra como aceita antes do toque: se o aceite
                         // falhar, a corrida fica "tocada" e o motorista decide.
                         // Antes o app gravava ACEITA mesmo sem clicar.
-                        promoteImmediatelyIfRobotAccepts = false
+                        promoteImmediatelyIfRobotAccepts = false,
+                        configOverride = config
                     )
                     perf.evalAt = System.currentTimeMillis()
                     registerCandidateIfNeeded(spec, offer, container)
@@ -1286,7 +1324,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 container.driverRepository.processDetectedOffer(
                     driverId = driverId,
                     offer = offer,
-                    promoteImmediatelyIfRobotAccepts = false
+                    promoteImmediatelyIfRobotAccepts = false,
+                    configOverride = robotConfigCache
                 )
             }.getOrNull() ?: return@launch
             perf?.evalAt = System.currentTimeMillis()
@@ -1687,6 +1726,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         const val RIDE_WATCH_MAX_MS = 4 * 60 * 60 * 1000L
         const val REJECT_DELAY_MS = 5_000L
         const val CARD_RENDER_CHECK_MS = 1_000L
+        /** Vale reusar o texto coletado no evento se ele é desta rajada. */
+        const val CACHED_TEXT_TTL_MS = 750L
         const val NAVIGATION_RECENT_MS = 5 * 60 * 1000L
         const val MAPS_PACKAGE = "com.google.android.apps.maps"
         const val CANDIDATE_PREFIX = "candidate:"
