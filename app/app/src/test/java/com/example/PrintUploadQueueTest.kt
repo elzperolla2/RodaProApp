@@ -146,4 +146,43 @@ class PrintUploadQueueTest {
         // MESMO desistindo após as falhas seguidas (retenção no finally).
         assertTrue("pendente=${queue.pendingCount()}", queue.pendingCount() <= 50)
     }
+
+    @Test
+    fun `job que falha sempre sai da fila ativa e vai para dead-letter`() {
+        val dir = tmp.newFolder("deadletter")
+        val logs = mutableListOf<String>()
+        val queue = PrintUploadQueue(
+            queueDir = dir,
+            networkOnline = { true },
+            uploader = { _, _ -> false },
+            sleepFn = { },
+            autoKickOnEnqueue = false,
+            logger = { logs += it }
+        )
+        queue.enqueue(job("morto"), "JPEG")
+        // Cada dreno tenta uma vez por job (a fila tem um único job).
+        repeat(PrintUploadQueue.MAX_JOB_ATTEMPTS) { queue.drainNowBlocking() }
+        assertEquals(0, queue.pendingCount())
+        val dead = java.io.File(dir, PrintUploadQueue.DEAD_LETTER_DIR)
+        assertTrue("dead-letter ausente", dead.isDirectory)
+        assertEquals(1, dead.listFiles { f -> f.name.endsWith(".json") }?.size)
+        assertTrue("sem log de dead-letter", logs.any { it.contains("dead-letter") })
+    }
+
+    @Test
+    fun `enqueue devolve false quando o disco recusa o trabalho`() {
+        val file = tmp.newFile("nao-e-diretorio")
+        val logs = mutableListOf<String>()
+        val queue = PrintUploadQueue(
+            queueDir = file,
+            networkOnline = { true },
+            uploader = { _, _ -> true },
+            sleepFn = { },
+            autoKickOnEnqueue = false,
+            logger = { logs += it }
+        )
+        val stored = queue.enqueue(job("sem-disco"), "JPEG")
+        assertEquals(false, stored)
+        assertTrue("sem log de disco", logs.any { it.contains("disco") })
+    }
 }

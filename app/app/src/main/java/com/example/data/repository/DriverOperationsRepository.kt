@@ -1180,7 +1180,7 @@ class DriverOperationsRepository(
         }
         return runCatching {
             val api = httpsClientFactory.createService(baseUrl)
-            val pushedCount = flushPendingToServer(driverId = driverId, baseUrl = baseUrl)
+            val push = flushPendingToServer(driverId = driverId, baseUrl = baseUrl)
 
             val muralResp = api.getMuralPosts()
             if (muralResp.isSuccessful) {
@@ -1237,8 +1237,18 @@ class DriverOperationsRepository(
                 rideDao.deleteSyncedTouchedRides(driverId)
                 daySessionStore?.clearPendingTouchedCleanup()
             }
-            if (pushedCount > 0) {
-                OperationFeedback.Success("Servidor sincronizado ($pushedCount registros pendentes enviados).")
+            if (push.failed > 0) {
+                OperationFeedback.Error(
+                    "Sincronização parcial: ${push.synced} registro(s) enviados, " +
+                        "${push.failed} pendente(s) continuam na fila para a próxima tentativa."
+                )
+            } else if (!muralResp.isSuccessful || !notifResp.isSuccessful) {
+                OperationFeedback.Error(
+                    "Pendências do turno enviadas, mas mural/notificações não atualizaram " +
+                        "(HTTP ${if (!muralResp.isSuccessful) muralResp.code() else notifResp.code()})."
+                )
+            } else if (push.synced > 0) {
+                OperationFeedback.Success("Servidor sincronizado (${push.synced} registros pendentes enviados).")
             } else {
                 OperationFeedback.Success("Dados sincronizados com o servidor RodaNorte.")
             }
@@ -1521,78 +1531,90 @@ class DriverOperationsRepository(
         }
     }
 
-    private suspend fun flushPendingToServer(driverId: String, baseUrl: String): Int {
+    private data class PendingSyncOutcome(val synced: Int, val failed: Int)
+
+    private suspend fun flushPendingToServer(driverId: String, baseUrl: String): PendingSyncOutcome {
         var synced = 0
+        var failed = 0
         val api = httpsClientFactory.createService(baseUrl)
 
         journeyDao.getPendingSyncJourneys(driverId).forEach { journey ->
-            val resp = api.syncJourney(
-                JourneySyncDto(
-                    localId = journey.id,
-                    status = journey.status,
-                    startOdometerKm = journey.startOdometerKm,
-                    endOdometerKm = journey.endOdometerKm,
-                    startedAtMillis = journey.startedAtMillis,
-                    endedAtMillis = journey.endedAtMillis,
-                    distanceKm = journey.distanceKm
+            val ok = runCatching {
+                val resp = api.syncJourney(
+                    JourneySyncDto(
+                        localId = journey.id,
+                        status = journey.status,
+                        startOdometerKm = journey.startOdometerKm,
+                        endOdometerKm = journey.endOdometerKm,
+                        startedAtMillis = journey.startedAtMillis,
+                        endedAtMillis = journey.endedAtMillis,
+                        distanceKm = journey.distanceKm
+                    )
                 )
-            )
-            if (resp.isSuccessful) {
-                journeyDao.updateJourney(journey.copy(syncStatus = SyncStatus.SYNCED.name))
-                synced++
-            }
+                if (resp.isSuccessful) {
+                    journeyDao.updateJourney(journey.copy(syncStatus = SyncStatus.SYNCED.name))
+                }
+                resp.isSuccessful
+            }.getOrDefault(false)
+            if (ok) synced++ else failed++
         }
 
         fuelingDao.getPendingSyncFuelings(driverId).forEach { fueling ->
-            val resp = api.syncFueling(
-                FuelingSyncDto(
-                    localId = fueling.id,
-                    liters = fueling.liters,
-                    totalPaid = fueling.totalPaid,
-                    pricePerLiter = fueling.pricePerLiter,
-                    odometerKm = fueling.odometerKm,
-                    timestampMillis = fueling.timestampMillis
+            val ok = runCatching {
+                val resp = api.syncFueling(
+                    FuelingSyncDto(
+                        localId = fueling.id,
+                        liters = fueling.liters,
+                        totalPaid = fueling.totalPaid,
+                        pricePerLiter = fueling.pricePerLiter,
+                        odometerKm = fueling.odometerKm,
+                        timestampMillis = fueling.timestampMillis
+                    )
                 )
-            )
-            if (resp.isSuccessful) {
-                fuelingDao.insertFueling(fueling.copy(syncStatus = SyncStatus.SYNCED.name))
-                synced++
-            }
+                if (resp.isSuccessful) {
+                    fuelingDao.insertFueling(fueling.copy(syncStatus = SyncStatus.SYNCED.name))
+                }
+                resp.isSuccessful
+            }.getOrDefault(false)
+            if (ok) synced++ else failed++
         }
 
         rideDao.getPendingSyncRides(driverId).forEach { ride ->
-            val resp = api.syncRide(
-                RideSyncDto(
-                    localId = ride.id,
-                    journeyLocalId = ride.journeyId,
-                    platform = ride.platform,
-                    grossAmount = ride.grossAmount,
-                    platformFeeAmount = ride.platformFeeAmount,
-                    netPlatformAmount = ride.netPlatformAmount,
-                    distanceKm = ride.distanceKm,
-                    durationMinutes = ride.durationMinutes,
-                    pickupDistanceKm = ride.pickupDistanceKm,
-                    originText = ride.originText,
-                    destinationText = ride.destinationText,
-                    originNeighborhood = ride.originNeighborhood,
-                    destinationNeighborhood = ride.destinationNeighborhood,
-                    destinationRisk = ride.destinationRisk,
-                    qualityRating = ride.qualityRating,
-                    autoAccepted = ride.autoAcceptedByRobot,
-                    estimatedCostBrl = ride.estimatedCostBrl,
-                    estimatedNetProfitBrl = ride.estimatedNetProfitBrl,
-                    notes = ride.notes,
-                    captureSource = ride.captureSource,
-                    rideState = ride.rideState,
-                    timestampMillis = ride.timestampMillis
+            val ok = runCatching {
+                val resp = api.syncRide(
+                    RideSyncDto(
+                        localId = ride.id,
+                        journeyLocalId = ride.journeyId,
+                        platform = ride.platform,
+                        grossAmount = ride.grossAmount,
+                        platformFeeAmount = ride.platformFeeAmount,
+                        netPlatformAmount = ride.netPlatformAmount,
+                        distanceKm = ride.distanceKm,
+                        durationMinutes = ride.durationMinutes,
+                        pickupDistanceKm = ride.pickupDistanceKm,
+                        originText = ride.originText,
+                        destinationText = ride.destinationText,
+                        originNeighborhood = ride.originNeighborhood,
+                        destinationNeighborhood = ride.destinationNeighborhood,
+                        destinationRisk = ride.destinationRisk,
+                        qualityRating = ride.qualityRating,
+                        autoAccepted = ride.autoAcceptedByRobot,
+                        estimatedCostBrl = ride.estimatedCostBrl,
+                        estimatedNetProfitBrl = ride.estimatedNetProfitBrl,
+                        notes = ride.notes,
+                        captureSource = ride.captureSource,
+                        rideState = ride.rideState,
+                        timestampMillis = ride.timestampMillis
+                    )
                 )
-            )
-            if (resp.isSuccessful) {
-                rideDao.insertRide(ride.copy(syncStatus = SyncStatus.SYNCED.name))
-                synced++
-            }
+                if (resp.isSuccessful) {
+                    rideDao.insertRide(ride.copy(syncStatus = SyncStatus.SYNCED.name))
+                }
+                resp.isSuccessful
+            }.getOrDefault(false)
+            if (ok) synced++ else failed++
         }
-        return synced
+        return PendingSyncOutcome(synced = synced, failed = failed)
     }
 
     private suspend fun trySyncJourney(journey: JourneyEntity) {

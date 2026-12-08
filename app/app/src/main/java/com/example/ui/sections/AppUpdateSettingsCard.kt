@@ -35,6 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.update.AppInstallResult
 import com.example.core.update.AppUpdateManager
 import com.example.core.update.AppUpdateStatus
 import com.example.ui.components.RodaNorteCard
@@ -203,8 +204,16 @@ fun AppUpdateSettingsCard(manager: AppUpdateManager) {
                     Button(
                         onClick = {
                             val file = downloadedFile
-                            if (file != null && !manager.install(file)) {
-                                actionError = "Não foi possível abrir o instalador do Android."
+                            if (file != null) {
+                                when (val result = manager.install(file)) {
+                                    AppInstallResult.Started -> actionError = null
+                                    AppInstallResult.PermissionRequired -> {
+                                        manager.openInstallPermissionSettings()
+                                        actionError =
+                                            "Autorize a instalação e toque novamente em Instalar."
+                                    }
+                                    is AppInstallResult.Failed -> actionError = result.message
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -233,9 +242,14 @@ fun AppUpdateSettingsCard(manager: AppUpdateManager) {
                                 result
                                     .onSuccess { file ->
                                         downloadedFile = file
-                                        if (!manager.install(file)) {
-                                            actionError =
-                                                "APK baixado, mas não foi possível abrir o instalador."
+                                        when (val result = manager.install(file)) {
+                                            AppInstallResult.Started -> actionError = null
+                                            AppInstallResult.PermissionRequired -> {
+                                                manager.openInstallPermissionSettings()
+                                                actionError =
+                                                    "APK baixado. Autorize a instalação e toque em Instalar atualização."
+                                            }
+                                            is AppInstallResult.Failed -> actionError = result.message
                                         }
                                     }
                                     .onFailure { err ->

@@ -312,9 +312,9 @@ class HomeViewModel(
         if (ping.reachable && flushPendingIfOnline) {
             val driverId = uiState.value.driver?.id
             if (!driverId.isNullOrBlank()) {
-                val syncFeedback = operationsRepository.syncMuralAndNotifications(driverId)
-                if (syncFeedback is OperationFeedback.Success) {
-                    _feedback.value = syncFeedback.message to false
+                when (val syncFeedback = operationsRepository.syncMuralAndNotifications(driverId)) {
+                    is OperationFeedback.Success -> _feedback.value = syncFeedback.message to false
+                    is OperationFeedback.Error -> _feedback.value = syncFeedback.message to true
                 }
             }
         }

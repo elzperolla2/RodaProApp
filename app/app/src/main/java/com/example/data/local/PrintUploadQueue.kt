@@ -51,7 +51,9 @@ class PrintUploadQueue(
     private val nowFn: () -> Long = System::currentTimeMillis,
     private val maxJobs: Int = 200,
     /** Testes desligam: dreno síncrono sem o executor interferindo. */
-    private val autoKickOnEnqueue: Boolean = true
+    private val autoKickOnEnqueue: Boolean = true,
+    /** Diagnóstico: recebe avisos de descarte/falha sem acoplar a fila ao Log. */
+    private val logger: (String) -> Unit = {}
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val drainScheduled = AtomicBoolean(false)
@@ -70,16 +72,25 @@ class PrintUploadQueue(
     @Volatile
     var p0BusyUntil: Long = 0L
 
-    /** Grava o print em disco e agenda a drenagem. Nunca lança. */
-    fun enqueue(job: PrintJob, jpegBase64: String) {
-        runCatching {
+    /**
+     * Grava o print em disco e agenda a drenagem.
+     *
+     * @return false quando o disco recusou o trabalho (sem espaço/permissão).
+     * O chamador P0 não deve falhar por isso, mas precisa saber para logar.
+     */
+    fun enqueue(job: PrintJob, jpegBase64: String): Boolean {
+        val stored = runCatching {
             if (!queueDir.exists()) queueDir.mkdirs()
             val jpg = File(queueDir, jobFileName(job, "jpg"))
             val meta = File(queueDir, jobFileName(job, "json"))
             jpg.writeText(jpegBase64)
             meta.writeText(json.encodeToString(PrintJob.serializer(), job))
+        }.isSuccess
+        if (!stored) {
+            logger("falha ao gravar print ${job.id} no disco; captura descartada")
         }
         if (autoKickOnEnqueue) kickDrain()
+        return stored
     }
 
     /** P0 em atividade: a fila de prints espera antes de enviar. */
@@ -136,6 +147,7 @@ class PrintUploadQueue(
                 // Print corrompido/sem corpo: descarta o par para não travar
                 // a fila para sempre.
                 runCatching { meta.delete(); jpg.delete() }
+                logger("print ${job.id} sem corpo legível; descartado")
                 continue
             }
             val ok = runBlocking {
@@ -147,6 +159,15 @@ class PrintUploadQueue(
             } else {
                 consecutiveFailures++
                 val attempts = job.attempts + 1
+                if (attempts >= MAX_JOB_ATTEMPTS) {
+                    // Dead-letter: guarda só o metadado (sem JPEG) para
+                    // diagnóstico e libera o disco. A corrida em si fica no
+                    // banco local e não depende do print.
+                    moveToDeadLetter(meta, jpg, job.copy(attempts = attempts))
+                    logger("print ${job.id} falhou $attempts vezes; movido para dead-letter")
+                    consecutiveFailures = 0
+                    continue
+                }
                 runCatching {
                     meta.writeText(
                         json.encodeToString(PrintJob.serializer(), job.copy(attempts = attempts))
@@ -172,7 +193,11 @@ class PrintUploadQueue(
             .mapNotNull { meta ->
                 val job = runCatching {
                     json.decodeFromString(PrintJob.serializer(), meta.readText())
-                }.getOrNull() ?: return@mapNotNull null
+                }.getOrNull()
+                if (job == null) {
+                    runCatching { meta.delete() }
+                    return@mapNotNull null
+                }
                 val jpg = File(queueDir, meta.name.removeSuffix(".json") + ".jpg")
                 Triple(meta, jpg, job)
             }
@@ -183,8 +208,36 @@ class PrintUploadQueue(
     private fun enforceRetention() {
         val jobs = listJobs()
         if (jobs.size <= maxJobs) return
-        jobs.take(jobs.size - maxJobs).forEach { (meta, jpg, _) ->
+        val dropped = jobs.size - maxJobs
+        jobs.take(dropped).forEach { (meta, jpg, _) ->
             runCatching { meta.delete(); jpg.delete() }
+        }
+        logger("retenção da fila de prints: $dropped job(s) antigo(s) descartado(s)")
+        pruneDeadLetter()
+    }
+
+    private fun moveToDeadLetter(meta: File, jpg: File, job: PrintJob) {
+        runCatching {
+            val deadDir = File(queueDir, DEAD_LETTER_DIR)
+            if (!deadDir.exists()) deadDir.mkdirs()
+            File(deadDir, jobFileName(job, "json")).writeText(
+                json.encodeToString(PrintJob.serializer(), job)
+            )
+            meta.delete()
+            jpg.delete()
+        }
+        pruneDeadLetter()
+    }
+
+    /** Metadados de dead-letter são diagnóstico: mantém os mais recentes. */
+    private fun pruneDeadLetter() {
+        runCatching {
+            val deadDir = File(queueDir, DEAD_LETTER_DIR)
+            val files = deadDir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
+            if (files.size <= MAX_DEAD_LETTER) return
+            files.sortedBy { it.name }
+                .take(files.size - MAX_DEAD_LETTER)
+                .forEach { it.delete() }
         }
     }
 
@@ -198,5 +251,9 @@ class PrintUploadQueue(
 
     companion object {
         const val MAX_CONSECUTIVE_FAILURES = 3
+        /** Após este total de tentativas o job sai da fila ativa. */
+        const val MAX_JOB_ATTEMPTS = 12
+        const val DEAD_LETTER_DIR = "dead-letter"
+        const val MAX_DEAD_LETTER = 100
     }
 }

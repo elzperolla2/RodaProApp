@@ -184,6 +184,8 @@ class AdminViewModel(
 
     fun toggleGlobalScreenCapture(authorized: Boolean) {
         viewModelScope.launch {
+            val previousDrivers = _local.value.drivers
+            val previousAuthorized = _local.value.screenCaptureAuthorized
             overlayRobotConfigStore?.update { curr ->
                 curr.copy(adminScreenCaptureAuthorized = authorized)
             }
@@ -197,15 +199,18 @@ class AdminViewModel(
                 .onSuccess { msg ->
                     _local.update { it.copy(feedbackMessage = msg, feedbackIsError = false) }
                 }
-                .onFailure {
+                .onFailure { err ->
+                    // Reverte o estado otimista: nada foi confirmado pelo servidor.
+                    overlayRobotConfigStore?.update { curr ->
+                        curr.copy(adminScreenCaptureAuthorized = previousAuthorized)
+                    }
                     _local.update {
                         it.copy(
-                            feedbackMessage = if (authorized) {
-                                "Captura de prints sempre ativa autorizada pelo Painel ADM."
-                            } else {
-                                "Captura de prints suspensa pelo Painel ADM."
-                            },
-                            feedbackIsError = false
+                            screenCaptureAuthorized = previousAuthorized,
+                            drivers = previousDrivers,
+                            feedbackMessage = "Política de captura NÃO foi aplicada: " +
+                                (err.localizedMessage ?: "falha de rede ou servidor."),
+                            feedbackIsError = true
                         )
                     }
                 }
@@ -215,7 +220,10 @@ class AdminViewModel(
     fun toggleDriverScreenCapture(driverId: String, authorized: Boolean) {
         viewModelScope.launch {
             val activeDriverId = authRepository.activeSessionFlow.first()?.driver?.id
-            if (activeDriverId == driverId) {
+            val isActiveDriver = activeDriverId == driverId
+            val previousDrivers = _local.value.drivers
+            val previousAuthorized = _local.value.screenCaptureAuthorized
+            if (isActiveDriver) {
                 overlayRobotConfigStore?.update { curr ->
                     curr.copy(adminScreenCaptureAuthorized = authorized)
                 }
@@ -231,15 +239,18 @@ class AdminViewModel(
                 .onSuccess { msg ->
                     _local.update { it.copy(feedbackMessage = msg, feedbackIsError = false) }
                 }
-                .onFailure {
+                .onFailure { err ->
+                    if (isActiveDriver) {
+                        overlayRobotConfigStore?.update { curr ->
+                            curr.copy(adminScreenCaptureAuthorized = previousAuthorized)
+                        }
+                    }
                     _local.update {
                         it.copy(
-                            feedbackMessage = if (authorized) {
-                                "Captura liberada para o motorista $driverId."
-                            } else {
-                                "Captura bloqueada para o motorista $driverId."
-                            },
-                            feedbackIsError = false
+                            drivers = previousDrivers,
+                            feedbackMessage = "Política de captura do motorista NÃO foi aplicada: " +
+                                (err.localizedMessage ?: "falha de rede ou servidor."),
+                            feedbackIsError = true
                         )
                     }
                 }

@@ -126,7 +126,8 @@ class AppContainer(application: Application) {
                     capturedAtMillis = job.capturedAtMillis
                 )
             }
-        }
+        },
+        logger = { message -> android.util.Log.w("PrintQueue", message) }
     )
 }
 

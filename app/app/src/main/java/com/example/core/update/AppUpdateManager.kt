@@ -33,6 +33,13 @@ sealed interface AppUpdateStatus {
     data class Error(val message: String) : AppUpdateStatus
 }
 
+/** Resultado de abrir o instalador do Android, sem confundir permissão com falha. */
+sealed interface AppInstallResult {
+    data object Started : AppInstallResult
+    data object PermissionRequired : AppInstallResult
+    data class Failed(val message: String) : AppInstallResult
+}
+
 /**
  * Auto-atualizacao do app usando a release OTA publicada no painel.
  * - consulta GET /api/v1/app/latest
@@ -147,8 +154,11 @@ class AppUpdateManager(
         runCatching { context.startActivity(intent) }
     }
 
-    fun install(file: File): Boolean {
-        if (!canInstallPackages()) return false
+    fun install(file: File): AppInstallResult {
+        if (!file.exists() || file.length() <= 0L) {
+            return AppInstallResult.Failed("O APK baixado não existe mais. Baixe novamente.")
+        }
+        if (!canInstallPackages()) return AppInstallResult.PermissionRequired
         return runCatching {
             val uri = FileProvider.getUriForFile(
                 context,
@@ -161,7 +171,11 @@ class AppUpdateManager(
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-            true
-        }.getOrDefault(false)
+            AppInstallResult.Started
+        }.getOrElse { err ->
+            AppInstallResult.Failed(
+                err.localizedMessage ?: "Não foi possível abrir o instalador do Android."
+            )
+        }
     }
 }

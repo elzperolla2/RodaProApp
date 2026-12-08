@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.RodaNorteApp
+import com.example.core.update.AppInstallResult
 import com.example.core.update.AppReleaseInfo
 import com.example.core.update.AppUpdateManager
 import com.example.ui.theme.AlertRed
@@ -123,16 +124,18 @@ private fun UpdateScreen(
         manager.download(info).onSuccess { file ->
             downloadedFile = file
             status = "Download concluído. Abrindo instalador..."
-            if (manager.canInstallPackages()) {
-                if (!manager.install(file)) {
-                    permissionNeeded = true
-                    status = "Permita instalar apps desconhecidos para concluir."
-                } else {
+            when (val result = manager.install(file)) {
+                AppInstallResult.Started -> {
                     status = "Instalador aberto. Siga as instruções do Android."
                 }
-            } else {
-                permissionNeeded = true
-                status = "Permita instalar apps desconhecidos para concluir."
+                AppInstallResult.PermissionRequired -> {
+                    permissionNeeded = true
+                    status = "Permita instalar apps desconhecidos para concluir."
+                }
+                is AppInstallResult.Failed -> {
+                    error = result.message
+                    status = "Atualização não concluída."
+                }
             }
         }.onFailure { err ->
             error = err.message ?: "Falha ao baixar a atualização."
@@ -221,7 +224,21 @@ private fun UpdateScreen(
             downloadedFile?.let { file ->
                 Button(
                     onClick = {
-                        if (!manager.install(file)) permissionNeeded = true
+                        when (val result = manager.install(file)) {
+                            AppInstallResult.Started -> {
+                                error = null
+                                permissionNeeded = false
+                                status = "Instalador aberto. Siga as instruções do Android."
+                            }
+                            AppInstallResult.PermissionRequired -> {
+                                permissionNeeded = true
+                                status = "Permita instalar apps desconhecidos para concluir."
+                            }
+                            is AppInstallResult.Failed -> {
+                                error = result.message
+                                status = "Atualização não concluída."
+                            }
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()

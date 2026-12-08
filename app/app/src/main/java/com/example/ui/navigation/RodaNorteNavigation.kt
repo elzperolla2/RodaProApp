@@ -368,10 +368,19 @@ fun RodaNorteRoot(
         delay(5_000L)
         while (true) {
             runCatching { container.driverRepository.refreshPlatformLogos() }
-            runCatching { container.driverRepository.syncMuralAndNotifications(driverId) }
+                .onFailure { android.util.Log.w("RodaSync", "logos de plataforma: ${it.message}") }
+            val syncResult = runCatching {
+                container.driverRepository.syncMuralAndNotifications(driverId)
+            }.getOrElse {
+                android.util.Log.w("RodaSync", "sync mural/notificações: ${it.message}")
+                null
+            }
+            if (syncResult is com.example.data.repository.OperationFeedback.Error) {
+                android.util.Log.w("RodaSync", "sync parcial: ${syncResult.message}")
+            }
             // P2 rearma a fila de prints (P1) a cada ciclo: cobre o caso de
             // o app reabrir sem evento de conectividade.
-            runCatching { container.printUploadQueue.kickDrain() }
+            container.printUploadQueue.kickDrain()
             delay(5 * 60_000L)
         }
     }

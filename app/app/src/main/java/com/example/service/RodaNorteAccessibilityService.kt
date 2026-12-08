@@ -1445,7 +1445,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             // leitor, o robô e o overlay nunca esperam rede, túnel ou
             // servidor por causa de print.
             val app = application as? RodaNorteApp ?: return@capture
-            app.container.printUploadQueue.enqueue(
+            val queued = app.container.printUploadQueue.enqueue(
                 PrintJob(
                     id = java.util.UUID.randomUUID().toString().substring(0, 8),
                     capturedAtMillis = captureStart,
@@ -1463,6 +1463,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 ),
                 encoded
             )
+            if (!queued) {
+                android.util.Log.w("RodaPerf", "print $platformName nao entrou na fila (disco)")
+            }
         }
     }
 
