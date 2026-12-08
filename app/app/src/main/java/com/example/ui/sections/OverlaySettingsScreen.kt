@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.Divider
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,13 +34,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DragIndicator
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.OpenInNew
-import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Traffic
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -54,14 +55,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -113,33 +113,12 @@ private val OverlayScreenBg = MidnightBg
 private val OverlayCardBg = CardNavy
 private val OverlayCardBorder = BorderNavy
 private val OverlayAccent = RodaYellow
+private val OverlayGreen = Color(0xFF00C853)
 
-@Composable
-private fun overlaySliderColors() = SliderDefaults.colors(
-    thumbColor = OverlayAccent,
-    activeTrackColor = OverlayAccent,
-    inactiveTrackColor = OverlayCardBorder
-)
+/** Páginas da configuração do Overlay (estilo RotaPro: Início + sub-telas). */
+private enum class OverlayPage { INICIO, ESTILO, POSICAO, AVANCADO }
 
-/** Abas da tela de configurações do Overlay. */
-enum class OverlayTab(
-    val label: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector
-) {
-    VISUAL("Visual", Icons.Filled.Palette),
-    COMPORTAMENTO("Comportamento", Icons.Filled.Tune),
-    POSICAO("Posição", Icons.Filled.DragIndicator),
-    AVANCADO("Avançado", Icons.Filled.Settings)
-}
-
-/**
- * Tela de configuração do Overlay & Semáforo organizada em abas.
- * Visual: modelo, opacidade, tamanho
- * Comportamento: métricas, vibração, silêncio, lucro
- * Posição: presets, arrastar, X/Y
- * Avançado: tempo, registro, preview
- */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OverlaySettingsScreen(
     config: RideEvaluationConfig,
@@ -148,154 +127,117 @@ fun OverlaySettingsScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    var page by rememberSaveable { mutableStateOf(OverlayPage.INICIO) }
     var previewGrade by remember { mutableStateOf(SemaphoreGrade.OTIMA) }
     var showPreviewDrawer by rememberSaveable { mutableStateOf(false) }
-    var selectedTab by rememberSaveable { mutableStateOf(OverlayTab.VISUAL) }
 
-    BackHandler { onBack() }
+    BackHandler {
+        if (page == OverlayPage.INICIO) onBack() else page = OverlayPage.INICIO
+    }
+
+    val title = when (page) {
+        OverlayPage.INICIO -> "Overlay & Semáforo"
+        OverlayPage.ESTILO -> "Estilo do Cartão"
+        OverlayPage.POSICAO -> "Posição na Tela"
+        OverlayPage.AVANCADO -> "Avançado"
+    }
 
     Scaffold(
         containerColor = OverlayScreenBg,
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            Column {
-                TopAppBar(
-                    windowInsets = WindowInsets(0, 0, 0, 0),
-                    title = {
-                        Text(
-                            text = "Overlay & Semáforo",
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack, modifier = Modifier.testTag("settings_overlay_back")) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Voltar",
-                                tint = TextPrimary
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = OverlayScreenBg)
-                )
-                // Tab row - FilterChips horizontais
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = OverlayScreenBg,
-                    border = BorderStroke(1.dp, OverlayCardBorder.copy(alpha = 0.3f))
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+            TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                title = {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = { if (page == OverlayPage.INICIO) onBack() else page = OverlayPage.INICIO },
+                        modifier = Modifier.testTag("settings_overlay_back")
                     ) {
-                        OverlayTab.values().forEach { tab ->
-                            val selected = selectedTab == tab
-                            FilterChip(
-                                selected = selected,
-                                onClick = { selectedTab = tab },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("settings_tab_${tab.name.lowercase()}"),
-                                label = {
-                                    Row(
-                                        modifier = Modifier.padding(vertical = 6.dp),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(tab.icon, contentDescription = null, tint = if (selected) OverlayAccent else TextMuted, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = tab.label,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold
-                                            ),
-                                            color = if (selected) OverlayAccent else TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = OverlayAccent.copy(alpha = 0.15f),
-                                    selectedLabelColor = OverlayAccent,
-                                    containerColor = OverlayScreenBg,
-                                    labelColor = TextSecondary,
-                                    disabledContainerColor = OverlayCardBorder.copy(alpha = 0.3f),
-                                    disabledLabelColor = TextMuted
-                                )
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Voltar",
+                            tint = TextPrimary
+                        )
                     }
-                }
-            }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = OverlayScreenBg)
+            )
         },
         bottomBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(OverlayScreenBg)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { showPreviewDrawer = !showPreviewDrawer },
+            if (page == OverlayPage.INICIO) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(RodaDimens.ButtonHeroHeight)
-                        .testTag("settings_toggle_preview_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, OverlayCardBorder)
+                        .fillMaxWidth()
+                        .background(OverlayScreenBg)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(
-                        imageVector = if (showPreviewDrawer) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                        contentDescription = if (showPreviewDrawer) "Fechar preview" else "Ver preview local",
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Preview",
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                    OutlinedButton(
+                        onClick = { showPreviewDrawer = !showPreviewDrawer },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(RodaDimens.ButtonHeroHeight)
+                            .testTag("settings_toggle_preview_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, OverlayCardBorder)
+                    ) {
+                        Icon(
+                            imageVector = if (showPreviewDrawer) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = if (showPreviewDrawer) "Fechar preview" else "Ver preview local",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Preview",
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
 
-                Button(
-                    onClick = {
-                        if (overlayPermissionGranted) {
-                            RodaNorteOverlayService.showPreviewSample(context, config, previewGrade)
-                        } else {
-                            SystemPermissionsHelper.openOverlaySettings(context)
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1.2f)
-                        .height(RodaDimens.ButtonHeroHeight)
-                        .testTag("settings_test_floating_overlay_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = OverlayAccent,
-                        contentColor = OverlayScreenBg
-                    )
-                ) {
-                    Icon(
-                        imageVector = if (overlayPermissionGranted) Icons.Filled.Traffic else Icons.Filled.OpenInNew,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Testar Overlay",
-                        color = OverlayScreenBg,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Button(
+                        onClick = {
+                            if (overlayPermissionGranted) {
+                                RodaNorteOverlayService.showPreviewSample(context, config, previewGrade)
+                            } else {
+                                SystemPermissionsHelper.openOverlaySettings(context)
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .height(RodaDimens.ButtonHeroHeight)
+                            .testTag("settings_test_floating_overlay_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = OverlayGreen,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(
+                            imageVector = if (overlayPermissionGranted) Icons.Filled.Traffic else Icons.Filled.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Testar Overlay",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }
@@ -309,20 +251,38 @@ fun OverlaySettingsScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item {
-                when (selectedTab) {
-                    OverlayTab.VISUAL -> VisualTabContent(config = config, onUpdate = onUpdateOverlayConfig)
-                    OverlayTab.COMPORTAMENTO -> ComportamentoTabContent(config = config, onUpdate = onUpdateOverlayConfig)
-                    OverlayTab.POSICAO -> PosicaoTabContent(config = config, onUpdatePosition = { x, y ->
-                        onUpdateOverlayConfig { it.copy(overlayPositionXPercent = x.coerceIn(0, 100), overlayPositionYPercent = y.coerceIn(0, 100)) }
-                    })
-                    OverlayTab.AVANCADO -> AvancadoTabContent(
+            when (page) {
+                OverlayPage.INICIO -> item {
+                    InicioContent(
+                        config = config,
+                        onNavigate = { page = it },
+                        overlayPermissionGranted = overlayPermissionGranted
+                    )
+                }
+                OverlayPage.ESTILO -> item {
+                    EstiloContent(
+                        config = config,
+                        onUpdate = onUpdateOverlayConfig,
+                        previewGrade = previewGrade,
+                        onPreviewGradeChange = { previewGrade = it }
+                    )
+                }
+                OverlayPage.POSICAO -> item {
+                    PosicaoContent(
+                        config = config,
+                        onUpdatePosition = { x, y ->
+                            onUpdateOverlayConfig { it.copy(overlayPositionXPercent = x, overlayPositionYPercent = y) }
+                        }
+                    )
+                }
+                OverlayPage.AVANCADO -> item {
+                    AvancadoContent(
                         config = config,
                         onUpdate = onUpdateOverlayConfig,
                         previewGrade = previewGrade,
                         onPreviewGradeChange = { previewGrade = it },
-                        onShowPreviewDrawerChange = { showPreviewDrawer = it },
                         showPreviewDrawer = showPreviewDrawer,
+                        onShowPreviewDrawerChange = { showPreviewDrawer = it },
                         context = context,
                         overlayPermissionGranted = overlayPermissionGranted
                     )
@@ -352,125 +312,186 @@ fun OverlaySettingsScreen(
     }
 }
 
-/** Container de seção padrão - mais compacto. */
+/* ==================== INÍCIO (estilo RotaPro) ==================== */
+
 @Composable
-private fun SettingsSection(
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
+private fun InicioContent(
+    config: RideEvaluationConfig,
+    onNavigate: (OverlayPage) -> Unit,
+    overlayPermissionGranted: Boolean
 ) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = OverlayCardBg,
-        border = BorderStroke(1.dp, OverlayCardBorder),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            content()
-        }
-    }
+    // Cartão Overlay & Semáforo (estilo RotaPro: título + switch + resumo + ajustes)
+    RodaProCard(
+        title = "Overlay & Semáforo",
+        subtitle = if (overlayPermissionGranted) "Visível fora do app" else "Permissão necessária",
+        switchChecked = overlayPermissionGranted,
+        onSwitchChange = null,
+        summary = "${config.overlayStyle.shortLabel} • ${config.overlayOpacityPercent}% • ${config.overlayDurationSeconds}s",
+        onAjustesClick = { onNavigate(OverlayPage.ESTILO) },
+        ajustesLabel = "Estilo do Cartão"
+    )
+
+    // Cartão Posição
+    RodaProCard(
+        title = "Posição na Tela",
+        subtitle = "Onde o cartão aparece",
+        switchChecked = null,
+        onSwitchChange = null,
+        summary = "X ${config.overlayPositionXPercent}% • Y ${config.overlayPositionYPercent}%",
+        onAjustesClick = { onNavigate(OverlayPage.POSICAO) },
+        ajustesLabel = "Ajustar Posição"
+    )
+
+    // Cartão Métricas (toggle simples)
+    RodaProCard(
+        title = "Métricas no Cartão",
+        subtitle = "O que aparece no semáforo",
+        switchChecked = null,
+        onSwitchChange = null,
+        summary = buildString {
+            if (config.overlayShowPerKm) append("R$/km ")
+            if (config.overlayShowPerHour) append("R$/h ")
+            if (config.overlayShowProfit) append("Lucro ")
+            if (config.overlayShowPerMinute) append("R$/min")
+            if (isEmpty()) append("Nenhuma")
+        },
+        onAjustesClick = { onNavigate(OverlayPage.ESTILO) },
+        ajustesLabel = "Escolher Métricas"
+    )
+
+    // Cartão Avançado
+    RodaProCard(
+        title = "Avançado",
+        subtitle = "Tempo, registro e preview",
+        switchChecked = null,
+        onSwitchChange = null,
+        summary = "Registro: ${if (config.registrationMode == OverlayRegistrationMode.AUTO_REGISTER) "Auto" else "Por toque"} • Vibração: ${if (config.overlayVibrate) "Sim" else "Não"}",
+        onAjustesClick = { onNavigate(OverlayPage.AVANCADO) },
+        ajustesLabel = "Abrir Avançado"
+    )
 }
 
+/** Cartão no estilo RotaPro: título + switch + resumo + botão de ajustes. */
 @Composable
-private fun SectionHeader(title: String, subtitle: String? = null) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
-            ),
-            color = TextSecondary
-        )
-        subtitle?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.labelSmall,
-                color = TextMuted
-            )
-        }
-    }
-}
-
-/** Linha label + valor + slider alinhados. */
-@Composable
-private fun SliderRow(
-    label: String,
-    valueText: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onValueChange: (Float) -> Unit,
-    steps: Int? = null,
-    enabled: Boolean = true
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = OverlayAccent
-            )
-        }
-        Slider(
-            modifier = Modifier
-                .width(140.dp)
-                .testTag("slider_${label.lowercase().replace(" ", "_")}"),
-            enabled = enabled,
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = range,
-            steps = steps ?: 0,
-            colors = overlaySliderColors()
-        )
-    }
-}
-
-/** Toggle row padronizado. */
-@Composable
-private fun ToggleRow(
+private fun RodaProCard(
     title: String,
     subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    testTag: String
+    switchChecked: Boolean?,
+    onSwitchChange: ((Boolean) -> Unit)?,
+    summary: String,
+    onAjustesClick: () -> Unit,
+    ajustesLabel: String
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = OverlayCardBg,
+        border = BorderStroke(1.dp, OverlayCardBorder),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+        Column(modifier = Modifier.padding(16.dp)) {
+            // Linha 1: título + switch
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
+                }
+                if (switchChecked != null && onSwitchChange != null) {
+                    Switch(
+                        checked = switchChecked,
+                        onCheckedChange = onSwitchChange,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = OverlayGreen
+                        )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Linha 2: resumo + botão ajustes
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextSecondary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                TextButton(
+                    onClick = onAjustesClick,
+                    modifier = Modifier.testTag("settings_ajustes_${title.lowercase().replace(" ", "_")}")
+                ) {
+                    Text(
+                        text = ajustesLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = OverlayAccent
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.ArrowForward,
+                        contentDescription = null,
+                        tint = OverlayAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MidnightBg,
-                checkedTrackColor = OverlayAccent
-            ),
-            modifier = Modifier.testTag(testTag)
-        )
     }
 }
 
-/** ==================== ABA VISUAL ==================== */
-@Composable
-private fun VisualTabContent(
-    config: RideEvaluationConfig,
-    onUpdate: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit
-) {
-    SettingsSection {
-        SectionHeader("Modelo do Card", "Escolha o estilo visual do semáforo")
+/* ==================== ESTILO DO CARTÃO (sub-tela) ==================== */
 
-        // Grid 2x3 de estilos
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EstiloContent(
+    config: RideEvaluationConfig,
+    onUpdate: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
+    previewGrade: SemaphoreGrade,
+    onPreviewGradeChange: (SemaphoreGrade) -> Unit
+) {
+    // Seção: Ver a prévia como
+    RodaProSection("VER A PRÉVIA COMO") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                SemaphoreGrade.RUIM to "Recusar",
+                SemaphoreGrade.MEDIA to "Atenção",
+                SemaphoreGrade.OTIMA to "Aceitar"
+            ).forEach { (grade, label) ->
+                val selected = previewGrade == grade
+                FilterChip(
+                    selected = selected,
+                    onClick = { onPreviewGradeChange(grade) },
+                    label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = OverlayAccent,
+                        selectedLabelColor = OverlayScreenBg,
+                        containerColor = OverlayScreenBg,
+                        labelColor = TextSecondary
+                    )
+                )
+            }
+        }
+    }
+
+    // Seção: Modelo do cartão
+    RodaProSection("MODELO DO CARTÃO") {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SemaphoreOverlayStyle.entries.chunked(2).forEach { pair ->
                 Row(
@@ -481,14 +502,13 @@ private fun VisualTabContent(
                         val selected = config.overlayStyle == style
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = if (selected) OverlayCardBorder.copy(alpha = 0.3f) else OverlayScreenBg,
+                            color = if (selected) OverlayCardBorder else OverlayScreenBg,
                             border = BorderStroke(1.5.dp, if (selected) OverlayAccent else OverlayCardBorder),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable { onUpdate { it.copy(overlayStyle = style) } }
-                                .testTag("settings_style_${style.name.lowercase()}")
                         ) {
                             Box(
                                 modifier = Modifier.fillMaxSize(),
@@ -512,30 +532,28 @@ private fun VisualTabContent(
                 }
             }
         }
+    }
 
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // Opacidade e Tamanho - sliders alinhados
-        SettingsDivider()
-        SectionHeader("Aparência", "Opacidade e escala do card")
-
-        SliderRow(
+    // Seção: Opacidade e Tamanho (steppers estilo RotaPro)
+    RodaProSection("APARÊNCIA") {
+        RodaProStepper(
             label = "Opacidade",
-            valueText = "${config.overlayOpacityPercent}%",
-            value = config.overlayOpacityPercent.toFloat(),
-            range = 65f..100f,
-            onValueChange = { v -> onUpdate { it.copy(overlayOpacityPercent = v.roundToInt().coerceIn(65, 100)) } }
+            value = config.overlayOpacityPercent,
+            unit = "%",
+            min = 65,
+            max = 100,
+            step = 5,
+            onValueChange = { v -> onUpdate { it.copy(overlayOpacityPercent = v) } }
         )
-
-        SliderRow(
+        RodaProStepper(
             label = "Tamanho",
-            valueText = "${config.overlayScalePercent}%",
-            value = config.overlayScalePercent.toFloat(),
-            range = 60f..110f,
-            steps = 6,
-            onValueChange = { v -> onUpdate { it.copy(overlayScalePercent = v.roundToInt().coerceIn(60, 110)) } }
+            value = config.overlayScalePercent,
+            unit = "%",
+            min = 60,
+            max = 110,
+            step = 5,
+            onValueChange = { v -> onUpdate { it.copy(overlayScalePercent = v) } }
         )
-
         Text(
             text = "Escala uniforme do card — nenhum elemento removido, como zoom.",
             style = MaterialTheme.typography.labelSmall,
@@ -543,104 +561,43 @@ private fun VisualTabContent(
             maxLines = 2
         )
     }
-}
 
-/** ==================== ABA COMPORTAMENTO ==================== */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ComportamentoTabContent(
-    config: RideEvaluationConfig,
-    onUpdate: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit
-) {
-    SettingsSection {
-        SectionHeader("Métricas no Card", "O que aparece no semáforo")
-
-        ToggleRow(
+    // Seção: Métricas no cartão
+    RodaProSection("MÉTRICAS NO CARTÃO") {
+        RodaProToggle(
             title = "Ganho por km (R$/km)",
-            subtitle = "Valor total ÷ km totais",
             checked = config.overlayShowPerKm,
-            onCheckedChange = { enabled -> onUpdate { it.copy(overlayShowPerKm = enabled) } },
-            testTag = "settings_show_rkm"
+            onCheckedChange = { enabled -> onUpdate { it.copy(overlayShowPerKm = enabled) } }
         )
-        ToggleRow(
+        RodaProToggle(
             title = "Ganho por hora (R$/h)",
-            subtitle = "Valor total ÷ tempo estimado",
             checked = config.overlayShowPerHour,
-            onCheckedChange = { enabled -> onUpdate { it.copy(overlayShowPerHour = enabled) } },
-            testTag = "settings_show_rh"
+            onCheckedChange = { enabled -> onUpdate { it.copy(overlayShowPerHour = enabled) } }
         )
-        ToggleRow(
+        RodaProToggle(
             title = "Lucro líquido",
-            subtitle = "Valor − custos estimados",
             checked = config.overlayShowProfit,
-            onCheckedChange = { enabled -> onUpdate { it.copy(overlayShowProfit = enabled) } },
-            testTag = "settings_show_profit"
+            onCheckedChange = { enabled -> onUpdate { it.copy(overlayShowProfit = enabled) } }
         )
-        ToggleRow(
+        RodaProToggle(
             title = "Ganho por minuto (R$/min)",
-            subtitle = "Útil para corridas curtas",
             checked = config.overlayShowPerMinute,
-            onCheckedChange = { enabled -> onUpdate { it.copy(overlayShowPerMinute = enabled) } },
-            testTag = "settings_show_rpm"
+            onCheckedChange = { enabled -> onUpdate { it.copy(overlayShowPerMinute = enabled) } }
         )
+    }
 
-        SettingsDivider()
-        SectionHeader("Feedback", "Vibração e notificações")
-
-        ToggleRow(
-            title = "Vibrar ao aparecer",
-            subtitle = "Pulso curto na nova oferta",
-            checked = config.overlayVibrate,
-            onCheckedChange = { enabled -> onUpdate { it.copy(overlayVibrate = enabled) } },
-            testTag = "settings_vibrate"
-        )
-
-        ToggleRow(
-            title = "Silenciar notificações",
-            subtitle = "Oferta no card, sem aviso na barra",
-            checked = config.notificationQuietEnabled,
-            onCheckedChange = { enabled -> onUpdate { it.copy(notificationQuietEnabled = enabled) } },
-            testTag = "settings_notification_quiet"
-        )
-
-        AnimatedVisibility(visible = config.notificationQuietEnabled) {
-            Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SliderRow(
-                    label = "Início do silêncio",
-                    valueText = "${config.notificationQuietStartHour}h",
-                    value = config.notificationQuietStartHour.toFloat(),
-                    range = 0f..23f,
-                    steps = 23,
-                    onValueChange = { v -> onUpdate { it.copy(notificationQuietStartHour = v.toInt().coerceIn(0, 23)) } }
-                )
-                SliderRow(
-                    label = "Fim do silêncio",
-                    valueText = "${config.notificationQuietEndHour}h",
-                    value = config.notificationQuietEndHour.toFloat(),
-                    range = 0f..23f,
-                    steps = 23,
-                    onValueChange = { v -> onUpdate { it.copy(notificationQuietEndHour = v.toInt().coerceIn(0, 23)) } }
-                )
-            }
-        }
-
-        SettingsDivider()
-        SectionHeader("Exibição do Lucro", "Como mostrar o valor líquido")
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+    // Seção: Exibição do lucro
+    RodaProSection("EXIBIÇÃO DO LUCRO") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ProfitDisplayMode.entries.forEach { mode ->
                 val selected = config.profitDisplayMode == mode
                 FilterChip(
                     selected = selected,
                     onClick = { onUpdate { it.copy(profitDisplayMode = mode) } },
                     label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) },
-                    modifier = Modifier.weight(1f).testTag("settings_profit_${mode.name.lowercase()}"),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = OverlayAccent,
-                        selectedLabelColor = MidnightBg,
+                        selectedLabelColor = OverlayScreenBg,
                         containerColor = OverlayScreenBg,
                         labelColor = TextSecondary
                     )
@@ -648,22 +605,46 @@ private fun ComportamentoTabContent(
             }
         }
     }
+
+    // Seção: Restaurar padrão
+    RodaProSection("RESTAURAR") {
+        OutlinedButton(
+            onClick = {
+                onUpdate {
+                    it.copy(
+                        overlayStyle = SemaphoreOverlayStyle.PAINEL_VELOCIMETRO,
+                        overlayOpacityPercent = 100,
+                        overlayScalePercent = 100,
+                        overlayShowPerKm = true,
+                        overlayShowPerHour = true,
+                        overlayShowProfit = true,
+                        overlayShowPerMinute = false,
+                        profitDisplayMode = ProfitDisplayMode.NET_VALUE
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(44.dp),
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, OverlayCardBorder)
+        ) {
+            Text("Restaurar padrão", color = TextSecondary, fontWeight = FontWeight.SemiBold)
+        }
+    }
 }
 
-/** ==================== ABA POSIÇÃO ==================== */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+/* ==================== POSIÇÃO (sub-tela) ==================== */
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PosicaoTabContent(
+private fun PosicaoContent(
     config: RideEvaluationConfig,
     onUpdatePosition: (Int, Int) -> Unit
 ) {
     val posX = config.overlayPositionXPercent
     val posY = config.overlayPositionYPercent
-    val style = config.overlayStyle
 
-    SettingsSection {
-        SectionHeader("Presets Rápidos", "Toque para posicionar")
-
+    // Seção: Presets rápidos
+    RodaProSection("PRESETS RÁPIDOS") {
         val presets = listOf(
             Triple("Topo", 50, 12),
             Triple("Centro", 50, 44),
@@ -671,40 +652,33 @@ private fun PosicaoTabContent(
             Triple("Sup. Dir.", 96, 12),
             Triple("Inf. Dir.", 96, 78)
         )
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            maxItemsInEachRow = 3
-        ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             presets.forEach { (label, px, py) ->
                 val active = abs(posX - px) <= 3 && abs(posY - py) <= 3
                 FilterChip(
                     selected = active,
                     onClick = { onUpdatePosition(px, py) },
                     label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                    modifier = Modifier.testTag("settings_preset_${px}_${py}"),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = OverlayAccent,
-                        selectedLabelColor = MidnightBg,
+                        selectedLabelColor = OverlayScreenBg,
                         containerColor = OverlayScreenBg,
                         labelColor = TextSecondary
                     )
                 )
             }
         }
+    }
 
-        SettingsDivider()
-        SectionHeader("Arrastar na Tela", "Visualize e posicione livremente")
-
-        // Visualizador compacto
+    // Seção: Arrastar na tela
+    RodaProSection("ARRASTAR NA TELA") {
         var padSize by remember { mutableStateOf(IntSize.Zero) }
-        val overlayFractionW = when (style) {
+        val overlayFractionW = when (config.overlayStyle) {
             SemaphoreOverlayStyle.BOLHA_FLUTUANTE_MINIMAL -> 0.56f
             SemaphoreOverlayStyle.PILULA_COMPACTA -> 0.72f
             else -> 0.80f
         }
-        val overlayFractionH = when (style) {
+        val overlayFractionH = when (config.overlayStyle) {
             SemaphoreOverlayStyle.BOLHA_FLUTUANTE_MINIMAL,
             SemaphoreOverlayStyle.PILULA_COMPACTA -> 0.14f
             else -> 0.22f
@@ -736,10 +710,10 @@ private fun PosicaoTabContent(
                         .clip(RoundedCornerShape(12.dp))
                         .background(MidnightBg)
                         .onSizeChanged { padSize = it }
-                        .pointerInput(style) {
+                        .pointerInput(config.overlayStyle) {
                             detectTapGestures { tap -> updateFromOffset(tap.x, tap.y, padSize.width, padSize.height) }
                         }
-                        .pointerInput(style) {
+                        .pointerInput(config.overlayStyle) {
                             detectDragGestures { change, _ ->
                                 change.consume()
                                 updateFromOffset(change.position.x, change.position.y, padSize.width, padSize.height)
@@ -800,7 +774,7 @@ private fun PosicaoTabContent(
                             verticalArrangement = Arrangement.Center
                         ) {
                             Text(
-                                text = style.shortLabel,
+                                text = config.overlayStyle.shortLabel,
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                                 color = OverlayAccent,
                                 fontSize = 8.sp,
@@ -819,55 +793,60 @@ private fun PosicaoTabContent(
                 }
             }
         }
+    }
 
-        SettingsDivider()
-        SectionHeader("Ajuste Fino", "Sliders X e Y alinhados")
-
-        SliderRow(
+    // Seção: Ajuste fino (steppers)
+    RodaProSection("AJUSTE FINO") {
+        RodaProStepper(
             label = "Horizontal (X)",
-            valueText = "$posX%",
-            value = posX.toFloat(),
-            range = 0f..100f,
-            onValueChange = { v -> onUpdatePosition(v.roundToInt(), posY) }
+            value = posX,
+            unit = "%",
+            min = 0,
+            max = 100,
+            step = 5,
+            onValueChange = { v -> onUpdatePosition(v, posY) }
         )
-
-        SliderRow(
+        RodaProStepper(
             label = "Vertical (Y)",
-            valueText = "$posY%",
-            value = posY.toFloat(),
-            range = 0f..100f,
-            onValueChange = { v -> onUpdatePosition(posX, v.roundToInt()) }
+            value = posY,
+            unit = "%",
+            min = 0,
+            max = 100,
+            step = 5,
+            onValueChange = { v -> onUpdatePosition(posX, v) }
         )
     }
 }
 
-/** ==================== ABA AVANÇADO ==================== */
+/* ==================== AVANÇADO (sub-tela) ==================== */
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AvancadoTabContent(
+private fun AvancadoContent(
     config: RideEvaluationConfig,
     onUpdate: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
     previewGrade: SemaphoreGrade,
     onPreviewGradeChange: (SemaphoreGrade) -> Unit,
-    onShowPreviewDrawerChange: (Boolean) -> Unit,
     showPreviewDrawer: Boolean,
+    onShowPreviewDrawerChange: (Boolean) -> Unit,
     context: android.content.Context,
     overlayPermissionGranted: Boolean
 ) {
-    SettingsSection {
-        SectionHeader("Tempo na Tela", "Duração do card do semáforo")
-
-        SliderRow(
-            label = "Duração",
-            valueText = "${config.overlayDurationSeconds}s",
-            value = config.overlayDurationSeconds.toFloat(),
-            range = 5f..60f,
-            onValueChange = { v -> onUpdate { it.copy(overlayDurationSeconds = v.roundToInt().coerceIn(5, 60)) } }
+    // Seção: Tempo na tela
+    RodaProSection("TEMPO NA TELA") {
+        RodaProStepper(
+            label = "Duração do cartão",
+            value = config.overlayDurationSeconds,
+            unit = "s",
+            min = 5,
+            max = 60,
+            step = 5,
+            onValueChange = { v -> onUpdate { it.copy(overlayDurationSeconds = v) } }
         )
+    }
 
-        SettingsDivider()
-        SectionHeader("Modo de Registro", "Como a corrida entra no histórico")
-
+    // Seção: Modo de registro
+    RodaProSection("MODO DE REGISTRO") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -889,10 +868,46 @@ private fun AvancadoTabContent(
                 modifier = Modifier.weight(1f).testTag("settings_mode_tap")
             )
         }
+    }
 
-        SettingsDivider()
-        SectionHeader("Preview Local", "Teste visual do semáforo")
+    // Seção: Feedback
+    RodaProSection("FEEDBACK") {
+        RodaProToggle(
+            title = "Vibrar ao aparecer",
+            checked = config.overlayVibrate,
+            onCheckedChange = { enabled -> onUpdate { it.copy(overlayVibrate = enabled) } }
+        )
+        RodaProToggle(
+            title = "Silenciar notificações",
+            checked = config.notificationQuietEnabled,
+            onCheckedChange = { enabled -> onUpdate { it.copy(notificationQuietEnabled = enabled) } }
+        )
+        AnimatedVisibility(visible = config.notificationQuietEnabled) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                RodaProStepper(
+                    label = "Início do silêncio",
+                    value = config.notificationQuietStartHour,
+                    unit = "h",
+                    min = 0,
+                    max = 23,
+                    step = 1,
+                    onValueChange = { v -> onUpdate { it.copy(notificationQuietStartHour = v) } }
+                )
+                RodaProStepper(
+                    label = "Fim do silêncio",
+                    value = config.notificationQuietEndHour,
+                    unit = "h",
+                    min = 0,
+                    max = 23,
+                    step = 1,
+                    onValueChange = { v -> onUpdate { it.copy(notificationQuietEndHour = v) } }
+                )
+            }
+        }
+    }
 
+    // Seção: Preview local
+    RodaProSection("PREVIEW LOCAL") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SemaphoreGrade.entries.forEach { g ->
                 val gColor = semaphoreAccentColor(g)
@@ -909,9 +924,7 @@ private fun AvancadoTabContent(
                 )
             }
         }
-
         Spacer(modifier = Modifier.height(8.dp))
-
         val previewEval = buildPreviewEvaluation(previewGrade, config.autoAcceptEnabled)
         val previewFare = when (previewGrade) {
             SemaphoreGrade.CATASTROFE -> 8.90
@@ -932,17 +945,17 @@ private fun AvancadoTabContent(
             config = config,
             animateCountdown = false
         )
+    }
 
-        SettingsDivider()
-        SectionHeader("Ações", "Teste e permissões")
-
+    // Seção: Ações
+    RodaProSection("AÇÕES") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
                 onClick = { onShowPreviewDrawerChange(!showPreviewDrawer) },
-                modifier = Modifier.weight(1f).height(44.dp).testTag("settings_preview_toggle"),
+                modifier = Modifier.weight(1f).height(44.dp),
                 shape = RoundedCornerShape(10.dp),
                 border = BorderStroke(1.dp, OverlayCardBorder)
             ) {
@@ -963,11 +976,11 @@ private fun AvancadoTabContent(
                         SystemPermissionsHelper.openOverlaySettings(context)
                     }
                 },
-                modifier = Modifier.weight(1.2f).height(44.dp).testTag("settings_test_overlay"),
+                modifier = Modifier.weight(1.2f).height(44.dp),
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = OverlayAccent,
-                    contentColor = OverlayScreenBg
+                    containerColor = OverlayGreen,
+                    contentColor = Color.White
                 )
             ) {
                 Icon(
@@ -976,13 +989,126 @@ private fun AvancadoTabContent(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Testar Overlay", color = OverlayScreenBg, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("Testar Overlay", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
     }
 }
 
-/** Chip de modo de registro - mais compacto. */
+/* ==================== COMPONENTES RODAPRO ==================== */
+
+/** Seção no estilo RotaPro: título em caixa alta + conteúdo. */
+@Composable
+private fun RodaProSection(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(OverlayCardBg, RoundedCornerShape(12.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp
+            ),
+            color = TextSecondary
+        )
+        content()
+    }
+}
+
+/** Toggle no estilo RotaPro: título à esquerda, switch à direita. */
+@Composable
+private fun RodaProToggle(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = OverlayGreen
+            )
+        )
+    }
+}
+
+/** Stepper no estilo RotaPro: label + valor + botões − / +. */
+@Composable
+private fun RodaProStepper(
+    label: String,
+    value: Int,
+    unit: String,
+    min: Int,
+    max: Int,
+    step: Int,
+    onValueChange: (Int) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = TextPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            IconButton(
+                onClick = { if (value > min) onValueChange(value - step) },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Remove,
+                    contentDescription = "Diminuir",
+                    tint = if (value > min) OverlayAccent else TextMuted
+                )
+            }
+            Text(
+                text = "$value$unit",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                color = OverlayAccent,
+                modifier = Modifier.width(52.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            IconButton(
+                onClick = { if (value < max) onValueChange(value + step) },
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = "Aumentar",
+                    tint = if (value < max) OverlayAccent else TextMuted
+                )
+            }
+        }
+    }
+}
+
+/** Chip de modo de registro. */
 @Composable
 private fun RegistrationModeChip(
     title: String,
@@ -1020,18 +1146,8 @@ private fun RegistrationModeChip(
     }
 }
 
-/** Divisor visual entre seções. */
-@Composable
-private fun SettingsDivider() {
-    Spacer(modifier = Modifier.height(4.dp))
-    Divider(
-        color = OverlayCardBorder.copy(alpha = 0.3f),
-        thickness = 1.dp
-    )
-    Spacer(modifier = Modifier.height(4.dp))
-}
+/* ==================== PREVIEW LOCAL ==================== */
 
-/** Preview local não destrutivo. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OverlayLocalPreviewSection(
@@ -1039,47 +1155,45 @@ private fun OverlayLocalPreviewSection(
     previewGrade: SemaphoreGrade,
     onGradeChange: (SemaphoreGrade) -> Unit
 ) {
-    SectionHeader("Preview do Semáforo", "Escolha a nota para simular")
-
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        SemaphoreGrade.entries.forEach { g ->
-            val gColor = semaphoreAccentColor(g)
-            FilterChip(
-                selected = previewGrade == g,
-                onClick = { onGradeChange(g) },
-                label = { Text(g.label, style = MaterialTheme.typography.labelSmall) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = gColor.copy(alpha = 0.22f),
-                    selectedLabelColor = gColor,
-                    containerColor = OverlayScreenBg,
-                    labelColor = TextSecondary
+    RodaProSection("Preview do Semáforo") {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SemaphoreGrade.entries.forEach { g ->
+                val gColor = semaphoreAccentColor(g)
+                FilterChip(
+                    selected = previewGrade == g,
+                    onClick = { onGradeChange(g) },
+                    label = { Text(g.label, style = MaterialTheme.typography.labelSmall) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = gColor.copy(alpha = 0.22f),
+                        selectedLabelColor = gColor,
+                        containerColor = OverlayScreenBg,
+                        labelColor = TextSecondary
+                    )
                 )
-            )
+            }
         }
+        Spacer(modifier = Modifier.height(8.dp))
+        val previewEval = buildPreviewEvaluation(previewGrade, config.autoAcceptEnabled)
+        val previewFare = when (previewGrade) {
+            SemaphoreGrade.CATASTROFE -> 8.90
+            SemaphoreGrade.EXTRAORDINARIA -> 27.90
+            SemaphoreGrade.OTIMA -> 20.80
+            SemaphoreGrade.BOA -> 13.20
+            SemaphoreGrade.MEDIA -> 12.90
+            SemaphoreGrade.RUIM -> 9.45
+        }
+        SemaphoreOverlayCard(
+            platform = RidePlatform.UBER,
+            fareBrl = previewFare,
+            pickupDistanceKm = 0.9,
+            durationMinutes = 14,
+            originText = "Av. Brasil • Centro",
+            destinationText = "Rua Paraná • ${previewEval.destinationNeighborhood.name}",
+            evaluation = previewEval,
+            config = config,
+            animateCountdown = false
+        )
     }
-
-    Spacer(modifier = Modifier.height(8.dp))
-
-    val previewEval = buildPreviewEvaluation(previewGrade, config.autoAcceptEnabled)
-    val previewFare = when (previewGrade) {
-        SemaphoreGrade.CATASTROFE -> 8.90
-        SemaphoreGrade.EXTRAORDINARIA -> 27.90
-        SemaphoreGrade.OTIMA -> 20.80
-        SemaphoreGrade.BOA -> 13.20
-        SemaphoreGrade.MEDIA -> 12.90
-        SemaphoreGrade.RUIM -> 9.45
-    }
-    SemaphoreOverlayCard(
-        platform = RidePlatform.UBER,
-        fareBrl = previewFare,
-        pickupDistanceKm = 0.9,
-        durationMinutes = 14,
-        originText = "Av. Brasil • Centro",
-        destinationText = "Rua Paraná • ${previewEval.destinationNeighborhood.name}",
-        evaluation = previewEval,
-        config = config,
-        animateCountdown = false
-    )
 }
 
 /** Dados fixos de simulação por nota do semáforo. */
