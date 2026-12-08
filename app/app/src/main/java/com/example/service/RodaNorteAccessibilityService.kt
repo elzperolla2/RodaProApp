@@ -250,10 +250,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         }
         // Plataforma cadastrada mas desmarcada no Semáforo: também não lê.
         if (!isMonitoredNow(eventSpec.id)) return
-        // Só checa tela ligada/bloqueada quando o evento é de uma plataforma:
-        // apps comuns não pagam duas chamadas de sistema por evento.
-        if (powerManager?.isInteractive == false) return
-        if (keyguardManager?.isKeyguardLocked == true) return
         // Rajadas de CONTENT_CHANGED (mapa, cronometro, progresso) chegam
         // dezenas de vezes por segundo. A arvore so e varrida na hora quando o
         // PROPRIO evento ja traz valor + distancia; "R$" sozinho aparece na
@@ -274,7 +270,15 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 TREE_READ_INTERVAL_MS
             }
             if (now - lastReadAt < minInterval) return
+            // Tela ligada/bloqueada e IPC: so paga quando a leitura realmente
+            // vai acontecer. Antes eram duas chamadas de sistema por evento,
+            // inclusive nos eventos descartados pelo teto.
+            if (powerManager?.isInteractive == false) return
+            if (keyguardManager?.isKeyguardLocked == true) return
             lastTreeReadAtByPackage[eventPkg] = now
+        } else {
+            if (powerManager?.isInteractive == false) return
+            if (keyguardManager?.isKeyguardLocked == true) return
         }
 
         val rawRoot = rootInActiveWindow ?: return
@@ -465,17 +469,20 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         reason = gated.reason
                     )
                 }
-                // O card pode ainda estar montando: uma releitura rapida resolve
-                // sem segurar o semaforo por 650ms em toda oferta.
+                // Tela normal da plataforma (mapa, inicio, carteira, corrida
+                // em andamento) nao paga releituras: sem valor ou botao de
+                // aceite o gate vai rejeitar de novo 120 ms e 240 ms depois.
+                // Antes cada settle varria a arvore 3x, o que mantinha a main
+                // thread do app de corrida atendendo consultas de
+                // acessibilidade o tempo todo e travava a troca de app.
+                if (isRideScreen || !hasOfferSignal(nodeTexts)) return
                 if (!retry) {
                     mainHandler.postDelayed(
                         { processSettledWindow(expectedPkg, retry = true, retryCount = 1) },
                         RETRY_MS
                     )
                 } else if (retryCount < 2) {
-                    // Cards de algumas plataformas montam depois de 300 ms.
-                    // Mais uma releitura curta evita perder a oferta sem
-                    // segurar todas as ofertas boas.
+                    // Card montando em pedacos: uma ultima releitura curta.
                     mainHandler.postDelayed(
                         { processSettledWindow(expectedPkg, retry = true, retryCount = retryCount + 1) },
                         RETRY_MS * 2L
@@ -1795,13 +1802,13 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     companion object {
         const val SETTLE_MS = 150L
         /** Teto de varredura da árvore por rajada de eventos do mesmo app. */
-        const val TREE_READ_INTERVAL_MS = 250L
+        const val TREE_READ_INTERVAL_MS = 700L
         /**
          * Mesmo com sinal de oferta no evento (valor + distância), duas
-         * leituras em menos de 120 ms não mudam nada: a tela ainda está
+         * leituras em menos de 300 ms não mudam nada: a tela ainda está
          * montando. Evita varrer a árvore a cada frame de contador animado.
          */
-        const val QUICK_TREE_READ_FLOOR_MS = 120L
+        const val QUICK_TREE_READ_FLOOR_MS = 300L
         /** Orçamento duro de nós por varredura: limita IPC na main thread. */
         const val MAX_NODES_PER_SCAN = 600
         const val MAX_TEXTS_PER_SCAN = 120
