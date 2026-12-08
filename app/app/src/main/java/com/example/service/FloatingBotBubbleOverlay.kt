@@ -231,7 +231,18 @@ private class BubbleCanvasView(context: Context) : View(context) {
     private val badgeRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val pinPath = Path()
 
+    // Cores fixas resolvidas uma vez: parseColor em onDraw acontecia a cada
+    // invalidacao da bolha e alocava sem necessidade.
+    private val greenColor = Color.parseColor("#00C853")
+    private val redColor = Color.parseColor("#EF4444")
+    private val grayColor = Color.parseColor("#475569")
+    private val greenBorderColor = Color.parseColor("#B9F6CA")
+    private val redBorderColor = Color.parseColor("#FECACA")
+    private val grayBorderColor = Color.parseColor("#CBD5E1")
+    private val mapsBlueColor = Color.parseColor("#1A73E8")
+
     fun setBubbleState(state: BotBubbleColorState, mapsActive: Boolean) {
+        if (state == colorState && mapsActive == this.mapsActive) return
         colorState = state
         this.mapsActive = mapsActive
         invalidate()
@@ -247,9 +258,9 @@ private class BubbleCanvasView(context: Context) : View(context) {
         val coreRadius = (FloatingBotBubbleOverlay.REST_WINDOW_DP * density / 2f) - (3f * density)
 
         val (bgColor, label) = when (colorState) {
-            BotBubbleColorState.GREEN -> Color.parseColor("#00C853") to "BOT"
-            BotBubbleColorState.RED -> Color.parseColor("#EF4444") to "LOCK"
-            BotBubbleColorState.GRAY -> Color.parseColor("#475569") to "OFF"
+            BotBubbleColorState.GREEN -> greenColor to "BOT"
+            BotBubbleColorState.RED -> redColor to "LOCK"
+            BotBubbleColorState.GRAY -> grayColor to "OFF"
         }
 
         canvas.drawCircle(cx, cy + (1.5f * density), coreRadius + (2f * density), shadowPaint)
@@ -258,9 +269,9 @@ private class BubbleCanvasView(context: Context) : View(context) {
 
         borderPaint.strokeWidth = 2f * density
         borderPaint.color = when (colorState) {
-            BotBubbleColorState.GREEN -> Color.parseColor("#B9F6CA")
-            BotBubbleColorState.RED -> Color.parseColor("#FECACA")
-            BotBubbleColorState.GRAY -> Color.parseColor("#CBD5E1")
+            BotBubbleColorState.GREEN -> greenBorderColor
+            BotBubbleColorState.RED -> redBorderColor
+            BotBubbleColorState.GRAY -> grayBorderColor
         }
         canvas.drawCircle(cx, cy, coreRadius - density, borderPaint)
 
@@ -276,7 +287,7 @@ private class BubbleCanvasView(context: Context) : View(context) {
             badgeRingPaint.strokeWidth = 1.6f * density
             badgeRingPaint.color = Color.WHITE
             canvas.drawCircle(bx, by, badgeRadius + 1.2f * density, badgeRingPaint)
-            badgePaint.color = Color.parseColor("#1A73E8")
+            badgePaint.color = mapsBlueColor
             canvas.drawCircle(bx, by, badgeRadius, badgePaint)
 
             val pinRadius = 3.1f * density
@@ -288,7 +299,7 @@ private class BubbleCanvasView(context: Context) : View(context) {
             pinPath.lineTo(bx, by + (pinRadius * 1.55f))
             pinPath.close()
             canvas.drawPath(pinPath, badgePaint)
-            badgePaint.color = Color.parseColor("#1A73E8")
+            badgePaint.color = mapsBlueColor
             canvas.drawCircle(bx, by - (1.2f * density), pinRadius * 0.40f, badgePaint)
         }
     }

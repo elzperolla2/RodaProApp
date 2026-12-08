@@ -77,6 +77,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     private val pendingSettleRunnables = mutableMapOf<String, Runnable>()
     /** Ultimo texto lido por pacote (caso a tela mude antes do settle). */
     private val pendingNodeTexts = mutableMapOf<String, List<String>>()
+    /** Quando cada texto de [pendingNodeTexts] foi coletado (fallback com TTL). */
+    private val pendingNodeTextsAt = mutableMapOf<String, Long>()
     /**
      * Probes independentes: uma oferta por plataforma pode estar pendente.
      * Copy-on-write porque o serviço lê/escreve a lista em IO e no main thread.
@@ -103,6 +105,12 @@ class RodaNorteAccessibilityService : AccessibilityService() {
      * custava uma varredura inteira da tela e travava o aparelho.
      */
     private val lastTreeReadAtByPackage = mutableMapOf<String, Long>()
+    /**
+     * Label do app por package. Resolver o label e IPC do PackageManager e
+     * era feito a cada 5 s pelo vigia de fim de corrida — inclusive com o
+     * Google Maps em primeiro plano. O label de um app instalado nao muda.
+     */
+    private val appLabelCache = mutableMapOf<String, String?>()
     /** Dedupe por assinatura de oferta (nao global). */
     private val offerSignatureTimestamps = mutableMapOf<String, Long>()
     /**
@@ -247,17 +255,25 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         if (powerManager?.isInteractive == false) return
         if (keyguardManager?.isKeyguardLocked == true) return
         // Rajadas de CONTENT_CHANGED (mapa, cronometro, progresso) chegam
-        // dezenas de vezes por segundo. Le no maximo a cada 250 ms; quando o
-        // proprio evento ja traz "R$" + distancia, processa na hora, e o
-        // settle de 150 ms continua lendo a tela de qualquer forma.
+        // dezenas de vezes por segundo. A arvore so e varrida na hora quando o
+        // PROPRIO evento ja traz valor + distancia; "R$" sozinho aparece na
+        // tela de corrida em andamento. Todo o resto passa por um settle unico
+        // de 150 ms por pacote, que e quem faz a leitura — antes cada evento
+        // varria a arvore inteira e o settle varria de novo.
         val eventTexts = event?.text?.mapNotNull { it?.toString() } ?: emptyList()
-        val eventHasSignal = hasOfferSignal(eventTexts) || hasQuickOfferSignal(eventTexts)
-        val isWindowEvent = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
-            eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
-        if (!eventHasSignal && !isWindowEvent) {
+        val eventHasQuickSignal = hasQuickOfferSignal(eventTexts)
+        // WINDOW_STATE_CHANGED pode anunciar card novo (tela/dialogo); os
+        // demais tipos respeitam o teto por pacote. WINDOWS_CHANGED era isento
+        // e dispara por qualquer camada de janela — inclusive com o Maps em
+        // primeiro plano.
+        if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val lastReadAt = lastTreeReadAtByPackage[eventPkg] ?: 0L
-            if (now - lastReadAt < TREE_READ_INTERVAL_MS) return
+            val minInterval = if (eventHasQuickSignal) {
+                QUICK_TREE_READ_FLOOR_MS
+            } else {
+                TREE_READ_INTERVAL_MS
+            }
+            if (now - lastReadAt < minInterval) return
             lastTreeReadAtByPackage[eventPkg] = now
         }
 
@@ -307,23 +323,24 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         val pkg = rootPkg
 
         // Latencia: o card do RodaNorte precisa aparecer junto com a oferta.
-        // 1) Sinal de oferta ja presente no texto coletado -> processa JÁ,
-        //    sem esperar settle nenhum.
-        // 2) Sem sinal -> settle curto, mas com TETO por rajada de eventos:
-        //    antes, cada CONTENT_CHANGED adiava o settle em mais 150ms e a
-        //    leitura só acontecia quando a rajada acabava (as vezes depois
-        //    de a oferta sumir da tela). Agora o burst inteiro tem no máximo
-        //    SETTLE_MS a partir do PRIMEIRO evento.
-        val texts = mutableListOf<String>()
-        collectTexts(rawRoot, texts, depth = 0)
-        if (texts.isNotEmpty()) {
-            pendingNodeTexts[pkg] = texts
-        }
-        if (hasQuickOfferSignal(texts)) {
-            pendingSettleRunnables.remove(pkg)?.let { mainHandler.removeCallbacks(it) }
-            firstBurstEventAtByPkg[pkg] = now
-            processSettledWindow(pkg, retry = false, cachedTexts = texts, eventAtMillis = now)
-            return
+        // 1) Texto do evento com valor + distancia -> le a arvore e processa
+        //    agora, sem esperar settle.
+        // 2) Sem esse sinal -> settle curto com TETO por rajada: o burst
+        //    inteiro espera no maximo SETTLE_MS a partir do PRIMEIRO evento e
+        //    faz UMA leitura, em vez de uma varredura por evento.
+        if (eventHasQuickSignal) {
+            val texts = mutableListOf<String>()
+            collectTexts(rawRoot, texts, depth = 0)
+            if (texts.isNotEmpty()) {
+                pendingNodeTexts[pkg] = texts
+                pendingNodeTextsAt[pkg] = now
+            }
+            if (hasQuickOfferSignal(texts)) {
+                pendingSettleRunnables.remove(pkg)?.let { mainHandler.removeCallbacks(it) }
+                firstBurstEventAtByPkg[pkg] = now
+                processSettledWindow(pkg, retry = false, cachedTexts = texts, eventAtMillis = now)
+                return
+            }
         }
         val firstAt = firstBurstEventAtByPkg[pkg]?.takeIf { now - it < 1_000L } ?: now.also {
             firstBurstEventAtByPkg[pkg] = it
@@ -331,10 +348,13 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         val delay = (SETTLE_MS - (now - firstAt)).coerceAtLeast(0L)
         pendingSettleRunnables.remove(pkg)?.let { mainHandler.removeCallbacks(it) }
         val runnable = Runnable {
+            // cachedTexts = null de proposito: o settle faz a UNICA leitura da
+            // arvore. pendingNodeTexts fica so como fallback para quando a
+            // janela ativa trocar de app entre o evento e o settle.
             processSettledWindow(
                 pkg,
                 retry = false,
-                cachedTexts = pendingNodeTexts[pkg],
+                cachedTexts = null,
                 eventAtMillis = firstAt
             )
         }
@@ -368,6 +388,12 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         val cachedIsFresh = !cachedTexts.isNullOrEmpty() &&
             eventAtMillis > 0L &&
             System.currentTimeMillis() - eventAtMillis <= CACHED_TEXT_TTL_MS
+        // Fallback do burst: só vale se o texto foi coletado agora. Sem o TTL,
+        // um pendingNodeTexts de minutos atrás podia virar oferta fantasma
+        // quando outra plataforma assumia a tela.
+        val pendingIsFresh = pendingNodeTexts[expectedPkg]?.takeIf {
+            System.currentTimeMillis() - (pendingNodeTextsAt[expectedPkg] ?: 0L) <= CACHED_TEXT_TTL_MS
+        }
         val nodeTexts = if (activeMatches) {
             if (cachedIsFresh) {
                 cachedTexts!!
@@ -375,7 +401,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 mutableListOf<String>().also { collectTexts(root, it, depth = 0) }
             }
         } else {
-            cachedTexts ?: pendingNodeTexts[expectedPkg] ?: emptyList()
+            cachedTexts ?: pendingIsFresh ?: emptyList()
         }
         val pkg = if (activeMatches) activePkg.orEmpty() else expectedPkg
         val spec = if (activeMatches) {
@@ -407,8 +433,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 // travado. Nao aceita sozinho; so registra e mostra o semaforo.
                 val parser = container.driverRepository.rideTextParser
                 val lenient = runCatching { parser.parseNodes(nodeTexts, pkg) }.getOrNull()
-                val isRideScreen = parser.isPostAcceptScreen(nodeTexts) ||
-                    parser.isHomeOrWalletScreen(nodeTexts)
+                val isPostAccept = parser.isPostAcceptScreen(nodeTexts)
+                val isRideScreen = isPostAccept || parser.isHomeOrWalletScreen(nodeTexts)
                 val looksLikeOffer = !isRideScreen && lenient != null && (
                     parser.hasAcceptAnchors(nodeTexts) ||
                         (lenient.fareBrl > 0.0 &&
@@ -1069,7 +1095,16 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 }
                 val root = rootInActiveWindow
                 val pkg = root?.packageName?.toString().orEmpty()
-                if (root != null && resolvePlatformSpec(pkg)?.id == spec.id) {
+                // Maps/launcher/whatsapp nunca serao a plataforma da corrida:
+                // nem tenta resolver o label por IPC a cada batida do vigia.
+                val activeSpec = if (root == null || pkg.isBlank() ||
+                    OfferWindowPolicy.isBlockedPackage(pkg)
+                ) {
+                    null
+                } else {
+                    resolvePlatformSpec(pkg)
+                }
+                if (activeSpec?.id == spec.id) {
                     val nodes = mutableListOf<String>()
                     collectTexts(root, nodes, depth = 0)
                     val lost = nodes.any { line ->
@@ -1162,10 +1197,16 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         return PlatformCatalog.forAppLabel(label)
     }
 
-    private fun resolveAppLabel(pkg: String): String? = runCatching {
-        val pm = packageManager
-        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-    }.getOrNull()
+    private fun resolveAppLabel(pkg: String): String? {
+        if (pkg.isBlank()) return null
+        if (appLabelCache.containsKey(pkg)) return appLabelCache[pkg]
+        val label = runCatching {
+            val pm = packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        }.getOrNull()
+        appLabelCache[pkg] = label
+        return label
+    }
 
     /**
      * Plataforma ainda não cadastrada. O package vira a identidade temporária;
@@ -1517,16 +1558,21 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     private fun collectTexts(
         node: AccessibilityNodeInfo?,
         out: MutableList<String>,
-        depth: Int
+        depth: Int,
+        budget: IntArray = IntArray(1)
     ) {
-        if (node == null || depth > 20 || out.size >= 120) return
+        if (node == null) return
+        if (depth > MAX_TREE_DEPTH || out.size >= MAX_TEXTS_PER_SCAN || budget[0] >= MAX_NODES_PER_SCAN) {
+            return
+        }
+        budget[0]++
         val txt = node.text?.toString()?.trim()
         val desc = node.contentDescription?.toString()?.trim()
         if (!txt.isNullOrBlank()) out.add(txt)
         if (!desc.isNullOrBlank() && desc != txt) out.add(desc)
 
         for (i in 0 until node.childCount) {
-            collectTexts(node.getChild(i), out, depth + 1)
+            collectTexts(node.getChild(i), out, depth + 1, budget)
         }
     }
 
@@ -1750,6 +1796,16 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         const val SETTLE_MS = 150L
         /** Teto de varredura da árvore por rajada de eventos do mesmo app. */
         const val TREE_READ_INTERVAL_MS = 250L
+        /**
+         * Mesmo com sinal de oferta no evento (valor + distância), duas
+         * leituras em menos de 120 ms não mudam nada: a tela ainda está
+         * montando. Evita varrer a árvore a cada frame de contador animado.
+         */
+        const val QUICK_TREE_READ_FLOOR_MS = 120L
+        /** Orçamento duro de nós por varredura: limita IPC na main thread. */
+        const val MAX_NODES_PER_SCAN = 600
+        const val MAX_TEXTS_PER_SCAN = 120
+        const val MAX_TREE_DEPTH = 16
         // Releitura rapida: cards que montam em pedacos precisam de uma nova
         // chance logo, nao 300ms depois. 120ms + 240ms cobre o pior caso sem
         // segurar o semaforo.

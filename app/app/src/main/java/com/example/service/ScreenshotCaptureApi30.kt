@@ -61,11 +61,12 @@ object ScreenshotCaptureApi30 {
     }
 
     private fun encode(bitmap: Bitmap): Triple<String, Int, Int>? {
-        val software = if (bitmap.config == Bitmap.Config.HARDWARE) {
+        val softwareCopy = if (bitmap.config == Bitmap.Config.HARDWARE) {
             bitmap.copy(Bitmap.Config.ARGB_8888, false)
         } else {
-            bitmap
-        } ?: return null
+            null
+        }
+        val software = softwareCopy ?: bitmap
 
         val maxWidth = 720
         val scale = if (software.width > maxWidth) {
@@ -84,6 +85,10 @@ object ScreenshotCaptureApi30 {
             scaled.compress(Bitmap.CompressFormat.JPEG, 60, out)
             out.toByteArray()
         }
+        // Em aparelho fraco, deixar 10 MB de bitmap para o GC liberar depois
+        // pesa no meio do processamento da oferta. Libera as copias agora.
+        if (scaled !== software) scaled.recycle()
+        softwareCopy?.recycle()
         if (bytes.size > 1_500_000) return null
         return Triple(
             android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP),

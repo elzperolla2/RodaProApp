@@ -208,13 +208,17 @@ leitura de "candidato" nem print de app desconhecido. O Google Maps também não
 varrido: ele só atualiza o estado de navegação. Para uma plataforma nova, cadastre
 o pacote no painel; o catálogo passa a reconhecê-la e o robô a lê normalmente.
 
-**Leituras economizadas.** Com a tela apagada ou bloqueada o serviço sai antes de
-qualquer leitura. No caminho rápido (oferta com valor + distância), o texto já
-coletado no evento é reaproveitado, evitando uma segunda varredura completa da
-árvore por oferta. As flags de acessibilidade não usadas foram removidas.
-Configuração, custos do veículo, perfil e regras de bairro ficam em memória por
-até **60 s**, fora do caminho crítico; um abastecimento/perfil novo entra no
-próximo minuto.
+**Uma leitura por rajada.** Cada evento só paga a varredura da árvore quando o
+próprio evento já traz `R$` + distância; nos demais casos o settle de 150 ms faz
+**uma única leitura** para toda a rajada — antes cada evento varria a árvore e o
+settle varria de novo. A varredura tem orçamento duro (600 nós, 120 textos e
+profundidade 16), então uma tela gigante não prende a thread principal. No
+caminho rápido o texto coletado é reaproveitado, sem segunda varredura.
+
+Com a tela apagada ou bloqueada o serviço sai antes de qualquer leitura. As
+flags de acessibilidade não usadas foram removidas. Configuração, custos do
+veículo, perfil e regras de bairro ficam em memória por até **60 s**, fora do
+caminho crítico; um abastecimento/perfil novo entra no próximo minuto.
 
 ### 7.3 Telas que não são oferta
 

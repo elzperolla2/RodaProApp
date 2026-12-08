@@ -320,13 +320,20 @@ data class RideEvaluationResult(
 )
 
 object TextNormalizer {
+    // Regexes compiladas uma vez: normalizar era o trecho mais quente do
+    // leitor (chamado uma vez por linha em cada gate). Compilar três regexes
+    // por chamada custava dezenas de ms por varredura na main thread.
+    private val COMBINING_MARKS = Regex("\\p{InCombiningDiacriticalMarks}+")
+    private val NON_ALPHANUMERIC = Regex("[^a-z0-9\\s]")
+    private val EXTRA_SPACES = Regex("\\s+")
+
     fun normalize(input: String): String {
         val decomposed = Normalizer.normalize(input, Normalizer.Form.NFD)
         return decomposed
-            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .replace(COMBINING_MARKS, "")
             .lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9\\s]"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(NON_ALPHANUMERIC, " ")
+            .replace(EXTRA_SPACES, " ")
             .trim()
     }
 }
