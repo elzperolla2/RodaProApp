@@ -574,8 +574,20 @@ class RodaNorteOverlayService : Service() {
         }
         val content = built.root
         val dm = resources.displayMetrics
-        val naturalWidthPx = dp(built.widthDp).coerceAtMost(dm.widthPixels - dp(8))
         val scale = spec.scalePercent.coerceIn(60, 110) / 100f
+        // Reduzir a fonte junto deixava as letras ilegíveis. Agora o tamanho
+        // reduz a LARGURA e o card reflui (texto quebra linha) com as fontes no
+        // tamanho normal. Cada modelo tem um mínimo legível para não cortar.
+        val minWidthDp = when (spec.style) {
+            SemaphoreOverlayStyle.PILULA_COMPACTA,
+            SemaphoreOverlayStyle.CARD_ROTA_EXPANSIVO -> 280
+            SemaphoreOverlayStyle.PAINEL_VELOCIMETRO -> 240
+            SemaphoreOverlayStyle.CLASSICO_VERTICAL,
+            SemaphoreOverlayStyle.BOLHA_FLUTUANTE_MINIMAL,
+            SemaphoreOverlayStyle.FAROL_HORIZ_NEON -> 220
+        }
+        val targetWidthDp = maxOf((built.widthDp * scale).toInt(), minWidthDp)
+        val naturalWidthPx = dp(targetWidthDp).coerceAtMost(dm.widthPixels - dp(8))
 
         if (spec.regMode == OverlayRegistrationMode.TAP_TO_REGISTER && spec.rideId > 0L) {
             content.setOnClickListener {
@@ -600,13 +612,9 @@ class RodaNorteOverlayService : Service() {
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         )
         val contentHeight = (content.measuredHeight.takeIf { it > 0 } ?: dp(320)) + dp(10)
-        content.pivotX = 0f
-        content.pivotY = 0f
-        content.scaleX = scale
-        content.scaleY = scale
 
-        val overlayWidthPx = (naturalWidthPx * scale).toInt().coerceAtLeast(dp(120))
-        val overlayHeightPx = (contentHeight * scale).toInt().coerceAtLeast(dp(80))
+        val overlayWidthPx = naturalWidthPx
+        val overlayHeightPx = contentHeight.coerceAtLeast(dp(80))
         val estimatedHeightPx = overlayHeightPx
         val availWidth = (dm.widthPixels - overlayWidthPx).coerceAtLeast(0)
         val maxY = (dm.heightPixels - estimatedHeightPx).coerceAtLeast(0)
@@ -648,7 +656,7 @@ class RodaNorteOverlayService : Service() {
         // layout real, cresce a janela se o conteúdo passou do tamanho.
         content.post {
             runCatching {
-                val needed = (content.height * scale).toInt() + dp(2)
+                val needed = content.height + dp(2)
                 if (needed > params.height) {
                     params.height = needed
                     windowManager?.updateViewLayout(root, params)

@@ -176,7 +176,7 @@ internal object OverlayViewBuilders {
                     11.5f,
                     true,
                     padTopDp = 1,
-                    maxLines = 1
+                    maxLines = 2
                 )
             )
         }
@@ -209,7 +209,7 @@ internal object OverlayViewBuilders {
                 destColor,
                 10.5f,
                 true,
-                maxLines = 1
+                maxLines = 2
             ).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
@@ -318,7 +318,7 @@ internal object OverlayViewBuilders {
         destBox.addView(
             text(ctx, spec.neighborhoodLabel.ifBlank { "Monitorado" }, Color.WHITE, 11f, true, padTopDp = 2).apply {
                 gravity = Gravity.CENTER
-                maxLines = 1
+                maxLines = 2
             }
         )
         destBox.addView(
@@ -455,14 +455,14 @@ internal object OverlayViewBuilders {
                 Color.parseColor("#C7C9E2"),
                 10f,
                 false,
-                maxLines = 1
+                maxLines = 2
             ).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
         )
         if (spec.neighborhoodLabel.isNotBlank()) {
             footer.addView(hudIcon(ctx, R.drawable.ic_hud_pin, riskColor(spec.risk), 11))
-            footer.addView(text(ctx, " ${spec.neighborhoodLabel}", riskColor(spec.risk), 10f, true, maxLines = 1))
+            footer.addView(text(ctx, " ${spec.neighborhoodLabel}", riskColor(spec.risk), 10f, true, maxLines = 2))
         }
         root.addView(footer)
 
