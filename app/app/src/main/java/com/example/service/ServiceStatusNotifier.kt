@@ -34,11 +34,20 @@ object ServiceStatusNotifier {
             Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        // A partir do Android 13 o motorista pode deslizar e esconder a
+        // notificação do serviço (o Android continua mantendo o serviço em
+        // primeiro plano). Por isso NÃO usamos setOngoing(true): assim o shade
+        // fica limpo e só a notificação da oferta aparece. Em versões antigas
+        // o sistema ainda mantém o item fixo, como antes.
+        val contentText = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            "Monitorando ofertas • deslize para ocultar"
+        } else {
+            "Monitorando ofertas"
+        }
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setContentTitle("RodaNorte")
-            .setContentText("Toque para abrir o app")
-            .setOngoing(true)
+            .setContentText(contentText)
             .setSilent(true)
             .setShowWhen(false)
             .setPriority(NotificationCompat.PRIORITY_LOW)

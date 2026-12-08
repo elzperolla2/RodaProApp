@@ -74,6 +74,8 @@ class RodaNorteOverlayService : Service() {
     private var botNoticeRoot: View? = null
     private var botNoticeRunnable: Runnable? = null
     private var lastAutoAcceptEnabled: Boolean? = null
+    /** true depois do startForeground; evita republicar a notificação do serviço. */
+    private var foregroundStarted = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -86,7 +88,13 @@ class RodaNorteOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!startForegroundSafely()) {
+        // Só força a promoção quando o serviço veio de um startForegroundService
+        // (obrigatório chamar startForeground) ou quando ainda não está em
+        // primeiro plano. Nos demais intents usamos startService e não
+        // republicamos a notificação que o motorista pode ter dispensado.
+        val forcePromote = pendingForegroundStart
+        pendingForegroundStart = false
+        if (!startForegroundSafely(forcePromote)) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -518,7 +526,8 @@ class RodaNorteOverlayService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
-    private fun startForegroundSafely(): Boolean {
+    private fun startForegroundSafely(force: Boolean = false): Boolean {
+        if (foregroundStarted && !force) return true
         return try {
             val notification: Notification = ServiceStatusNotifier.build(this)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -530,6 +539,7 @@ class RodaNorteOverlayService : Service() {
             } else {
                 startForeground(ServiceStatusNotifier.NOTIFICATION_ID, notification)
             }
+            foregroundStarted = true
             true
         } catch (err: Throwable) {
             lastCardError = "Serviço em primeiro plano recusado pelo Android: ${err.javaClass.simpleName}"
@@ -808,6 +818,8 @@ class RodaNorteOverlayService : Service() {
     override fun onDestroy() {
         isRunning = false
         instance = null
+        foregroundStarted = false
+        pendingForegroundStart = false
         bubbleObserverJob?.cancel()
         detachFloatingBotBubble()
         removeCurrentOverlay()
@@ -1102,6 +1114,13 @@ class RodaNorteOverlayService : Service() {
         var isRunning: Boolean = false
             private set
 
+        /**
+         * true quando o próximo onStartCommand veio de startForegroundService e
+         * precisa chamar startForeground (exigência de 5 s do Android).
+         */
+        @Volatile
+        private var pendingForegroundStart = false
+
         @Volatile
         private var instance: RodaNorteOverlayService? = null
 
@@ -1118,7 +1137,17 @@ class RodaNorteOverlayService : Service() {
         private fun startCompat(context: Context, intent: Intent): Boolean {
             return try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
+                    val alreadyForeground = instance?.foregroundStarted == true
+                    if (alreadyForeground) {
+                        // Já está em primeiro plano: startService cumpre o
+                        // intent sem a exigência de startForeground e, portanto,
+                        // sem republicar a notificação do serviço que o motorista
+                        // pode ter dispensado no Android 13+.
+                        context.startService(intent)
+                    } else {
+                        pendingForegroundStart = true
+                        context.startForegroundService(intent)
+                    }
                 } else {
                     context.startService(intent)
                 }
