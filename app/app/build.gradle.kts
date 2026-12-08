@@ -17,8 +17,8 @@ android {
     applicationId = "com.aistudio.rodanorte.jiparana"
     minSdk = 24
     targetSdk = 36
-    versionCode = 307
-    versionName = "2.9.21"
+    versionCode = 308
+    versionName = "2.9.22"
 
     // URL do backend definida no build. Sem RODANORTE_API_BASE_URL o app
     // instala sem servidor padrao e exige configuracao em Configuracoes.
