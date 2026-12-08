@@ -370,6 +370,51 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
+    fun `abastecimento em branco usa a quantidade estimada pela referencia`() {
+        // Motorista lança só o valor (R$ 150) e deixa os litros em branco:
+        // a quantidade sai da referência de R$/L para não perder o gasto.
+        assertEquals(
+            150.0 / 5.80,
+            com.example.domain.financial.FuelingMath.resolveAmount(
+                typedAmount = null,
+                totalPaidBrl = 150.0,
+                referenceUnitPriceBrl = 5.80,
+                isElectric = false
+            )!!,
+            0.001
+        )
+        // Quantidade digitada sempre vence a estimativa.
+        assertEquals(
+            30.0,
+            com.example.domain.financial.FuelingMath.resolveAmount(
+                typedAmount = 30.0,
+                totalPaidBrl = 150.0,
+                referenceUnitPriceBrl = 5.80,
+                isElectric = false
+            )!!,
+            0.001
+        )
+        // Recarga elétrica sem kWh não é lançada com número inventado.
+        assertNull(
+            com.example.domain.financial.FuelingMath.resolveAmount(
+                typedAmount = null,
+                totalPaidBrl = 150.0,
+                referenceUnitPriceBrl = 5.80,
+                isElectric = true
+            )
+        )
+        // Sem referência válida também não lança.
+        assertNull(
+            com.example.domain.financial.FuelingMath.resolveAmount(
+                typedAmount = null,
+                totalPaidBrl = 150.0,
+                referenceUnitPriceBrl = 0.0,
+                isElectric = false
+            )
+        )
+    }
+
+    @Test
     fun `trava do robo sobrevive a fotografia e restauracao`() {
         RobotRuntimeController.forceUnlock("limpeza inicial")
         RobotRuntimeController.beginRide(

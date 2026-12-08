@@ -52,6 +52,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -59,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,6 +89,7 @@ import com.example.data.local.FuelingEntity
 import com.example.data.local.VehiclePropulsionType
 import com.example.domain.financial.CalendarDayStatus
 import com.example.domain.financial.CalendarDaySummary
+import com.example.domain.financial.FuelingMath
 import com.example.domain.financial.MonthCalendarReport
 import com.example.domain.financial.MonthlyGoalAnalytics
 import com.example.domain.rides.RideEvaluationConfig
@@ -137,6 +140,7 @@ private enum class ExpenseQuickCategory(
 @Composable
 fun FinanceCalendarScreen(
     uiState: SectionsUiState,
+    snackbarHostState: SnackbarHostState,
     onSelectCalendarDay: (Int) -> Unit,
     onPreviousCalendarMonth: () -> Unit,
     onNextCalendarMonth: () -> Unit,
@@ -149,6 +153,7 @@ fun FinanceCalendarScreen(
     onDeleteExpense: (Long) -> Unit = {},
     onRegisterFueling: (Double, Double, Double?, String, String, Boolean) -> Unit = { _, _, _, _, _, _ -> },
     onDeleteFueling: (Long) -> Unit = {},
+    onClearFeedback: () -> Unit = {},
     onUpdateFullGoalConfig: (Double, Int, Boolean, Double, Double) -> Unit = { m, d, c, _, _ ->
         onUpdateMonthlyGoalConfig(m, d, c)
     },
@@ -160,6 +165,14 @@ fun FinanceCalendarScreen(
     var selectedTab by rememberSaveable { mutableStateOf(FinanceSubTab.AGENDA) }
     var showGoalSheet by rememberSaveable { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    LaunchedEffect(uiState.feedbackMessage) {
+        val msg = uiState.feedbackMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            onClearFeedback()
+        }
+    }
 
     Scaffold(
         containerColor = FinBg,
@@ -225,6 +238,7 @@ fun FinanceCalendarScreen(
                                 fuelings = uiState.fuelings,
                                 isElectricVehicle = uiState.vehicleIndicators.propulsionType ==
                                     VehiclePropulsionType.ELECTRIC,
+                                referenceFuelPriceBrl = config.referenceFuelPriceBrl,
                                 defaultOdometerKm = uiState.vehicleProfile?.currentOdometerKm
                                     ?.takeIf { it > 0.0 },
                                 onRegisterExpense = onRegisterExpense,
@@ -863,6 +877,7 @@ private fun FinanceExpensesTab(
     expenses: List<ExpenseEntity>,
     fuelings: List<FuelingEntity>,
     isElectricVehicle: Boolean,
+    referenceFuelPriceBrl: Double,
     defaultOdometerKm: Double?,
     onRegisterExpense: (ExpenseCategory, Double, String) -> Unit,
     onRegisterFueling: (Double, Double, Double?, String, String, Boolean) -> Unit,
@@ -939,7 +954,11 @@ private fun FinanceExpensesTab(
                     onValueChange = { litersInput = it.filter { ch -> ch.isDigit() || ch == ',' || ch == '.' } },
                     label = {
                         Text(
-                            text = if (isElectricVehicle) "kWh (opcional)" else "Litros (opcional)",
+                            text = if (isElectricVehicle) {
+                                "kWh recarregados"
+                            } else {
+                                "Litros (opcional)"
+                            },
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
@@ -953,6 +972,18 @@ private fun FinanceExpensesTab(
                         .fillMaxWidth()
                         .height(56.dp)
                         .testTag("finance_expense_liters_input")
+                )
+                Text(
+                    text = if (isElectricVehicle) {
+                        "Informe quantos kWh foram recarregados para lançar a recarga."
+                    } else {
+                        "Sem os litros, a quantidade é estimada pela média de " +
+                            "R$ ${"%.2f".format(referenceFuelPriceBrl).replace('.', ',')}/L."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FinTextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -1055,9 +1086,26 @@ private fun FinanceExpensesTab(
                         return@Button
                     }
                     if (selectedCategory == ExpenseQuickCategory.FUEL) {
-                        val liters = litersInput.replace(',', '.').toDoubleOrNull() ?: 0.0
+                        val typedQuantity = litersInput.replace(',', '.').toDoubleOrNull()
+                        // Quantidade digitada ou, para combustível, estimada pela
+                        // referência de R$/L já configurada no app (a mesma do
+                        // custo por km). Recarga elétrica exige os kWh.
+                        val quantity = FuelingMath.resolveAmount(
+                            typedAmount = typedQuantity,
+                            totalPaidBrl = amount,
+                            referenceUnitPriceBrl = referenceFuelPriceBrl,
+                            isElectric = isElectricVehicle
+                        )
+                        if (quantity == null || quantity <= 0.0) {
+                            validationError = if (isElectricVehicle) {
+                                "Informe os kWh recarregados."
+                            } else {
+                                "Informe os litros abastecidos."
+                            }
+                            return@Button
+                        }
                         onRegisterFueling(
-                            liters,
+                            quantity,
                             amount,
                             defaultOdometerKm,
                             if (isElectricVehicle) "Energia Elétrica" else "Gasolina Comum",

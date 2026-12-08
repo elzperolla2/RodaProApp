@@ -736,6 +736,7 @@ fun RodaNorteMainShell(container: AppContainer) {
                         composable<RodaNorteDestination.FinanceCalendar> {
                             FinanceCalendarScreen(
                                 uiState = sectionsState,
+                                snackbarHostState = snackbarHostState,
                                 onSelectCalendarDay = sectionsViewModel::selectCalendarDay,
                                 onPreviousCalendarMonth = sectionsViewModel::previousCalendarMonth,
                                 onNextCalendarMonth = sectionsViewModel::nextCalendarMonth,
@@ -746,6 +747,9 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onSelectToday = sectionsViewModel::selectTodayCalendarDay,
                                 onRegisterExpense = sectionsViewModel::registerExpense,
                                 onDeleteExpense = sectionsViewModel::deleteExpense,
+                                onRegisterFueling = sectionsViewModel::registerFuelingFromFinance,
+                                onDeleteFueling = sectionsViewModel::deleteFueling,
+                                onClearFeedback = sectionsViewModel::clearFeedback,
                                 onUpdateFullGoalConfig = sectionsViewModel::updateFullGoalConfig,
                                 onNavigateToSettings = {
                                     navigateToTopLevel(RodaNorteDestination.Settings)
