@@ -160,11 +160,22 @@ class PerformanceCalendarEngine(
             val totalMins = dayRides.sumOf { it.durationMinutes }
 
             val variableCost = costPerKm * totalDist
-            val fixedCost = when {
-                !config.includeFixedCost -> 0.0
-                dayJourneys.isNotEmpty() -> dayJourneys.maxOf { it.fixedDailyCostBrl }
-                dayRides.isNotEmpty() -> vehicleProfile?.dailyFixedCostBrl?.coerceAtLeast(0.0) ?: 0.0
-                else -> 0.0
+            val dayStartMillis = dayCal.timeInMillis
+            val nextDayMillis = (dayCal.clone() as Calendar)
+                .apply { add(Calendar.DAY_OF_MONTH, 1) }
+                .timeInMillis
+            val dayEndMillis = minOf(nowMillis, nextDayMillis)
+            val fixedCost = if (!config.includeFixedCost) {
+                0.0
+            } else {
+                financialEngine.proratedFixedCostsForWindow(
+                    journeys = dayJourneys,
+                    rides = dayRides,
+                    vehicleProfile = vehicleProfile,
+                    config = config,
+                    windowStartMillis = dayStartMillis,
+                    windowEndMillis = dayEndMillis
+                )
             }
             val totalCosts = variableCost + fixedCost
             val realProfit = net - totalCosts

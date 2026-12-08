@@ -133,6 +133,24 @@ combustível + manutenção, para não recusar corrida boa em mês de pouco movi
 No RodaNorte o robô já usa os mesmos componentes configuráveis (`includeFuelCost`,
 `includeMaintenanceCost`, `includeFixedCost`), com fixos desligados por padrão.
 
+### Custo fixo no resumo do dia
+
+O custo fixo é diário, mas não entra inteiro no primeiro minuto do turno. O
+resumo reconhece por **competência de tempo trabalhado**:
+
+```
+custoFixoDoDia × min(1, horasTrabalhadas / horasPlanejadasDia)
+```
+
+- pausas não contam; jornada em andamento conta até agora;
+- duas jornadas no mesmo dia nunca cobram o dia duas vezes;
+- dias com corrida registrada mas **sem jornada** mantêm o custo diário cheio —
+  sem base de tempo confiável, não há o que ratear.
+
+Sem isso, duas corridas no início do turno apareciam com “Líquido real”
+negativo: o dia inteiro (ex.: R$ 26,15) era debitado antes de o motorista ter
+trabalhado o equivalente.
+
 ### Referência de lucro (`ReferenciaLucro`)
 
 ```

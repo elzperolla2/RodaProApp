@@ -274,6 +274,119 @@ class FinancialEngine {
         return monthly / (days * hours).toDouble()
     }
 
+    private fun startOfDay(millis: Long): Long = Calendar.getInstance().apply {
+        timeInMillis = millis
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    /**
+     * Tempo efetivamente trabalhado de uma jornada dentro da janela,
+     * descontando pausas (inclusive a pausa em andamento).
+     */
+    private fun workedMillisOf(
+        journey: JourneyEntity,
+        windowStartMillis: Long,
+        windowEndMillis: Long
+    ): Long {
+        val journeyEnd = journey.endedAtMillis ?: windowEndMillis
+        val start = maxOf(journey.startedAtMillis, windowStartMillis)
+        val end = minOf(journeyEnd, windowEndMillis)
+        val elapsed = (end - start).coerceAtLeast(0L)
+        if (elapsed <= 0L) return 0L
+        var paused = journey.totalPausedMillis.coerceAtLeast(0L)
+        val pausedAt = journey.pausedAtMillis
+        if (pausedAt != null && journey.endedAtMillis == null) {
+            paused += (windowEndMillis - pausedAt).coerceAtLeast(0L)
+        }
+        return (elapsed - paused).coerceAtLeast(0L)
+    }
+
+    /**
+     * Custo fixo reconhecido por competência de tempo, não "tudo no primeiro
+     * minuto do turno".
+     *
+     * O custo fixo é diário, mas debitá-lo inteiro assim que a jornada abre
+     * fazia o líquido real abrir negativo (ex.: R$ -10 depois de duas corridas
+     * às 8h30). Aqui ele cresce com as horas efetivamente trabalhadas e para
+     * no custo fixo do dia:
+     *
+     *   custo = custoFixoDoDia * min(1, horasTrabalhadas / horasPlanejadasDia)
+     *
+     * O cap garante que uma jornada longa (ou duas jornadas no mesmo dia) não
+     * cobre o dia mais de uma vez.
+     */
+    fun proratedDailyFixedCost(
+        dailyFixedCostBrl: Double,
+        dayJourneys: List<JourneyEntity>,
+        hoursWorkedPerDay: Int,
+        windowStartMillis: Long,
+        windowEndMillis: Long
+    ): Double {
+        val daily = dailyFixedCostBrl.coerceAtLeast(0.0)
+        if (daily <= 0.0 || dayJourneys.isEmpty()) return 0.0
+        val plannedMillis = hoursWorkedPerDay.coerceIn(1, 24) * 3_600_000L
+        val workedMillis = dayJourneys.sumOf { workedMillisOf(it, windowStartMillis, windowEndMillis) }
+        if (workedMillis <= 0L) return 0.0
+        val fraction = (workedMillis.toDouble() / plannedMillis.toDouble()).coerceIn(0.0, 1.0)
+        return daily * fraction
+    }
+
+    /**
+     * Custo fixo de uma janela (turno, dia, semana ou mês).
+     *
+     * - Um custo diário por dia com jornada, rateado pelas horas trabalhadas.
+     * - Dias com corrida registrada mas sem jornada mantêm o custo diário
+     *   cheio: sem jornada não existe base de tempo confiável.
+     * - Jornadas do mesmo dia nunca somam o custo diário duas vezes.
+     *
+     * Não aplica [RideEvaluationConfig.includeFixedCost]: quem decide se o
+     * valor entra no lucro é o chamador.
+     */
+    fun proratedFixedCostsForWindow(
+        journeys: List<JourneyEntity>,
+        rides: List<RideEntity>,
+        vehicleProfile: VehicleProfileEntity?,
+        config: RideEvaluationConfig?,
+        windowStartMillis: Long,
+        windowEndMillis: Long
+    ): Double {
+        if (journeys.isEmpty() && rides.isEmpty()) return 0.0
+        val hours = config?.hoursWorkedPerDay ?: 8
+        val journeysByDay = journeys.groupBy { startOfDay(it.startedAtMillis) }
+
+        var total = 0.0
+        for ((_, dayJourneys) in journeysByDay) {
+            val daily = dayJourneys.maxOf { it.fixedDailyCostBrl }.coerceAtLeast(0.0)
+            total += proratedDailyFixedCost(
+                dailyFixedCostBrl = daily,
+                dayJourneys = dayJourneys,
+                hoursWorkedPerDay = hours,
+                windowStartMillis = windowStartMillis,
+                windowEndMillis = windowEndMillis
+            )
+        }
+
+        // Dias cobertos por uma jornada não recebem o custo cheio de novo só
+        // porque uma corrida foi registrada depois da meia-noite.
+        val daysWithJourney = journeys.flatMap { journey ->
+            val end = (journey.endedAtMillis ?: windowEndMillis)
+                .coerceAtLeast(journey.startedAtMillis)
+            listOfNotNull(
+                startOfDay(journey.startedAtMillis),
+                startOfDay(end).takeIf { it != startOfDay(journey.startedAtMillis) }
+            )
+        }.toSet()
+        val rideDaysWithoutJourney = rides
+            .map { startOfDay(it.timestampMillis) }
+            .toSet() - daysWithJourney
+
+        val fallbackDaily = vehicleProfile?.dailyFixedCostBrl?.coerceAtLeast(0.0) ?: 0.0
+        return total + (rideDaysWithoutJourney.size * fallbackDaily)
+    }
+
     fun calculateHomeSummary(
         todayRides: List<RideEntity>,
         allJourneys: List<JourneyEntity>,
@@ -307,9 +420,14 @@ class FinancialEngine {
 
         val activeOrTodayFixedCost = when {
             costConfig != null && !costConfig.includeFixedCost -> 0.0
-            todayJourneys.isNotEmpty() -> todayJourneys.maxOf { it.fixedDailyCostBrl }
-            todayRides.isNotEmpty() -> vehicleProfile?.dailyFixedCostBrl?.coerceAtLeast(0.0) ?: 0.0
-            else -> 0.0
+            else -> proratedFixedCostsForWindow(
+                journeys = todayJourneys,
+                rides = todayRides,
+                vehicleProfile = vehicleProfile,
+                config = costConfig,
+                windowStartMillis = dayStart,
+                windowEndMillis = nowMillis
+            )
         }
 
         val expensesTotalBrl = todayExpenses.sumOf { it.amountBrl.coerceAtLeast(0.0) }
@@ -391,13 +509,18 @@ class FinancialEngine {
         )
         val effectiveCostPerKm = resolveCostPerKm(indicators, costConfig)
         val variableCosts = effectiveCostPerKm * totalDist
-        val fixedCostsFromJourneys = journeys.sumOf { it.fixedDailyCostBrl }
-        val fallbackFixedCost = if (journeys.isEmpty() && rides.isNotEmpty()) {
-            vehicleProfile?.dailyFixedCostBrl?.coerceAtLeast(0.0) ?: 0.0
-        } else {
-            0.0
-        }
-        val fixedCostsAccumulated = fixedCostsFromJourneys + fallbackFixedCost
+        val windowStartMillis = listOfNotNull(
+            journeys.minOfOrNull { it.startedAtMillis },
+            rides.minOfOrNull { it.timestampMillis }
+        ).minOrNull() ?: nowMillis
+        val fixedCostsAccumulated = proratedFixedCostsForWindow(
+            journeys = journeys,
+            rides = rides,
+            vehicleProfile = vehicleProfile,
+            config = costConfig,
+            windowStartMillis = windowStartMillis,
+            windowEndMillis = nowMillis
+        )
         val appliedFixedCosts = if (costConfig == null || costConfig.includeFixedCost) {
             fixedCostsAccumulated
         } else {

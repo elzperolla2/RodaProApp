@@ -546,6 +546,161 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
+    fun `home summary prorates the daily fixed cost by the hours actually worked`() {
+        val engine = FinancialEngine()
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, 2026)
+            set(Calendar.MONTH, Calendar.DECEMBER)
+            set(Calendar.DAY_OF_MONTH, 8)
+            set(Calendar.HOUR_OF_DAY, 8)
+            set(Calendar.MINUTE, 46)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val now = cal.timeInMillis
+        val shiftStart = now - 28 * 60_000L
+        val dailyFixed = 26.153846153846153
+
+        val journey = JourneyEntity(
+            id = 4,
+            driverId = "drv_1",
+            status = JourneyStatus.ACTIVE.name,
+            startOdometerKm = 1000.0,
+            startedAtMillis = shiftStart,
+            fixedDailyCostBrl = dailyFixed,
+            gpsDistanceKm = 6.63
+        )
+        val rides = listOf(
+            RideEntity(
+                id = 232,
+                driverId = "drv_1",
+                platform = RidePlatform.LAMOVE.name,
+                grossAmount = 11.04,
+                platformFeeAmount = 0.0,
+                netPlatformAmount = 11.04,
+                distanceKm = 4.64,
+                pickupDistanceKm = 0.0,
+                durationMinutes = 12,
+                timestampMillis = now - 12 * 60_000L
+            ),
+            RideEntity(
+                id = 237,
+                driverId = "drv_1",
+                platform = RidePlatform.LAMOVE.name,
+                grossAmount = 11.00,
+                platformFeeAmount = 0.0,
+                netPlatformAmount = 11.00,
+                distanceKm = 4.36,
+                pickupDistanceKm = 0.0,
+                durationMinutes = 10,
+                timestampMillis = now - 2 * 60_000L
+            )
+        )
+        val vehicle = VehicleProfileEntity(
+            driverId = "drv_1",
+            dailyFixedCostBrl = dailyFixed,
+            fuelPricePerLiterBrl = 5.8,
+            referenceConsumptionKmPerL = 8.5,
+            maintenanceCostPerKmBrl = 0.0
+        )
+        val config = RideEvaluationConfig(
+            includeFuelCost = true,
+            includeMaintenanceCost = false,
+            includeFixedCost = true,
+            hoursWorkedPerDay = 8
+        )
+
+        val summary = engine.calculateHomeSummary(
+            todayRides = rides,
+            allJourneys = listOf(journey),
+            fuelings = emptyList(),
+            vehicleProfile = vehicle,
+            nowMillis = now,
+            costConfig = config,
+            dayStartMillis = shiftStart
+        )
+
+        // 28 min de 8 h = 26,1538 * 0,05833 = 1,5256 (e não o dia inteiro).
+        val expectedFixed = dailyFixed * (28.0 / 60.0) / 8.0
+        val expectedVariable = (4.64 + 4.36) * (5.8 / 8.5)
+        assertEquals(expectedFixed, summary.coverage.accumulatedCostsBrl - expectedVariable, 0.01)
+        // Líquido positivo no início do turno: o bug era abrir em -R$ 10,25.
+        assertEquals(14.37, summary.coverage.realNetProfitBrl, 0.02)
+        assertTrue(summary.coverage.realNetProfitBrl > 0.0)
+    }
+
+    @Test
+    fun `fixed cost is charged once per day and never exceeds the daily value`() {
+        val engine = FinancialEngine()
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, 2026)
+            set(Calendar.MONTH, Calendar.DECEMBER)
+            set(Calendar.DAY_OF_MONTH, 8)
+            set(Calendar.HOUR_OF_DAY, 18)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val now = cal.timeInMillis
+        val journeys = listOf(
+            JourneyEntity(
+                id = 1,
+                driverId = "drv_1",
+                status = JourneyStatus.FINISHED.name,
+                startOdometerKm = 1000.0,
+                endOdometerKm = 1050.0,
+                startedAtMillis = now - 10 * 3_600_000L,
+                endedAtMillis = now - 5 * 3_600_000L,
+                fixedDailyCostBrl = 26.0
+            ),
+            JourneyEntity(
+                id = 2,
+                driverId = "drv_1",
+                status = JourneyStatus.FINISHED.name,
+                startOdometerKm = 1050.0,
+                endOdometerKm = 1100.0,
+                startedAtMillis = now - 4 * 3_600_000L,
+                endedAtMillis = now,
+                fixedDailyCostBrl = 26.0
+            )
+        )
+        val rides = listOf(
+            RideEntity(
+                id = 10,
+                driverId = "drv_1",
+                platform = RidePlatform.UBER.name,
+                grossAmount = 300.0,
+                platformFeeAmount = 0.0,
+                netPlatformAmount = 300.0,
+                distanceKm = 100.0,
+                durationMinutes = 180,
+                timestampMillis = now - 2 * 3_600_000L
+            )
+        )
+        val vehicle = VehicleProfileEntity(driverId = "drv_1", dailyFixedCostBrl = 26.0)
+        val config = RideEvaluationConfig(
+            includeFuelCost = false,
+            includeMaintenanceCost = false,
+            includeFixedCost = true,
+            hoursWorkedPerDay = 8
+        )
+
+        val metrics = engine.calculatePeriodMetrics(
+            label = "Hoje",
+            rides = rides,
+            journeys = journeys,
+            fuelings = emptyList(),
+            vehicleProfile = vehicle,
+            costConfig = config,
+            nowMillis = now
+        )
+
+        // 9 h trabalhadas no mesmo dia: cobra o dia uma vez, limitado a R$ 26.
+        assertEquals(26.0, metrics.fixedCostsAccumulatedBrl, 0.01)
+        assertEquals(274.0, metrics.realNetProfitBrl, 0.01)
+    }
+
+    @Test
     fun `financial engine does not invent vehicle metrics when no data exists`() {
         val engine = FinancialEngine()
         val indicators = engine.calculateVehicleIndicators(emptyList(), null)
