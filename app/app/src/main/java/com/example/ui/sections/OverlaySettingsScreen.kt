@@ -424,7 +424,7 @@ private fun OverlayModelSection(
         modifier = Modifier.testTag("settings_overlay_scale_slider")
     )
     Text(
-        text = "Menor = menos espaço sobre o mapa. O texto não é reduzido; cada modelo tem um mínimo legível.",
+        text = "Menor = card inteiro proporcional, como um zoom. Nenhum elemento ou letra é removido.",
         style = MaterialTheme.typography.labelSmall,
         color = TextMuted,
         maxLines = 2,

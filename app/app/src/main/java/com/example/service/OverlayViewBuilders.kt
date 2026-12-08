@@ -269,10 +269,10 @@ internal object OverlayViewBuilders {
         val leftCol = col(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f)
         }
-        leftCol.addView(text(ctx, "R$ ${"%.2f".format(spec.fareBrl).replace('.', ',')}", accentColor, 20f, true, maxLines = 1))
+        leftCol.addView(text(ctx, "R$ ${"%.2f".format(spec.fareBrl).replace('.', ',')}", accentColor, 20f, true, maxLines = 2))
         if (spec.showProfit) {
-            leftCol.addView(text(ctx, "Lucro: $profitStr", profitColor, 11.5f, true, padTopDp = 2, maxLines = 1))
-            leftCol.addView(text(ctx, "Margem ${"%.0f".format(spec.marginPct)}%", Color.parseColor("#9DA2C7"), 10f, false, maxLines = 1))
+            leftCol.addView(text(ctx, "Lucro: $profitStr", profitColor, 11.5f, true, padTopDp = 2, maxLines = 2))
+            leftCol.addView(text(ctx, "Margem ${"%.0f".format(spec.marginPct)}%", Color.parseColor("#9DA2C7"), 10f, false, maxLines = 2))
         }
         mid.addView(leftCol)
 
@@ -422,7 +422,7 @@ internal object OverlayViewBuilders {
             }
         )
         returnRow.addView(
-            text(ctx, " Retorno ${spec.returnPotentialLabel}", accentColor, 10f, true, maxLines = 1)
+            text(ctx, " Retorno ${spec.returnPotentialLabel}", accentColor, 10f, true, maxLines = 2)
         )
         midCol.addView(returnRow)
         midCol.addView(text(ctx, costLineText(spec), costLineColor(spec), 8.5f, false, padTopDp = 1))
@@ -678,8 +678,13 @@ internal object OverlayViewBuilders {
         if (spec.neighborhoodLabel.isNotBlank()) {
             strip.addView(
                 text(ctx, spec.neighborhoodLabel, riskColor(spec.risk), 11f, true).apply {
-                    maxLines = 1
+                    maxLines = 2
                     setPadding(dp(ctx, 4), 0, dp(ctx, 4), 0)
+                    layoutParams = LinearLayout.LayoutParams(
+                        0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        1f
+                    )
                 }
             )
         }
@@ -694,7 +699,7 @@ internal object OverlayViewBuilders {
     private fun iconMetricRow(ctx: Context, @DrawableRes iconRes: Int, label: String, color: Int): LinearLayout {
         return row(ctx, Gravity.CENTER_VERTICAL, padTopDp = 2).apply {
             addView(hudIcon(ctx, iconRes, Color.parseColor("#9DA2C7"), 12))
-            addView(text(ctx, " $label", color, 11f, true).apply { maxLines = 1 })
+            addView(text(ctx, " $label", color, 11f, true).apply { maxLines = 2 })
         }
     }
 
@@ -837,7 +842,7 @@ internal object OverlayViewBuilders {
         sp: Float,
         bold: Boolean,
         padTopDp: Int = 0,
-        maxLines: Int = 2
+        maxLines: Int = 3
     ): TextView {
         return TextView(ctx).apply {
             text = value
@@ -845,7 +850,10 @@ internal object OverlayViewBuilders {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
             if (bold) typeface = Typeface.DEFAULT_BOLD
             this.maxLines = maxLines
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            // Sem reticências: o card é montado na largura natural do modelo e
+            // só depois reduzido por inteiro. Textos longos quebram linha e
+            // permanecem visíveis; nada de letra "sumindo" com "...".
+            ellipsize = null
             if (padTopDp > 0) setPadding(0, dp(ctx, padTopDp), 0, 0)
         }
     }

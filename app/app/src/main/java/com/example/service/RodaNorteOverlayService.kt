@@ -180,7 +180,7 @@ class RodaNorteOverlayService : Service() {
             showPerHour = intent.getBooleanExtra(EXTRA_SHOW_PER_HOUR, true),
             showProfit = intent.getBooleanExtra(EXTRA_SHOW_PROFIT, true),
             showPerMinute = intent.getBooleanExtra(EXTRA_SHOW_PER_MINUTE, false),
-            scalePercent = intent.getIntExtra(EXTRA_OVERLAY_SCALE, 100).coerceIn(75, 135),
+            scalePercent = intent.getIntExtra(EXTRA_OVERLAY_SCALE, 100).coerceIn(60, 110),
             positionXPercent = intent.getIntExtra(EXTRA_POS_X, 50).coerceIn(0, 100),
             positionYPercent = intent.getIntExtra(EXTRA_POS_Y, 14).coerceIn(0, 100),
             targetPerKmBrl = intent.getDoubleExtra(EXTRA_TARGET_PER_KM, 1.80),
@@ -574,20 +574,15 @@ class RodaNorteOverlayService : Service() {
         }
         val content = built.root
         val dm = resources.displayMetrics
-        val scale = spec.scalePercent.coerceIn(60, 110) / 100f
-        // Reduzir a fonte junto deixava as letras ilegíveis. Agora o tamanho
-        // reduz a LARGURA e o card reflui (texto quebra linha) com as fontes no
-        // tamanho normal. Cada modelo tem um mínimo legível para não cortar.
-        val minWidthDp = when (spec.style) {
-            SemaphoreOverlayStyle.PILULA_COMPACTA,
-            SemaphoreOverlayStyle.CARD_ROTA_EXPANSIVO -> 280
-            SemaphoreOverlayStyle.PAINEL_VELOCIMETRO -> 240
-            SemaphoreOverlayStyle.CLASSICO_VERTICAL,
-            SemaphoreOverlayStyle.BOLHA_FLUTUANTE_MINIMAL,
-            SemaphoreOverlayStyle.FAROL_HORIZ_NEON -> 220
-        }
-        val targetWidthDp = maxOf((built.widthDp * scale).toInt(), minWidthDp)
-        val naturalWidthPx = dp(targetWidthDp).coerceAtMost(dm.widthPixels - dp(8))
+        // O card é SEMPRE montado na largura natural do modelo (onde todos os
+        // elementos cabem) e o ajuste de tamanho reduz o card inteiro de forma
+        // proporcional, como um zoom. Assim nenhum texto é reflowado, cortado
+        // ou escondido: letras e elementos continuam presentes em qualquer %.
+        val requestedScale = spec.scalePercent.coerceIn(60, 110) / 100f
+        val naturalWidthPx = dp(built.widthDp)
+            .coerceAtMost((dm.widthPixels - dp(4)).coerceAtLeast(dp(160)))
+        val maxScale = (dm.widthPixels - dp(4)).toFloat() / naturalWidthPx.toFloat()
+        val scale = requestedScale.coerceAtMost(maxScale).coerceAtLeast(0.5f)
 
         if (spec.regMode == OverlayRegistrationMode.TAP_TO_REGISTER && spec.rideId > 0L) {
             content.setOnClickListener {
@@ -611,9 +606,18 @@ class RodaNorteOverlayService : Service() {
             MeasureSpec.makeMeasureSpec(naturalWidthPx, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         )
-        val contentHeight = (content.measuredHeight.takeIf { it > 0 } ?: dp(320)) + dp(10)
+        val naturalHeightPx = content.measuredHeight.takeIf { it > 0 } ?: dp(320)
+        // Depois de medir, fixa o layout do conteúdo no tamanho natural: a
+        // janela é menor, mas o card é desenhado no tamanho cheio e reduzido
+        // pelo scale. Nenhum texto quebra/é cortado por causa do tamanho.
+        content.layoutParams = FrameLayout.LayoutParams(naturalWidthPx, naturalHeightPx)
+        content.pivotX = 0f
+        content.pivotY = 0f
+        content.scaleX = scale
+        content.scaleY = scale
+        val contentHeight = (naturalHeightPx * scale).toInt() + dp(6)
 
-        val overlayWidthPx = naturalWidthPx
+        val overlayWidthPx = (naturalWidthPx * scale).toInt().coerceAtLeast(dp(120))
         val overlayHeightPx = contentHeight.coerceAtLeast(dp(80))
         val estimatedHeightPx = overlayHeightPx
         val availWidth = (dm.widthPixels - overlayWidthPx).coerceAtLeast(0)
@@ -653,10 +657,10 @@ class RodaNorteOverlayService : Service() {
 
         // O measure inicial pode ficar curto quando um texto quebra de linha
         // (ex.: bairro/rota longos) e cortar o rodapé/progresso. Depois do
-        // layout real, cresce a janela se o conteúdo passou do tamanho.
+        // layout real, cresce a janela se o conteúdo escalado passou do tamanho.
         content.post {
             runCatching {
-                val needed = content.height + dp(2)
+                val needed = (content.height * scale).toInt() + dp(2)
                 if (needed > params.height) {
                     params.height = needed
                     windowManager?.updateViewLayout(root, params)
