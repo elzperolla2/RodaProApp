@@ -89,6 +89,7 @@ export function LogsPage({
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [auditError, setAuditError] = useState<string | null>(null);
 
   const [actorFilter, setActorFilter] = useState('');
   const [actionFilter, setActionFilter] = useState('');
@@ -98,6 +99,7 @@ export function LogsPage({
   const loadLogs = useCallback(
     async (targetPage = 1) => {
       setLoading(true);
+      setAuditError(null);
       try {
         const params = new URLSearchParams({
           page: String(targetPage),
@@ -114,7 +116,9 @@ export function LogsPage({
         setItems(res.items);
         setTotal(res.total);
       } catch (err) {
-        onToast('error', err instanceof Error ? err.message : 'Erro ao carregar auditoria.');
+        const message = err instanceof Error ? err.message : 'Erro ao carregar auditoria.';
+        setAuditError(message);
+        onToast('error', message);
       } finally {
         setLoading(false);
       }
@@ -131,6 +135,7 @@ export function LogsPage({
   const [serverItems, setServerItems] = useState<ServerLogEntry[]>([]);
   const [serverMeta, setServerMeta] = useState<ServerLogResponse | null>(null);
   const [serverLoading, setServerLoading] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
   const [levelFilter, setLevelFilter] = useState<'all' | LogLevel>('all');
   const [windowFilter, setWindowFilter] = useState('1440');
   const [serverQueryInput, setServerQueryInput] = useState('');
@@ -152,6 +157,7 @@ export function LogsPage({
   const loadServerLogs = useCallback(
     async (silent = false) => {
       if (!silent) setServerLoading(true);
+      if (!silent) setServerError(null);
       try {
         const params = new URLSearchParams({
           level: levelFilter,
@@ -164,7 +170,10 @@ export function LogsPage({
         setServerMeta(res);
       } catch (err) {
         if (!silent) {
-          onToast('error', err instanceof Error ? err.message : 'Erro ao carregar logs do servidor.');
+          const message =
+            err instanceof Error ? err.message : 'Erro ao carregar logs do servidor.';
+          setServerError(message);
+          onToast('error', message);
         }
       } finally {
         if (!silent) setServerLoading(false);
@@ -279,6 +288,20 @@ export function LogsPage({
           <div className="bg-[#141a2a] border border-[#232b42] rounded-xl overflow-hidden">
             {loading ? (
               <TableSkeleton rows={8} cols={4} />
+            ) : auditError ? (
+              <div role="alert" className="p-6 text-center">
+                <p className="text-sm font-semibold text-[#ff4757]">
+                  Não foi possível carregar a auditoria.
+                </p>
+                <p className="mt-1 text-xs text-[#8b93b0]">{auditError}</p>
+                <button
+                  type="button"
+                  onClick={() => loadLogs(page)}
+                  className="mt-3 px-3 py-1.5 rounded-lg border border-[#ff4757]/60 text-[#ff4757] text-xs font-semibold cursor-pointer"
+                >
+                  Tentar novamente
+                </button>
+              </div>
             ) : items.length === 0 ? (
               <EmptyState
                 title="Nenhum log encontrado"
@@ -410,6 +433,20 @@ export function LogsPage({
           <div className="bg-[#141a2a] border border-[#232b42] rounded-xl overflow-hidden">
             {serverLoading ? (
               <TableSkeleton rows={8} cols={4} />
+            ) : serverError ? (
+              <div role="alert" className="p-6 text-center">
+                <p className="text-sm font-semibold text-[#ff4757]">
+                  Não foi possível carregar os logs do servidor.
+                </p>
+                <p className="mt-1 text-xs text-[#8b93b0]">{serverError}</p>
+                <button
+                  type="button"
+                  onClick={() => loadServerLogs()}
+                  className="mt-3 px-3 py-1.5 rounded-lg border border-[#ff4757]/60 text-[#ff4757] text-xs font-semibold cursor-pointer"
+                >
+                  Tentar novamente
+                </button>
+              </div>
             ) : serverItems.length === 0 ? (
               <EmptyState
                 title="Nenhuma linha de servidor"

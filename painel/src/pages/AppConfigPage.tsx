@@ -28,6 +28,8 @@ export function AppConfigPage({
   onToast: (type: 'success' | 'error' | 'info', text: string) => void;
 }) {
   const latestRelease = useLatestRelease();
+  const [configState, setConfigState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [configError, setConfigError] = useState('');
   const [cfg, setCfg] = useState({
     maintenance_mode: false,
     maintenance_message: '',
@@ -66,6 +68,8 @@ export function AppConfigPage({
   const [simHardLock, setSimHardLock] = useState(false);
 
   async function loadConfig() {
+    setConfigState('loading');
+    setConfigError('');
     try {
       const res = await apiFetch<{
         config: Record<string, unknown>;
@@ -96,8 +100,12 @@ export function AppConfigPage({
         const next = latest.version + 1;
         setReleaseForm((f) => ({ ...f, version: String(next), fileName: `RodaNorte-${next}.apk` }));
       }
+      setConfigState('ready');
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Erro ao carregar configuração.');
+      const message = err instanceof Error ? err.message : 'Erro ao carregar configuração.';
+      setConfigError(message);
+      setConfigState('error');
+      onToast('error', message);
     }
   }
 
@@ -107,6 +115,10 @@ export function AppConfigPage({
 
   async function handleSaveConfig(e: React.FormEvent) {
     e.preventDefault();
+    if (configState !== 'ready') {
+      onToast('error', 'A configuração ainda não foi carregada. Recarregue antes de salvar.');
+      return;
+    }
     try {
       await apiFetch('/api/admin/config', {
         method: 'POST',
@@ -224,6 +236,33 @@ export function AppConfigPage({
             Parâmetros Globais (<span className="font-mono">app_config</span>)
           </h3>
 
+          {configState === 'error' && (
+            <div
+              role="alert"
+              className="rounded-lg border border-[#ff4757]/50 bg-[#ff4757]/10 p-3 text-xs text-[#ffb3ba]"
+            >
+              <p className="font-semibold text-[#ff4757]">
+                Não foi possível carregar a configuração real.
+              </p>
+              <p className="mt-1 text-[#e6ebff]">
+                Os campos estão bloqueados para evitar sobrescrever a configuração do servidor com
+                valores padrão. {configError}
+              </p>
+              <button
+                type="button"
+                onClick={loadConfig}
+                className="mt-2 px-3 py-1.5 rounded-lg border border-[#ff4757]/60 text-[#ff4757] font-semibold cursor-pointer"
+              >
+                Tentar novamente
+              </button>
+            </div>
+          )}
+
+          {configState === 'loading' && (
+            <p className="text-xs text-[#8b93b0]">Carregando configuração real…</p>
+          )}
+
+          <fieldset disabled={configState !== 'ready'} className="space-y-4 min-w-0">
           <div className="flex items-center justify-between p-3 bg-[#0a0d14] border border-[#232b42] rounded-lg">
             <div>
               <p className="text-xs font-semibold text-[#e6ebff]">Modo Manutenção</p>
@@ -347,11 +386,12 @@ export function AppConfigPage({
           <div className="flex justify-end pt-2">
             <button
               type="submit"
-              className="px-4 py-2 rounded-lg bg-[#ffd23f] text-[#0a0d14] text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#ffd23f] text-[#0a0d14] text-xs font-semibold cursor-pointer disabled:opacity-40"
             >
               Salvar Configuração Global
             </button>
           </div>
+          </fieldset>
         </form>
 
         {/* Simulador Semáforo & 3 Portões */}

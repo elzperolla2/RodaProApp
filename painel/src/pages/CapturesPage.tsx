@@ -44,23 +44,31 @@ export function CapturesPage({
   const [platform, setPlatform] = useState('');
   const [preview, setPreview] = useState<CaptureRow | null>(null);
   const [drivers, setDrivers] = useState<DriverOption[]>([]);
+  const [driversError, setDriversError] = useState<string | null>(null);
+  const [driversReloadKey, setDriversReloadKey] = useState(0);
   const [driverId, setDriverId] = useState('all');
 
   const pageSize = driverId === 'all' ? 300 : 24;
 
   useEffect(() => {
     let alive = true;
+    setDriversError(null);
     apiFetch<{ items: DriverOption[] }>('/api/admin/drivers/options')
       .then((res) => {
         if (alive) setDrivers(res.items || []);
       })
-      .catch(() => {
-        // A tela continua utilizável; o seletor fica vazio.
+      .catch((err) => {
+        if (!alive) return;
+        const message =
+          err instanceof ApiError ? err.message : 'Erro ao carregar a lista de motoristas.';
+        setDrivers([]);
+        setDriversError(message);
+        onToast('error', message);
       });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [driversReloadKey, onToast]);
 
   const load = useCallback(
     async (targetPage: number) => {
@@ -174,6 +182,16 @@ export function CapturesPage({
               </option>
             ))}
           </select>
+          {driversError && (
+            <button
+              type="button"
+              onClick={() => setDriversReloadKey((key) => key + 1)}
+              className="text-[11px] text-[#ff4757] underline underline-offset-2 cursor-pointer"
+              title={driversError}
+            >
+              Lista de motoristas indisponível — tentar novamente
+            </button>
+          )}
           <select
             value={platform}
             onChange={(e) => setPlatform(e.target.value)}

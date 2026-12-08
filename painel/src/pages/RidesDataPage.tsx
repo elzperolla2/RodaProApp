@@ -87,23 +87,30 @@ export function RidesDataPage({
   const [rows, setRows] = useState<RideRow[]>([]);
   const [custoKm, setCustoKm] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [platformFilter, setPlatformFilter] = useState('all');
   const [view, setView] = useState<RideView>('aceitas');
 
   const load = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
-      const [res, cfg] = await Promise.all([
-        apiFetch<{ items: RideRow[] }>('/api/admin/rides-data?limit=5000'),
-        apiFetch<{ config: Record<string, unknown> }>('/api/admin/config').catch(() => ({
-          config: {} as Record<string, unknown>,
-        })),
-      ]);
+      // O custo/km vem da configuração. Se ela falhar, não podemos tratar
+      // "indisponível" como zero: o lucro apareceria inflado.
+      const cfg = await apiFetch<{ config: Record<string, unknown> }>('/api/admin/config');
+      const configuredCost = Number(cfg.config?.default_custo_por_km);
+      if (!Number.isFinite(configuredCost) || configuredCost < 0) {
+        throw new Error('Custo/km inválido na configuração do servidor.');
+      }
+      const res = await apiFetch<{ items: RideRow[] }>('/api/admin/rides-data?limit=5000');
       setRows(res.items);
-      setCustoKm(Number(cfg.config?.default_custo_por_km ?? 0));
+      setCustoKm(configuredCost);
     } catch (err) {
-      onToast('error', err instanceof ApiError ? err.message : 'Erro ao carregar corridas.');
+      const message =
+        err instanceof ApiError ? err.message : 'Erro ao carregar corridas e custo/km.';
+      setError(message);
+      onToast('error', message);
     } finally {
       setLoading(false);
     }
@@ -312,6 +319,30 @@ export function RidesDataPage({
           </button>
         </div>
       </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-[#ff4757]/50 bg-[#ff4757]/10 px-4 py-3 text-xs text-[#e6ebff]"
+        >
+          <p className="font-semibold text-[#ff4757]">
+            Não foi possível atualizar as corridas com o custo/km real.
+          </p>
+          <p className="mt-1 text-[#8b93b0]">{error}</p>
+          <p className="mt-1 text-[#8b93b0]">
+            {rows.length > 0
+              ? 'A tabela abaixo continua com os últimos dados carregados; os valores de custo e lucro não foram recalculados.'
+              : 'Nenhum valor de custo ou lucro é exibido sem a configuração do servidor.'}
+          </p>
+          <button
+            type="button"
+            onClick={load}
+            className="mt-2 px-3 py-1.5 rounded-lg border border-[#ff4757]/60 text-[#ff4757] font-semibold cursor-pointer"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2">
         {[

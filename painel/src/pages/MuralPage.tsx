@@ -32,6 +32,8 @@ export function MuralPage({
   const [posts, setPosts] = useState<MuralPost[]>([]);
   const [notifications, setNotifications] = useState<NotificationRow[]>([]);
   const [drivers, setDrivers] = useState<Array<{ id: string; full_name: string }>>([]);
+  const [driversError, setDriversError] = useState<string | null>(null);
+  const [driversReloadKey, setDriversReloadKey] = useState(0);
 
   const [postForm, setPostForm] = useState({
     title: '',
@@ -48,15 +50,11 @@ export function MuralPage({
 
   async function loadData() {
     try {
-      const [muralRes, drvRes] = await Promise.all([
-        apiFetch<{ posts: MuralPost[]; notifications: NotificationRow[] }>('/api/admin/mural'),
-        apiFetch<{ items: Array<{ id: string; full_name: string }> }>(
-          '/api/admin/drivers?pageSize=100'
-        ).catch(() => ({ items: [] })),
-      ]);
+      const muralRes = await apiFetch<{ posts: MuralPost[]; notifications: NotificationRow[] }>(
+        '/api/admin/mural'
+      );
       setPosts(muralRes.posts);
       setNotifications(muralRes.notifications);
-      setDrivers(drvRes.items);
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Erro ao carregar mural.');
     }
@@ -65,6 +63,26 @@ export function MuralPage({
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    let alive = true;
+    setDriversError(null);
+    apiFetch<{ items: Array<{ id: string; full_name: string }> }>('/api/admin/drivers?pageSize=100')
+      .then((res) => {
+        if (alive) setDrivers(res.items || []);
+      })
+      .catch((err) => {
+        if (!alive) return;
+        const message =
+          err instanceof Error ? err.message : 'Erro ao carregar a lista de motoristas.';
+        setDrivers([]);
+        setDriversError(message);
+        onToast('error', message);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [driversReloadKey, onToast]);
 
   async function handlePublishPost(e: React.FormEvent) {
     e.preventDefault();
@@ -192,6 +210,24 @@ export function MuralPage({
                 </option>
               ))}
             </select>
+            {driversError && (
+              <div
+                role="alert"
+                className="mt-2 rounded-lg border border-[#ff4757]/50 bg-[#ff4757]/10 p-2.5 text-[11px]"
+              >
+                <p className="font-semibold text-[#ff4757]">
+                  Lista de motoristas indisponível. O broadcast continua funcionando.
+                </p>
+                <p className="mt-1 text-[#8b93b0]">{driversError}</p>
+                <button
+                  type="button"
+                  onClick={() => setDriversReloadKey((key) => key + 1)}
+                  className="mt-1.5 px-2.5 py-1 rounded border border-[#ff4757]/60 text-[#ff4757] font-semibold cursor-pointer"
+                >
+                  Tentar novamente
+                </button>
+              </div>
+            )}
           </div>
           <div>
             <label className="block text-xs text-[#8b93b0] mb-1">Título</label>

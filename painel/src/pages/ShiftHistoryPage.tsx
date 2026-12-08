@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CalendarDays,
@@ -171,12 +171,14 @@ export function ShiftHistoryPage({
   const [driverId, setDriverId] = useState('');
   const [drivers, setDrivers] = useState<DriverOption[]>([]);
   const [driversLoading, setDriversLoading] = useState(true);
+  const [driversError, setDriversError] = useState<string | null>(null);
+  const [driversReloadKey, setDriversReloadKey] = useState(0);
   const [shifts, setShifts] = useState<ShiftSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [dayRides, setDayRides] = useState<Record<string, ShiftRide[]>>({});
   const [dayLoading, setDayLoading] = useState(false);
-  const [dayRequest, setDayRequest] = useState(0);
+  const dayRequestRef = useRef(0);
 
   const query = useMemo(() => {
     const params = new URLSearchParams({ year: String(year), month: String(month) });
@@ -213,12 +215,18 @@ export function ShiftHistoryPage({
   useEffect(() => {
     let cancelled = false;
     setDriversLoading(true);
+    setDriversError(null);
     apiFetch<{ items: DriverOption[] }>('/api/admin/drivers?page=1&pageSize=500')
       .then((res) => {
         if (!cancelled) setDrivers(res.items || []);
       })
-      .catch(() => {
-        if (!cancelled) setDrivers([]);
+      .catch((err) => {
+        if (cancelled) return;
+        const message =
+          err instanceof ApiError ? err.message : 'Erro ao carregar a lista de motoristas.';
+        setDrivers([]);
+        setDriversError(message);
+        onToast('error', message);
       })
       .finally(() => {
         if (!cancelled) setDriversLoading(false);
@@ -226,7 +234,7 @@ export function ShiftHistoryPage({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [driversReloadKey, onToast]);
 
   const totals = useMemo(() => {
     return shifts.reduce(
@@ -299,10 +307,12 @@ export function ShiftHistoryPage({
 
   function changeMonth(delta: number) {
     const next = new Date(year, month - 1 + delta, 1);
+    dayRequestRef.current += 1; // invalida requisições de corridas do dia anterior
     setYear(next.getFullYear());
     setMonth(next.getMonth() + 1);
     setSelectedDay(null);
     setDayRides({});
+    setDayLoading(false);
   }
 
   const openDay = useCallback(
@@ -310,8 +320,7 @@ export function ShiftHistoryPage({
       setSelectedDay(day.key);
       setDayLoading(true);
       setDayRides({});
-      const requestId = dayRequest + 1;
-      setDayRequest(requestId);
+      const requestId = ++dayRequestRef.current;
       try {
         const results = await Promise.all(
           day.shifts.map(async (shift) => {
@@ -321,19 +330,21 @@ export function ShiftHistoryPage({
             return [shift.shift_id, res.rides || []] as const;
           })
         );
-        if (requestId === dayRequest + 1) {
+        if (requestId === dayRequestRef.current) {
           setDayRides(Object.fromEntries(results));
         }
       } catch (err) {
-        onToast(
-          'error',
-          err instanceof ApiError ? err.message : 'Erro ao carregar as corridas do dia.'
-        );
+        if (requestId === dayRequestRef.current) {
+          onToast(
+            'error',
+            err instanceof ApiError ? err.message : 'Erro ao carregar as corridas do dia.'
+          );
+        }
       } finally {
-        setDayLoading(false);
+        if (requestId === dayRequestRef.current) setDayLoading(false);
       }
     },
-    [dayRequest, onToast]
+    [onToast]
   );
 
   function buildDayPayload() {
@@ -468,9 +479,11 @@ export function ShiftHistoryPage({
         <select
           value={driverId}
           onChange={(e) => {
+            dayRequestRef.current += 1;
             setDriverId(e.target.value);
             setSelectedDay(null);
             setDayRides({});
+            setDayLoading(false);
           }}
           className="rounded-lg bg-[#101625] border border-[#232b42] px-3 py-1.5 text-xs text-[#e6ebff] outline-none focus:border-[#ffd23f]/60 cursor-pointer"
         >
@@ -481,6 +494,16 @@ export function ShiftHistoryPage({
             </option>
           ))}
         </select>
+        {driversError && (
+          <button
+            type="button"
+            onClick={() => setDriversReloadKey((key) => key + 1)}
+            className="text-[11px] text-[#ff4757] underline underline-offset-2 cursor-pointer"
+            title={driversError}
+          >
+            Lista de motoristas indisponível — tentar novamente
+          </button>
+        )}
         <button
           type="button"
           onClick={load}
@@ -517,6 +540,20 @@ export function ShiftHistoryPage({
           </p>
           {driversLoading ? (
             <div className="mt-4 text-xs text-[#8b93b0]">Carregando motoristas...</div>
+          ) : driversError ? (
+            <div role="alert" className="mt-4 rounded-lg border border-[#ff4757]/50 bg-[#ff4757]/10 p-3 text-xs">
+              <p className="font-semibold text-[#ff4757]">
+                Não foi possível carregar a lista de motoristas.
+              </p>
+              <p className="mt-1 text-[#8b93b0]">{driversError}</p>
+              <button
+                type="button"
+                onClick={() => setDriversReloadKey((key) => key + 1)}
+                className="mt-2 px-3 py-1.5 rounded-lg border border-[#ff4757]/60 text-[#ff4757] font-semibold cursor-pointer"
+              >
+                Tentar novamente
+              </button>
+            </div>
           ) : drivers.length === 0 ? (
             <div className="mt-4 text-xs text-[#8b93b0]">
               Nenhum motorista cadastrado ainda. Crie um motorista para liberar o histórico.
@@ -528,8 +565,11 @@ export function ShiftHistoryPage({
                   key={driver.id}
                   type="button"
                   onClick={() => {
+                    dayRequestRef.current += 1;
                     setDriverId(driver.id);
                     setSelectedDay(null);
+                    setDayRides({});
+                    setDayLoading(false);
                   }}
                   className="flex items-center gap-3 rounded-xl border border-[#232b42] bg-[#101625] px-3 py-3 text-left hover:border-[#ffd23f]/60 hover:bg-[#131a2e] cursor-pointer"
                 >

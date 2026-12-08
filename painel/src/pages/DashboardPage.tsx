@@ -53,9 +53,11 @@ export function DashboardPage({
   const [stats, setStats] = useState<StatsData | null>(null);
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   async function loadData() {
     setLoading(true);
+    setError(null);
     try {
       const [s, o] = await Promise.all([
         apiFetch<StatsData>('/api/admin/stats'),
@@ -64,7 +66,9 @@ export function DashboardPage({
       setStats(s);
       setOverview(o);
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Erro ao carregar visão geral.');
+      const message = err instanceof Error ? err.message : 'Erro ao carregar visão geral.';
+      setError(message);
+      onToast('error', message);
     } finally {
       setLoading(false);
     }
@@ -78,25 +82,29 @@ export function DashboardPage({
     {
       label: 'Motoristas Cadastrados',
       value: stats ? String(stats.drivers) : '—',
-      sub: stats ? `${stats.activeDrivers} ativos` : 'Carregando...',
+      sub: stats ? `${stats.activeDrivers} ativos` : loading ? 'Carregando...' : 'Falha ao carregar',
       tone: 'text-[#e6ebff]',
     },
     {
       label: 'Dispositivos Online Agora',
       value: stats ? String(stats.online) : '—',
-      sub: stats ? `${stats.devices} vinculados` : 'Carregando...',
+      sub: stats ? `${stats.devices} vinculados` : loading ? 'Carregando...' : 'Falha ao carregar',
       tone: 'text-[#25D366]',
     },
     {
       label: 'Licenças Ativas',
       value: stats ? String(stats.active) : '—',
-      sub: stats ? `${stats.expiringSoon} expiram em 7d · ${stats.unused} disponíveis` : '...',
+      sub: stats
+        ? `${stats.expiringSoon} expiram em 7d · ${stats.unused} disponíveis`
+        : loading
+          ? 'Carregando...'
+          : 'Falha ao carregar',
       tone: 'text-[#ffd23f]',
     },
     {
       label: 'Prints Capturados Hoje',
       value: stats ? String(stats.offersToday) : '—',
-      sub: stats ? `${stats.platforms} plataformas ativas` : '...',
+      sub: stats ? `${stats.platforms} plataformas ativas` : loading ? 'Carregando...' : 'Falha ao carregar',
       tone: 'text-[#4a9eff]',
     },
   ];
@@ -122,6 +130,28 @@ export function DashboardPage({
           <span>Atualizar</span>
         </button>
       </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-xl border border-[#ff4757]/50 bg-[#ff4757]/10 px-4 py-3 text-xs text-[#e6ebff]"
+        >
+          <p className="font-semibold text-[#ff4757]">Não foi possível carregar a visão geral.</p>
+          <p className="mt-1 text-[#8b93b0]">{error}</p>
+          <p className="mt-1 text-[#8b93b0]">
+            {stats || overview
+              ? 'Os dados exibidos podem estar desatualizados.'
+              : 'Nenhum indicador é exibido até a próxima tentativa.'}
+          </p>
+          <button
+            type="button"
+            onClick={loadData}
+            className="mt-2 px-3 py-1.5 rounded-lg border border-[#ff4757]/60 text-[#ff4757] font-semibold cursor-pointer"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -194,7 +224,9 @@ export function DashboardPage({
         <div className="divide-y divide-[#232b42]">
           {(overview?.recentLogs || []).length === 0 ? (
             <div className="px-5 py-8 text-center text-xs text-[#8b93b0]">
-              Nenhum evento registrado até o momento.
+              {error && !overview
+                ? 'Feed indisponível enquanto a visão geral não carregar.'
+                : 'Nenhum evento registrado até o momento.'}
             </div>
           ) : (
             (overview?.recentLogs || []).map((log) => (
