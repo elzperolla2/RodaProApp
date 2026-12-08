@@ -68,6 +68,8 @@ export function LicensesPage({
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [affiliates, setAffiliates] = useState<Array<{ id: string; name: string }>>([]);
+  const [affiliatesError, setAffiliatesError] = useState<string | null>(null);
+  const [affiliatesReloadKey, setAffiliatesReloadKey] = useState(0);
 
   const [statusFilter, setStatusFilter] = useState('all');
   const [planFilter, setPlanFilter] = useState('all');
@@ -143,10 +145,23 @@ export function LicensesPage({
   }, [page, statusFilter, planFilter, expiringDays]);
 
   useEffect(() => {
+    let alive = true;
+    setAffiliatesError(null);
     apiFetch<{ items: Array<{ id: string; name: string }> }>('/api/admin/affiliates')
-      .then((r) => setAffiliates(r.items))
-      .catch(() => {});
-  }, []);
+      .then((r) => {
+        if (alive) setAffiliates(r.items);
+      })
+      .catch((err) => {
+        if (!alive) return;
+        setAffiliates([]);
+        setAffiliatesError(
+          err instanceof Error ? err.message : 'Erro ao carregar a lista de afiliados.'
+        );
+      });
+    return () => {
+      alive = false;
+    };
+  }, [affiliatesReloadKey]);
 
   async function handleGenerateKey(e: React.FormEvent) {
     e.preventDefault();
@@ -873,6 +888,19 @@ export function LicensesPage({
                   </option>
                 ))}
               </select>
+              {affiliatesError && (
+                <div role="alert" className="mt-1.5 text-[11px] text-[#ff4757]">
+                  Lista de afiliados indisponível — a licença sairia como venda direta.{' '}
+                  <button
+                    type="button"
+                    onClick={() => setAffiliatesReloadKey((key) => key + 1)}
+                    className="underline underline-offset-2 cursor-pointer"
+                  >
+                    Tentar novamente
+                  </button>
+                  <span className="block text-[#8b93b0]">{affiliatesError}</span>
+                </div>
+              )}
             </div>
             <div>
               <label className="block text-xs text-[#8b93b0] mb-1">Observações</label>
