@@ -200,6 +200,16 @@ mesmo app têm no máximo **uma varredura completa a cada 250 ms** — exceto qu
 o próprio evento já traz `R$` + distância, que processa na hora. O settle de
 150 ms continua lendo a tela normalmente, então a latência do card não muda.
 
+**Só apps de corrida são lidos.** O serviço não varre mais qualquer app em
+primeiro plano: pacotes de Instagram, YouTube, jogos (Clash Royale e afins),
+bancos, lojas e navegadores são ignorados antes de qualquer leitura da árvore.
+Apps desconhecidos só entram se o pacote tiver cara de plataforma de corrida
+(`RideAppPolicy`: uber, taxi, driver, motorista, corrida, ride, mobilidade,
+passageiro, inDrive, La Move, RápidoCar, Urban, simulador). O Google Maps
+também não é varrido: ele só atualiza o estado de navegação. Para cadastrar uma
+plataforma nova com pacote fora desses termos, cadastre o pacote no painel — o
+catálogo passa a reconhecê-lo.
+
 ### 7.3 Telas que não são oferta
 
 Telas de **histórico/ganhos** das plataformas (ex.: "Histórico de ganhos",

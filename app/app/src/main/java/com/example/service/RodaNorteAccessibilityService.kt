@@ -24,6 +24,7 @@ import com.example.domain.rides.PlatformBotMode
 import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.PlatformSpec
 import com.example.domain.rides.RideRecordState
+import com.example.domain.rides.RideAppPolicy
 import com.example.domain.rides.RobotRuntimeController
 import com.example.domain.rides.SemaphoreGrade
 import com.example.domain.rides.TextNormalizer
@@ -157,6 +158,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         return selected.isEmpty() || selected.contains(platformId.lowercase())
     }
 
+    private fun mayBeRideApp(pkg: String): Boolean = RideAppPolicy.mayBeRideApp(pkg)
+
     /**
      * Só estes eventos podem anunciar oferta nova. Scroll, foco, hover e
      * clique nunca mudam o card da oferta e custavam uma varredura completa.
@@ -181,11 +184,42 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         // Tipos que nunca anunciam uma oferta nova (scroll, foco, hover,
         // clique) saem antes de qualquer leitura da arvore.
         if (!isOfferEventType(eventType)) return
+        val now = System.currentTimeMillis()
+        // Foco do robô: plataformas de corrida e o Google Maps. Qualquer outro
+        // app (Instagram, YouTube, jogos como Clash Royale, bancos, lojas)
+        // deixa de ser lido. Antes, app desconhecido caía no caminho de
+        // "candidato": varria a árvore, tentava parsear e tirava print a cada
+        // R$ na tela — o que travava o aparelho fora do expediente.
+        if (eventPkg == MAPS_PACKAGE) {
+            lastMapsForegroundAt = now
+            (application as? RodaNorteApp)?.container?.robotRuntimeController
+                ?.setMapsForeground(true)
+            return
+        }
+        if (OfferWindowPolicy.isBlockedPackage(eventPkg)) {
+            if (!eventPkg.startsWith("com.android.systemui") &&
+                !eventPkg.contains("permissioncontroller") &&
+                !eventPkg.contains("inputmethod")
+            ) {
+                lastMapsForegroundAt = 0L
+                (application as? RodaNorteApp)?.container?.robotRuntimeController
+                    ?.setMapsForeground(false)
+            }
+            return
+        }
+        val eventSpec = resolvePlatformSpec(eventPkg)
+        if (eventSpec != null && !isMonitoredNow(eventSpec.id)) return
+        if (eventSpec == null && !mayBeRideApp(eventPkg)) {
+            // App comum assumiu a tela: o Maps não está mais em primeiro plano.
+            lastMapsForegroundAt = 0L
+            (application as? RodaNorteApp)?.container?.robotRuntimeController
+                ?.setMapsForeground(false)
+            return
+        }
         // Rajadas de CONTENT_CHANGED (mapa, cronometro, progresso) chegam
         // dezenas de vezes por segundo. Le no maximo a cada 250 ms; quando o
         // proprio evento ja traz "R$" + distancia, processa na hora, e o
         // settle de 150 ms continua lendo a tela de qualquer forma.
-        val now = System.currentTimeMillis()
         val eventTexts = event?.text?.mapNotNull { it?.toString() } ?: emptyList()
         val eventHasSignal = hasOfferSignal(eventTexts) || hasQuickOfferSignal(eventTexts)
         val isWindowEvent = eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
@@ -196,6 +230,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             if (now - lastReadAt < TREE_READ_INTERVAL_MS) return
             lastTreeReadAtByPackage[eventPkg] = now
         }
+
         val rawRoot = rootInActiveWindow ?: return
         // A fonte da verdade e a janela ATIVA, nao o pacote do evento: um
         // evento de notificacao da plataforma chega com o pacote dela, mas o

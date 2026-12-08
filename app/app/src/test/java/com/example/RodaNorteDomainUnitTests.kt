@@ -1871,6 +1871,24 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
+    fun `only ride-like packages are read by the robot`() {
+        // Plataformas reais e o simulador continuam lidos.
+        assertTrue(com.example.domain.rides.RideAppPolicy.mayBeRideApp("com.ubercab.driver"))
+        assertTrue(com.example.domain.rides.RideAppPolicy.mayBeRideApp("com.taxis99"))
+        assertTrue(com.example.domain.rides.RideAppPolicy.mayBeRideApp("sinet.startup.inDriver"))
+        assertTrue(com.example.domain.rides.RideAppPolicy.mayBeRideApp("br.com.lamover.taxi.drivermachine"))
+        assertTrue(com.example.domain.rides.RideAppPolicy.mayBeRideApp("br.com.urbanonorte.taxi.drivermachine"))
+        assertTrue(com.example.domain.rides.RideAppPolicy.mayBeRideApp("com.rodanorte.simulador.alfa"))
+
+        // Apps comuns não entram na varredura/captura de candidatos.
+        assertFalse(com.example.domain.rides.RideAppPolicy.mayBeRideApp("com.instagram.android"))
+        assertFalse(com.example.domain.rides.RideAppPolicy.mayBeRideApp("com.google.android.youtube"))
+        assertFalse(com.example.domain.rides.RideAppPolicy.mayBeRideApp("com.supercell.clashroyale"))
+        assertFalse(com.example.domain.rides.RideAppPolicy.mayBeRideApp("com.whatsapp"))
+        assertFalse(com.example.domain.rides.RideAppPolicy.mayBeRideApp("com.android.chrome"))
+    }
+
+    @Test
     fun `three anti-false-positive gates block post-accept and home screens while allowing valid offer cards`() {
         val parser = RideTextAndRouteParser()
 
