@@ -1871,6 +1871,29 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
+    fun `stored ride with zero pickup is incomplete and capped like the live offer`() {
+        val engine = RideEvaluationEngine()
+        val ride = com.example.data.local.RideEntity(
+            driverId = "driver",
+            platform = "RAPIDOC",
+            grossAmount = 10.99,
+            platformFeeAmount = 0.0,
+            netPlatformAmount = 10.99,
+            distanceKm = 1.7,
+            durationMinutes = 3,
+            pickupDistanceKm = 0.0,
+            estimatedCostBrl = 1.32,
+            estimatedNetProfitBrl = 9.67,
+            timestampMillis = 0L
+        )
+        val result = engine.classifyStoredRide(ride, RideEvaluationConfig())
+        assertTrue(
+            "Embarque 0 deve ser no máximo MÉDIA, igual à avaliação ao vivo",
+            result.grade.ordinal <= SemaphoreGrade.MEDIA.ordinal
+        )
+    }
+
+    @Test
     fun `three anti-false-positive gates block post-accept and home screens while allowing valid offer cards`() {
         val parser = RideTextAndRouteParser()
 

@@ -224,6 +224,23 @@ como tela inicial/carteira: o card do semáforo não aparece e a oferta não é
 registrada. Antes, a tela de ganhos da Urbano Norte podia ser lida como uma
 oferta (R$ 21,00 / 37 min), gerando um R$/h sem sentido.
 
+### 7.4 Leitura parcial e dedupe da mesma oferta
+
+Dois cuidados contra card pela metade e registro duplicado:
+
+- **RápidoCar**: se o card chega sem a perna de embarque (embarque 0), a leitura
+  é repetida até 2 vezes (~120 ms e ~240 ms) antes de exibir/registrar. O card
+  do RápidoCar sempre mostra embarque + viagem; sem o embarque a leitura está
+  incompleta.
+- **Dedupe**: a assinatura da oferta usa plataforma + valor + viagem + rota e
+  ignora a distância de embarque, que muda enquanto o motorista se aproxima. A
+  janela é de **5 minutos** — a mesma oferta lida de novo (embarque 1,5 → 0,9 km)
+  não vira outro card/registro.
+- **Embarque 0 é INCOMPLETO**: tanto na avaliação ao vivo quanto na tela de
+  detalhe, um registro sem embarque fica no máximo MÉDIA. Antes o detalhe usava
+  "estimada" e mostrava 99/EXTRAORDINÁRIA para uma oferta que o robô tratou como
+  MÉDIA.
+
 ## 8. Backup, sincronização e turno
 
 - O app envia dados pendentes em lote a cada **5 minutos** enquanto a tela está

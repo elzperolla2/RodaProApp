@@ -451,6 +451,28 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             is OfferGateResult.Allowed -> {
                 val offer = gated.offer
                 perf.detectAt = System.currentTimeMillis()
+                // RápidoCar sempre mostra a perna de embarque. Se ela não veio,
+                // o card ainda está montando: relê antes de exibir/registrar.
+                // Sem isso a primeira leitura saía com embarque 0,0 km, R$/km
+                // inflado e um registro fantasma da mesma oferta.
+                if (spec.id == "rapidocar" &&
+                    offer.pickupDistanceKm <= 0.0 &&
+                    retryCount < 2
+                ) {
+                    val delay = if (retryCount == 0) RETRY_MS else RETRY_MS * 2L
+                    mainHandler.postDelayed(
+                        {
+                            processSettledWindow(
+                                expectedPkg,
+                                retry = true,
+                                retryCount = retryCount + 1,
+                                eventAtMillis = perf.eventAt
+                            )
+                        },
+                        delay
+                    )
+                    return
+                }
                 if (isDuplicateOrTooSoon(spec.id, offer)) return
                 // P0 em atividade: a fila de prints (P1) suspende o envio
                 // enquanto a oferta é lida, avaliada e o card vai à tela.
@@ -1436,13 +1458,15 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         if (now - lastForPlatform < MIN_INTERVAL_MS) return true
         val signature = buildString {
             append(platformId).append('|')
-            append(offer.fareBrl).append('|')
-            append("%.2f".format(offer.pickupDistanceKm)).append('|')
+            append("%.2f".format(offer.fareBrl)).append('|')
+            // A distância de EMBARQUE não entra: ela muda enquanto o motorista
+            // se aproxima (1,5 km -> 0,9 km) e a mesma oferta virava "nova" a
+            // cada atualização, gerando cards e registros duplicados.
             append("%.2f".format(offer.tripDistanceKm)).append('|')
             // Tempo/contagem regressiva muda a cada leitura; nao entra na
             // assinatura para a mesma oferta nao ser registrada duas vezes.
-            append(offer.originText).append('|')
-            append(offer.destinationText)
+            append(offer.originText.trim().lowercase()).append('|')
+            append(offer.destinationText.trim().lowercase())
         }
         val lastSameOffer = offerSignatureTimestamps[signature] ?: 0L
         if (now - lastSameOffer < DEDUPE_WINDOW_MS) return true
@@ -1713,7 +1737,12 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         // segurar o semaforo.
         const val RETRY_MS = 120L
         const val MIN_INTERVAL_MS = 300L
-        const val DEDUPE_WINDOW_MS = 60_000L
+        /**
+         * A mesma oferta pode ficar na tela por minutos e o embarque muda
+         * enquanto o motorista se aproxima. 5 min evita registrar a mesma
+         * oferta de novo (o caso real tinha 3 min entre as leituras).
+         */
+        const val DEDUPE_WINDOW_MS = 5 * 60_000L
         // Sinal rápido de distância para o caminho imediato do card.
         private val QUICK_DIST_REGEX = Regex(
             """\d+(?:[.,]\d+)?\s*(?:km|metros?|m(?![a-zA-Z/]))""",

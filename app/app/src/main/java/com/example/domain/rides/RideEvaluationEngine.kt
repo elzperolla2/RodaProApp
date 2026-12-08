@@ -797,7 +797,11 @@ class RideEvaluationEngine {
             .getOrDefault(NeighborhoodRisk.DESCONHECIDO)
         val quality = when {
             totalKm <= 0.0 || totalMinutes <= 0 -> EvaluationDataQuality.INCOMPLETA
-            ride.pickupDistanceKm <= 0.0 -> EvaluationDataQuality.ESTIMADA
+            // Embarque 0 significa leitura incompleta (a mesma regra da
+            // avaliação ao vivo). Antes virava ESTIMADA e a tela de detalhe
+            // dava 99/EXTRAORDINÁRIA para uma oferta que o robô tratou como
+            // MÉDIA — a divergência que o motorista viu.
+            ride.pickupDistanceKm <= 0.0 -> EvaluationDataQuality.INCOMPLETA
             else -> EvaluationDataQuality.COMPLETA
         }
         return classifyRide(
