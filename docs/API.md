@@ -132,7 +132,7 @@ heartbeat, então o desbloqueio feito no painel é aplicado automaticamente.
 2. O app consulta `/api/v1/app/latest`, compara `versionCode` e baixa o APK.
 3. O download é validado por SHA-256 antes de abrir o instalador (`FileProvider`).
 
-O nome de exibição (`versionName`, ex.: `2.9.20`) é inferido do início do changelog da release;
+O nome de exibição (`versionName`, ex.: `2.9.21`) é inferido do início do changelog da release;
 sem changelog versionado, cai na faixa do `versionCode` (251–285 → `2.8.x`, 286+ → `2.9.x`).
 
 ## Auditoria e logs
