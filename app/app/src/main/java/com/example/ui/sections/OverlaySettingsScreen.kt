@@ -416,9 +416,9 @@ private fun OverlayModelSection(
     Slider(
         value = config.overlayScalePercent.toFloat(),
         onValueChange = { v ->
-            onUpdateOverlayConfig { it.copy(overlayScalePercent = v.roundToInt().coerceIn(75, 110)) }
+            onUpdateOverlayConfig { it.copy(overlayScalePercent = v.roundToInt().coerceIn(60, 110)) }
         },
-        valueRange = 75f..110f,
+        valueRange = 60f..110f,
         steps = 6,
         colors = overlaySliderColors(),
         modifier = Modifier.testTag("settings_overlay_scale_slider")

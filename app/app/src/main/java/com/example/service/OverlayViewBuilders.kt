@@ -349,16 +349,18 @@ internal object OverlayViewBuilders {
         val goldAccent = Color.parseColor("#FFC800")
         val borderTint = if (spec.grade == SemaphoreGrade.RUIM || spec.grade == SemaphoreGrade.CATASTROFE) accentColor else goldAccent
         val darkHudBg = applyOpacity(Color.parseColor("#0A0D22"), spec.opacityPercent)
-        val root = createContainer(ctx, darkHudBg, borderTint, cornerDp = 22, padH = 14, padV = 11)
+        // Card um pouco mais compacto que o anterior, mantendo todos os
+        // elementos do preview (selo, barras de retorno, rodapé e progresso).
+        val root = createContainer(ctx, darkHudBg, borderTint, cornerDp = 20, padH = 12, padV = 10)
 
         val header = row(ctx, Gravity.CENTER_VERTICAL)
-        header.addView(hudIcon(ctx, R.drawable.ic_hud_crown, goldAccent, 15))
+        header.addView(hudIcon(ctx, R.drawable.ic_hud_crown, goldAccent, 14))
         header.addView(
             text(
                 ctx,
                 if (spec.rentabilityScore >= 75) " Alta Rentabilidade" else " ${spec.grade.label} Rentabilidade",
                 goldAccent,
-                12.5f,
+                11.5f,
                 true
             ).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -368,23 +370,62 @@ internal object OverlayViewBuilders {
         header.addView(closeButton(ctx, onClose))
         root.addView(header)
 
-        val body = row(ctx, Gravity.CENTER_VERTICAL, padTopDp = 8)
-        val scoreRing = ScoreRingGaugeView(ctx, spec.rentabilityScore, accentColor).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(ctx, 68), dp(ctx, 68))
+        val body = row(ctx, Gravity.CENTER_VERTICAL, padTopDp = 7)
+        val ringCol = col(ctx).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
         }
-        body.addView(scoreRing)
+        val scoreRing = ScoreRingGaugeView(ctx, spec.rentabilityScore, accentColor).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 62), dp(ctx, 62))
+        }
+        ringCol.addView(scoreRing)
+        // Selo da nota embaixo do anel, como no preview.
+        val gradeBadge = TextView(ctx).apply {
+            text = spec.grade.label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+            setTextColor(Color.parseColor("#0A0D22"))
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setPadding(dp(ctx, 7), dp(ctx, 2), dp(ctx, 7), dp(ctx, 2))
+            background = GradientDrawable().apply {
+                setColor(goldAccent)
+                cornerRadius = dp(ctx, 50).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(ctx, 3)
+            }
+        }
+        ringCol.addView(gradeBadge)
+        body.addView(ringCol)
 
         val midCol = col(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f).apply {
-                marginStart = dp(ctx, 10)
+                marginStart = dp(ctx, 9)
             }
         }
-        midCol.addView(text(ctx, "R$ ${"%.2f".format(spec.fareBrl).replace('.', ',')}", Color.WHITE, 20f, true))
+        midCol.addView(text(ctx, "R$ ${"%.2f".format(spec.fareBrl).replace('.', ',')}", Color.WHITE, 18f, true))
         if (spec.showProfit) {
-            midCol.addView(text(ctx, "Lucro: $profitStr", profitColor, 12f, true, padTopDp = 2))
+            midCol.addView(text(ctx, "Lucro: $profitStr", profitColor, 11f, true, padTopDp = 1))
         }
-        midCol.addView(text(ctx, "Retorno: ${spec.returnPotentialLabel}", accentColor, 10.5f, true, padTopDp = 2))
-        midCol.addView(text(ctx, costLineText(spec), costLineColor(spec), 9f, false, padTopDp = 1))
+        val returnRow = row(ctx, Gravity.CENTER_VERTICAL, padTopDp = 2)
+        returnRow.addView(
+            ReturnBarsView(ctx, spec.returnPotentialLabel, accentColor).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(ctx, 16), dp(ctx, 11))
+            }
+        )
+        returnRow.addView(
+            text(ctx, " Retorno ${spec.returnPotentialLabel}", accentColor, 10f, true, maxLines = 1)
+        )
+        midCol.addView(returnRow)
+        midCol.addView(text(ctx, costLineText(spec), costLineColor(spec), 8.5f, false, padTopDp = 1))
         body.addView(midCol)
 
         val rightCol = col(ctx).apply {
@@ -392,41 +433,42 @@ internal object OverlayViewBuilders {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f)
         }
         if (spec.showPerKm) {
-            rightCol.addView(text(ctx, "R$ ${"%.2f".format(spec.perKm).replace('.', ',')}/km", accentColor, 13f, true))
+            rightCol.addView(text(ctx, "R$ ${"%.2f".format(spec.perKm).replace('.', ',')}/km", accentColor, 12f, true))
         }
         if (spec.showPerHour) {
-            rightCol.addView(text(ctx, if (spec.perHour > 0.0) "R$ ${"%.0f".format(spec.perHour)}/h" else "—/h", Color.parseColor("#C7C9E2"), 12f, true, padTopDp = 3))
+            rightCol.addView(text(ctx, if (spec.perHour > 0.0) "R$ ${"%.2f".format(spec.perHour).replace('.', ',')}/h" else "—/h", Color.parseColor("#C7C9E2"), 11f, true, padTopDp = 2))
         }
         if (spec.showPerMinute) {
-            rightCol.addView(text(ctx, if (spec.perMinute > 0.0) "R$ ${"%.2f".format(spec.perMinute).replace('.', ',')}/min" else "—/min", Color.parseColor("#C7C9E2"), 11f, true, padTopDp = 3))
+            rightCol.addView(text(ctx, if (spec.perMinute > 0.0) "R$ ${"%.2f".format(spec.perMinute).replace('.', ',')}/min" else "—/min", Color.parseColor("#C7C9E2"), 10.5f, true, padTopDp = 2))
         }
         body.addView(rightCol)
         root.addView(body)
 
         val tripDist = (spec.distanceKm - spec.pickupDistanceKm).coerceAtLeast(0.0)
         val durShort = formatDurationLabel(spec.durationMin, spec.etaEstimated, compact = true)
-        val footer = row(ctx, Gravity.CENTER_VERTICAL, padTopDp = 7)
-        footer.addView(hudIcon(ctx, R.drawable.ic_hud_car, Color.parseColor("#C7C9E2"), 12))
+        val footer = row(ctx, Gravity.CENTER_VERTICAL, padTopDp = 6)
+        footer.addView(hudIcon(ctx, R.drawable.ic_hud_car, Color.parseColor("#C7C9E2"), 11))
         footer.addView(
             text(
                 ctx,
                 " ${"%.1f".format(spec.pickupDistanceKm).replace('.', ',')}km • $durShort • ${"%.1f".format(tripDist).replace('.', ',')}km",
                 Color.parseColor("#C7C9E2"),
-                10.5f,
-                false
+                10f,
+                false,
+                maxLines = 1
             ).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
         )
         if (spec.neighborhoodLabel.isNotBlank()) {
-            footer.addView(hudIcon(ctx, R.drawable.ic_hud_pin, riskColor(spec.risk), 12))
-            footer.addView(text(ctx, " ${spec.neighborhoodLabel}", riskColor(spec.risk), 10.5f, true))
+            footer.addView(hudIcon(ctx, R.drawable.ic_hud_pin, riskColor(spec.risk), 11))
+            footer.addView(text(ctx, " ${spec.neighborhoodLabel}", riskColor(spec.risk), 10f, true, maxLines = 1))
         }
         root.addView(footer)
 
-        val progress = progressBar(ctx, heightDp = 3, padTopDp = 6)
+        val progress = progressBar(ctx, heightDp = 3, padTopDp = 5)
         root.addView(progress)
-        return BuiltOverlayViews(root, scoreRing, progress, widthDp = 328)
+        return BuiltOverlayViews(root, scoreRing, progress, widthDp = 304)
     }
 
     /**
@@ -828,6 +870,36 @@ internal object OverlayViewBuilders {
 
     private fun dp(ctx: Context, value: Int): Int =
         (value * ctx.resources.displayMetrics.density).toInt()
+}
+
+private class ReturnBarsView(
+    context: Context,
+    label: String,
+    fillColor: Int
+) : View(context) {
+
+    private val level = when (label.trim().lowercase()) {
+        "alto" -> 3
+        "médio", "medio" -> 2
+        else -> 1
+    }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#2A2F55") }
+    private val rect = RectF()
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val bars = 3
+        val gap = width * 0.16f
+        val barWidth = (width - gap * (bars - 1)) / bars
+        val heights = floatArrayOf(0.45f, 0.72f, 1f)
+        for (i in 0 until bars) {
+            val left = i * (barWidth + gap)
+            val top = height - height * heights[i]
+            rect.set(left, top, left + barWidth, height.toFloat())
+            canvas.drawRoundRect(rect, barWidth / 2f, barWidth / 2f, if (i < level) fill else track)
+        }
+    }
 }
 
 private class ScoreRingGaugeView(

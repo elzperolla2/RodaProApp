@@ -303,13 +303,10 @@ internal fun PremiumAnimatedOverlay(
     } else {
         accent
     }
-    val scoreBadge = when {
-        evaluation.rentabilityScore >= 92 -> "Extraordinária"
-        evaluation.rentabilityScore >= 82 -> "Excelente"
-        evaluation.rentabilityScore >= 67 -> "Boa"
-        evaluation.rentabilityScore >= 48 -> "Moderada"
-        else -> "Baixa"
-    }
+    // O selo segue a NOTA FINAL do semáforo (que pode ser limitada por lucro/
+    // embarque), não só os pontos. Assim o preview e o card real mostram o
+    // mesmo selo e o card sem embarque não vira "Extraordinária".
+    val scoreBadge = evaluation.semaphoreGrade.label
     val destLabel = evaluation.destinationNeighborhood.name.ifBlank { destinationText.ifBlank { "Monitorado" } }
     val tripDist = (evaluation.totalDistanceKm - pickupDistanceKm).coerceAtLeast(0.1)
 

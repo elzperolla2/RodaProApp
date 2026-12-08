@@ -575,7 +575,7 @@ class RodaNorteOverlayService : Service() {
         val content = built.root
         val dm = resources.displayMetrics
         val naturalWidthPx = dp(built.widthDp).coerceAtMost(dm.widthPixels - dp(8))
-        val scale = spec.scalePercent.coerceIn(75, 110) / 100f
+        val scale = spec.scalePercent.coerceIn(60, 110) / 100f
 
         if (spec.regMode == OverlayRegistrationMode.TAP_TO_REGISTER && spec.rideId > 0L) {
             content.setOnClickListener {
@@ -641,6 +641,19 @@ class RodaNorteOverlayService : Service() {
                 Toast.makeText(this, "RodaNorte: não foi possível exibir o card", Toast.LENGTH_LONG).show()
             }
             return
+        }
+
+        // O measure inicial pode ficar curto quando um texto quebra de linha
+        // (ex.: bairro/rota longos) e cortar o rodapé/progresso. Depois do
+        // layout real, cresce a janela se o conteúdo passou do tamanho.
+        content.post {
+            runCatching {
+                val needed = (content.height * scale).toInt() + dp(2)
+                if (needed > params.height) {
+                    params.height = needed
+                    windowManager?.updateViewLayout(root, params)
+                }
+            }
         }
 
         // Confirma se a janela realmente ficou visivel. Apps da plataforma
@@ -968,7 +981,7 @@ class RodaNorteOverlayService : Service() {
                 }
                 SemaphoreGrade.OTIMA -> {
                     fare = 20.80; perKm = 3.35; perHour = 85.5; profit = 16.50; marginPct = 79.3
-                    risk = NeighborhoodRisk.BOM; score = 88; returnLabel = "Alto"
+                    risk = NeighborhoodRisk.BOM; score = 92; returnLabel = "Alto"
                     smartAlert = "Zona favorável • Retorno alto"
                 }
                 SemaphoreGrade.BOA -> {

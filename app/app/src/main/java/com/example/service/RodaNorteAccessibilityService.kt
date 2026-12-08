@@ -66,6 +66,10 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
     }
 
+    /** Evita rajada de capturas de tela em aparelhos fracos. */
+    @Volatile
+    private var lastCaptureAtMillis: Long = 0L
+
     /** Throttle do envio de candidatos (por package, 60s). */
     private val lastCandidateSentAtByPackage = mutableMapOf<String, Long>()
 
@@ -190,12 +194,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Tela apagada ou bloqueada: nenhum card de oferta pode ser tocado.
-        // Sair antes de qualquer leitura economiza CPU/bateria em aparelhos
-        // fracos e à noite.
-        if (powerManager?.isInteractive == false) return
-        if (keyguardManager?.isKeyguardLocked == true) return
-
         val eventType = event?.eventType ?: return
         val eventPkg = event.packageName?.toString().orEmpty()
         // Eventos do proprio RodaNorte (card do semaforo, bolha, barra de
@@ -244,6 +242,10 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         }
         // Plataforma cadastrada mas desmarcada no Semáforo: também não lê.
         if (!isMonitoredNow(eventSpec.id)) return
+        // Só checa tela ligada/bloqueada quando o evento é de uma plataforma:
+        // apps comuns não pagam duas chamadas de sistema por evento.
+        if (powerManager?.isInteractive == false) return
+        if (keyguardManager?.isKeyguardLocked == true) return
         // Rajadas de CONTENT_CHANGED (mapa, cronometro, progresso) chegam
         // dezenas de vezes por segundo. Le no maximo a cada 250 ms; quando o
         // proprio evento ja traz "R$" + distancia, processa na hora, e o
@@ -328,7 +330,14 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         }
         val delay = (SETTLE_MS - (now - firstAt)).coerceAtLeast(0L)
         pendingSettleRunnables.remove(pkg)?.let { mainHandler.removeCallbacks(it) }
-        val runnable = Runnable { processSettledWindow(pkg, retry = false, eventAtMillis = firstAt) }
+        val runnable = Runnable {
+            processSettledWindow(
+                pkg,
+                retry = false,
+                cachedTexts = pendingNodeTexts[pkg],
+                eventAtMillis = firstAt
+            )
+        }
         pendingSettleRunnables[pkg] = runnable
         mainHandler.postDelayed(runnable, delay)
     }
@@ -451,12 +460,12 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             is OfferGateResult.Allowed -> {
                 val offer = gated.offer
                 perf.detectAt = System.currentTimeMillis()
-                // RápidoCar sempre mostra a perna de embarque. Se ela não veio,
-                // o card ainda está montando: relê antes de exibir/registrar.
-                // Sem isso a primeira leitura saía com embarque 0,0 km, R$/km
-                // inflado e um registro fantasma da mesma oferta.
-                if (spec.id == "rapidocar" &&
-                    offer.pickupDistanceKm <= 0.0 &&
+                // Todo card de plataforma mostra a perna de embarque. Se ela não
+                // veio, o card ainda está montando: relê antes de exibir/
+                // registrar. Vale para todas as plataformas (o RápidoCar foi o
+                // caso real: embarque 0 e total só com a viagem).
+                if (offer.pickupDistanceKm <= 0.0 &&
+                    offer.tripDistanceKm > 0.0 &&
                     retryCount < 2
                 ) {
                     val delay = if (retryCount == 0) RETRY_MS else RETRY_MS * 2L
@@ -1416,6 +1425,12 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         // ficam isoladas em ScreenshotCaptureApi30 (Android 11+).
         if (!adminCaptureAuthorizedCache) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        // Em aparelho fraco, uma captura por oferta já é caro. Se outra oferta
+        // chegar em menos de 1,5 s, mantém o primeiro print e pula o segundo;
+        // a decisão do robô não depende de print.
+        val nowCapture = System.currentTimeMillis()
+        if (nowCapture - lastCaptureAtMillis < MIN_CAPTURE_INTERVAL_MS) return
+        lastCaptureAtMillis = nowCapture
         val captureStart = System.currentTimeMillis()
         ScreenshotCaptureApi30.capture(this) { encoded, width, height ->
             if (encoded.isNullOrBlank()) return@capture
@@ -1757,6 +1772,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         const val CARD_RENDER_CHECK_MS = 1_000L
         /** Vale reusar o texto coletado no evento se ele é desta rajada. */
         const val CACHED_TEXT_TTL_MS = 750L
+        /** Intervalo mínimo entre prints de ofertas (aparelho fraco). */
+        const val MIN_CAPTURE_INTERVAL_MS = 1_500L
         const val NAVIGATION_RECENT_MS = 5 * 60 * 1000L
         const val MAPS_PACKAGE = "com.google.android.apps.maps"
         const val CANDIDATE_PREFIX = "candidate:"
