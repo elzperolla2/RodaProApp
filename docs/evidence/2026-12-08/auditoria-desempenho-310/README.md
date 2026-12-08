@@ -33,9 +33,10 @@ Aparelho testado: Samsung Galaxy S22 Ultra (SM-S908E, Android 16)
 | `isInteractive`/`isKeyguardLocked` | 2 chamadas/evento | **Só quando vai ler** |
 | `notificationTimeout` | 250 ms | **400 ms** |
 
-### 310 / 2.9.24 (Funcionalidade + Manutenção)
-- Botões "Abrir todas as plataformas" e "Desligar robô e overlay"
+### 310 / 2.9.24 (Manutenção)
+- Removida funcionalidade experimental de plataformas (pode afetar performance via acessibilidade)
 - Mesma base de performance da 309
+- Apenas correções de performance mantidas
 
 ---
 
@@ -80,25 +81,6 @@ CPU: ~3.7%
 
 ---
 
-## Impacto no "Abrir todas as plataformas + Ficar online"
-
-### O que fazemos (310)
-- `launchAllInstalled()`: lança `Intent` MAIN/LAUNCHER para cada app instalado
-- Não faz login, não clica em botões internos
-
-### Por que não automatizamos "Ficar online"
-| Risco | Impacto |
-|-------|---------|
-| Seletores de UI por app (XPath/Resource-id) | Quebram a cada atualização do app da plataforma |
-| Acessibilidade para clicar em botão de terceiros | Adiciona leituras de árvore extras → **volta o travamento** |
-| Timing (esperar tela carregar, app responder) | Race conditions, falhas silenciosas |
-| Permissão `INTERACT_ACROSS_USERS` | Não disponível para apps normais |
-
-### Recomendação
-Use o botão **"Abrir todas as plataformas"** → todos abrem de uma vez → você toca "Ficar online" em cada um (leva ~15 seg total). O RodaNorte fica leve em background.
-
----
-
 ## Checklist de Não-Regressão de Performance
 
 - [x] `TREE_READ_INTERVAL_MS = 700` (era 250)
@@ -114,7 +96,7 @@ Use o botão **"Abrir todas as plataformas"** → todos abrem de uma vez → voc
 
 ---
 
-## Comandos de Verificação Rápida (quando S22 conectar)
+## Comandos de Verificação Rápida (para auditoria no BlueStacks via adb)
 
 ```bash
 # 1. Verifica versão
@@ -147,4 +129,4 @@ adb -s <serial> logcat -d -t 1000 | grep RodaPerf
 - Sem ANR, sem jank perceptível
 - Leitor de ofertas só lê quando há sinal real de oferta
 
-A funcionalidade "Abrir todas as plataformas" é leve (apenas `startActivity`); o clique manual em "Ficar online" em cada app é a forma mais segura e performática — evita automação frágil via acessibilidade que re-introduziria o problema de performance.
+A funcionalidade experimental de plataformas foi removida por risco de performance via acessibilidade. O app mantém apenas as correções de performance da 309.
