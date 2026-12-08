@@ -12,6 +12,8 @@ import {
   canManageAdmins,
   canManageLicenses,
   canResetDriverPassword,
+  formatAppVersion,
+  inferVersionNameFromChangelog,
   normalizeAndValidateLicense,
   ownsPackage,
 } from '../shared/rodapro.ts';
@@ -42,6 +44,16 @@ import {
 import { backupNow, loadReleaseApk, saveReleaseApk } from './backup.ts';
 import { evaluateEnroute, routeAddresses, routeBetween, searchAddress } from './geo.ts';
 import { extractOfferWithAi, NVIDIA_MODEL } from './nvidiaAi.ts';
+import {
+  logError,
+  logInfo,
+  readRecentLogs,
+  requestLogger,
+  retentionDays,
+  safeRequestPath,
+  tagRequestActor,
+  type LogLevel,
+} from './logger.ts';
 
 interface AdminRequest extends Request {
   admin?: AdminSessionPayload;
@@ -344,6 +356,10 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
+  // Correlação + log de acesso estruturado (JSONL em data/logs). Fica antes de
+  // tudo para registrar até requisições bloqueadas por HTTPS/CORS/CSRF.
+  app.use(requestLogger());
+
   const isProduction = process.env.NODE_ENV === 'production';
   const forceHttps = isProduction || process.env.FORCE_HTTPS === 'true';
   const allowedOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
@@ -391,9 +407,9 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       "frame-ancestors 'none'",
       "object-src 'none'",
       `script-src 'self'${isProduction ? '' : " 'unsafe-inline' 'unsafe-eval'"}`,
-      "style-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "img-src 'self' data: blob:",
-      "font-src 'self' data:",
+      "font-src 'self' data: https://fonts.gstatic.com",
       `connect-src 'self'${isProduction ? '' : ' ws: wss:'}`,
       "form-action 'self'",
     ];
@@ -434,6 +450,21 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
   app.use(express.json({ limit: '45mb' }));
 
   const loginLimiter = createRateLimiter(20, 5 * 60_000);
+
+  /**
+   * Inteiro de query string com limites. `Number('abc')` vira NaN e, sem esta
+   * proteção, o NaN chegava ao SQLite (LIMIT/OFFSET) e derrubava a rota com 500.
+   */
+  function queryInt(value: unknown, fallback: number, min: number, max: number): number {
+    const raw = Number(value);
+    if (!Number.isFinite(raw)) return fallback;
+    return Math.min(max, Math.max(min, Math.floor(raw)));
+  }
+
+  /** Mesma proteção para corpo JSON (evita NaN chegando ao SQLite). */
+  function bodyInt(value: unknown, fallback: number, min: number, max: number): number {
+    return queryInt(value, fallback, min, max);
+  }
   const v1Limiter = createRateLimiter(240, 60_000);
   const authLimiter = createRateLimiter(20, 5 * 60_000);
 
@@ -542,6 +573,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       return res.status(401).json({ error: 'Sessão administrativa expirada ou ausente.' });
     }
     req.admin = session;
+    tagRequestActor(res, { id: session.sub, name: session.username, role: session.role });
     return next();
   }
 
@@ -567,6 +599,11 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       return res.status(401).json({ error: 'Token Ed25519 inválido ou expirado.' });
     }
     req.appUser = payload;
+    tagRequestActor(res, {
+      id: payload.sub,
+      name: `app:${payload.sub.slice(0, 8)}`,
+      role: `app_${payload.portalType.toLowerCase()}`,
+    });
     return next();
   }
 
@@ -1218,8 +1255,8 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     requireAdmin,
     requireAdminPermission((r) => canAccessSection(r, 'drivers')),
     (req, res) => {
-      const page = Math.max(1, Number(req.query.page || 1));
-      const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize || 25)));
+      const page = queryInt(req.query.page, 1, 1, 1_000_000);
+      const pageSize = queryInt(req.query.pageSize, 25, 1, 100);
       const offset = (page - 1) * pageSize;
 
       const where: string[] = ['1=1'];
@@ -1729,8 +1766,8 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     requireAdminPermission(canManageLicenses),
     (req: AdminRequest, res) => {
       refreshExpiredLicenses();
-      const page = Math.max(1, Number(req.query.page || 1));
-      const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize || 25)));
+      const page = queryInt(req.query.page, 1, 1, 1_000_000);
+      const pageSize = queryInt(req.query.pageSize, 25, 1, 100);
       const offset = (page - 1) * pageSize;
 
       const where: string[] = ['1=1'];
@@ -1818,7 +1855,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         durationDays = Math.floor(customDays);
       }
 
-      const seats = Math.max(1, Math.min(20, Number(req.body?.seats || 1)));
+      const seats = bodyInt(req.body?.seats, 1, 1, 20);
       const machineId = req.body?.machineId ? String(req.body.machineId).trim() : '';
       const clientName = req.body?.clientName ? String(req.body.clientName).trim() : null;
       const clientPhone = req.body?.clientPhone ? String(req.body.clientPhone).trim() : null;
@@ -1918,13 +1955,13 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     verifyCsrf,
     requireAdminPermission(canManageLicenses),
     (req: AdminRequest, res) => {
-      const count = Math.max(1, Math.min(100, Number(req.body?.count || 5)));
+      const count = bodyInt(req.body?.count, 5, 1, 100);
       const plan = String(req.body?.plan || 'monthly');
       const planMeta = LICENSE_PLANS.find((p) => p.id === plan);
       if (!planMeta) return res.status(400).json({ error: 'Plano inválido.' });
 
       const durationDays =
-        plan === 'custom' ? Math.max(1, Number(req.body?.durationDays || 30)) : planMeta.days;
+        plan === 'custom' ? bodyInt(req.body?.durationDays, 30, 1, 3650) : planMeta.days;
       const priceBrl =
         req.body?.priceBrl !== undefined && req.body?.priceBrl !== ''
           ? Number(req.body.priceBrl)
@@ -2240,7 +2277,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       const clientName = cleanText(req.body?.clientName, 120) || 'Motorista Teste';
       const clientPhone = normalizePhone(req.body?.phone ?? req.body?.clientPhone) || null;
       const clientEmail = cleanText(req.body?.email ?? req.body?.clientEmail, 254).toLowerCase() || null;
-      const seats = Math.max(1, Math.min(10, Number(req.body?.seats || 1)));
+      const seats = bodyInt(req.body?.seats, 1, 1, 10);
       const priceBrl = Number(req.body?.priceBrl || 0);
       const robotEnabled = req.body?.robotEnabled === false ? 0 : 1;
 
@@ -2602,7 +2639,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       const driverId = req.query.driverId && req.query.driverId !== 'all' ? String(req.query.driverId) : null;
       const deviceCode = req.query.deviceCode ? String(req.query.deviceCode) : null;
       const platformId = req.query.platformId && req.query.platformId !== 'all' ? String(req.query.platformId) : null;
-      const limit = Math.min(500, Math.max(10, Number(req.query.limit || 500)));
+      const limit = queryInt(req.query.limit, 500, 10, 500);
 
       const platforms = db.prepare('SELECT * FROM platforms ORDER BY name ASC').all() as Array<{
         id: string;
@@ -2656,8 +2693,8 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       const whereSql = where.join(' AND ');
 
       if (req.query.flat === '1') {
-        const page = Math.max(1, Number(req.query.page || 1));
-        const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize || 25)));
+        const page = queryInt(req.query.page, 1, 1, 1_000_000);
+        const pageSize = queryInt(req.query.pageSize, 25, 1, 100);
         const offset = (page - 1) * pageSize;
 
         const total = (
@@ -2964,8 +3001,8 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     verifyCsrf,
     requireAdminPermission((r) => canAccessSection(r, 'offers')),
     (req: AdminRequest, res) => {
-      const retentionDays = Math.max(1, Math.min(365, Number(req.body?.retentionDays || 7)));
-      const maxPerDevice = Math.max(5, Math.min(1000, Number(req.body?.maxPerDevice || 100)));
+      const retentionDays = bodyInt(req.body?.retentionDays, 7, 1, 365);
+      const maxPerDevice = bodyInt(req.body?.maxPerDevice, 100, 5, 1000);
       const nowIso = new Date().toISOString();
       const actor = req.admin!.sub !== 'env-super' ? req.admin!.sub : null;
 
@@ -3554,9 +3591,16 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     requireAdminPermission((r) => canAccessSection(r, 'app-config')),
     (_req, res) => {
       const config = getAppConfigMap(db);
-      const releases = db
-        .prepare('SELECT * FROM app_releases ORDER BY version DESC')
-        .all();
+      const releases = (
+        db.prepare('SELECT * FROM app_releases ORDER BY version DESC').all() as Array<{
+          version: number;
+          changelog: string | null;
+        }>
+      ).map((release) => ({
+        ...release,
+        version_name:
+          inferVersionNameFromChangelog(release.changelog) ?? formatAppVersion(release.version),
+      }));
       res.json({ config, releases });
     }
   );
@@ -4095,8 +4139,12 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     requireAdmin,
     requireAdminPermission((r) => canAccessSection(r, 'logs')),
     (req, res) => {
-      const page = Math.max(1, Number(req.query.page || 1));
-      const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize || 25)));
+      const rawPage = Number(req.query.page || 1);
+      const rawPageSize = Number(req.query.pageSize || 25);
+      const page = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
+      const pageSize = Number.isFinite(rawPageSize)
+        ? Math.min(100, Math.max(1, Math.floor(rawPageSize)))
+        : 25;
       const offset = (page - 1) * pageSize;
 
       const where: string[] = ['1=1'];
@@ -4139,6 +4187,32 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         .all(...params, pageSize, offset);
 
       res.json({ items, total, page, pageSize });
+    }
+  );
+
+  // -------------------------------------------------------------------------
+  // LOGS DE SERVIDOR (runtime): leitura dos arquivos JSONL de data/logs.
+  // Complementa a auditoria do banco (panel_logs), que registra mutações.
+  // -------------------------------------------------------------------------
+  app.get(
+    '/api/admin/logs/server',
+    requireAdmin,
+    requireAdminPermission((r) => canAccessSection(r, 'logs')),
+    (req: AdminRequest, res) => {
+      const rawLevel = String(req.query.level || 'all').toLowerCase();
+      const level: LogLevel | 'all' =
+        rawLevel === 'error' || rawLevel === 'warn' || rawLevel === 'info' ? rawLevel : 'all';
+      const result = readRecentLogs({
+        level,
+        limit: Number(req.query.limit || 200),
+        sinceMinutes: Number(req.query.sinceMinutes || 24 * 60),
+        text: String(req.query.q || ''),
+      });
+      res.json({
+        ...result,
+        generatedAt: new Date().toISOString(),
+        retentionDays: retentionDays(),
+      });
     }
   );
 
@@ -5139,8 +5213,8 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     requireAdmin,
     requireAdminPermission((role) => canAccessSection(role, 'captures')),
     (req: AdminRequest, res) => {
-      const page = Math.max(1, Number(req.query.page || 1));
-      const pageSize = Math.min(300, Math.max(1, Number(req.query.pageSize || 60)));
+      const page = queryInt(req.query.page, 1, 1, 1_000_000);
+      const pageSize = queryInt(req.query.pageSize, 60, 1, 300);
       const offset = (page - 1) * pageSize;
       const where: string[] = ['1=1'];
       const params: Array<string | number> = [];
@@ -6180,7 +6254,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         canAccessSection(r, 'dashboard')
     ),
     (req: AdminRequest, res) => {
-      const limit = Math.min(5000, Math.max(1, Number(req.query.limit || 2000)));
+      const limit = queryInt(req.query.limit, 2000, 1, 5000);
       const items = db
         .prepare(
           `SELECT r.id, r.local_id, r.captured_at, r.created_at, r.platform, r.gross_amount,
@@ -6427,6 +6501,9 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     if (!latest) return res.status(404).json({ error: 'Nenhuma release publicada.' });
     res.json({
       version: latest.version,
+      versionName:
+        inferVersionNameFromChangelog(latest.changelog) ??
+        formatAppVersion(latest.version),
       fileName: latest.file_name,
       sizeBytes: latest.size_bytes,
       sha256: latest.sha256,
@@ -6489,11 +6566,43 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
   // Error handler genérico (ultimo recurso): nunca vaza stack traces internos
   // nem detalhes do banco para o cliente.
   // =========================================================================
-  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    console.error('[error]', err instanceof Error ? err.stack || err.message : String(err));
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    const errorName = err instanceof Error ? err.name : 'UnknownError';
+    const errorMessage = err instanceof Error ? err.message : String(err);
+    const stack = err instanceof Error ? err.stack || err.message : String(err);
+    const { path: safePath } = safeRequestPath(req.originalUrl || req.url);
+    logError('http.unhandled_error', {
+      requestId: req.requestId,
+      method: req.method,
+      path: safePath,
+      errorName,
+      errorMessage,
+      stack,
+      actor: res.locals.actorName || 'anon',
+    });
+    try {
+      logAuditEvent(db, {
+        actorId: res.locals.actorId ?? null,
+        actorName: res.locals.actorName ?? 'Sistema',
+        actorRole: res.locals.actorRole ?? 'system',
+        action: 'server.error',
+        flag: 'ERROR',
+        meta: {
+          requestId: req.requestId,
+          method: req.method,
+          path: safePath,
+          errorName,
+          errorMessage: errorMessage.slice(0, 300),
+        },
+      });
+    } catch {
+      // Falha ao auditar não pode esconder a resposta de erro original.
+    }
+    if (res.headersSent) return;
     res.status(500).json({
       error: 'INTERNAL_ERROR',
       message: 'Erro interno do servidor. Tente novamente mais tarde.',
+      requestId: req.requestId,
     });
   });
 
@@ -6502,6 +6611,12 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
   if (options.notFound !== false) {
     app.use(notFoundHandler);
   }
+
+  logInfo('app.created', {
+    environment: isProduction ? 'production' : 'development',
+    forceHttps,
+    allowedOrigins: allowedOrigins.length,
+  });
 
   return app;
 }

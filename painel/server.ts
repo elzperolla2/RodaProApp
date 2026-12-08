@@ -6,10 +6,35 @@ import { createServer as createViteServer } from 'vite';
 import { createApp, notFoundHandler } from './server/app.ts';
 import { restoreDatabaseIfNeeded, startAutoBackup } from './server/backup.ts';
 import { createDatabase, ensureServerSecrets, getDatabasePath } from './server/db.ts';
+import { logError, logInfo, logWarn, pruneOldLogs } from './server/logger.ts';
 import { seedDatabaseIfEmpty } from './server/seed.ts';
+
+// Falhas fora do ciclo de requisição (promessas soltas, exceções de runtime)
+// precisam aparecer no log do servidor antes de o processo morrer.
+process.on('uncaughtException', (err) => {
+  logError('process.uncaught_exception', {
+    errorName: err?.name,
+    errorMessage: err?.message,
+    stack: err?.stack,
+  });
+  setTimeout(() => process.exit(1), 150);
+});
+
+process.on('unhandledRejection', (reason) => {
+  const err = reason instanceof Error ? reason : new Error(String(reason));
+  logWarn('process.unhandled_rejection', { errorName: err.name, errorMessage: err.message });
+});
 
 async function startServer() {
   const dbPath = getDatabasePath();
+
+  const removedLogs = pruneOldLogs();
+  setInterval(() => pruneOldLogs(), 6 * 3600_000).unref();
+  logInfo('server.start', {
+    node: process.version,
+    environment: process.env.NODE_ENV || 'development',
+    logsPruned: removedLogs,
+  });
 
   // Restaura o snapshot mais recente (hospedagens efemeras perdem o disco ao reiniciar).
   await restoreDatabaseIfNeeded(dbPath);

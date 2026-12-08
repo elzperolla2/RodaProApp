@@ -237,7 +237,7 @@ export function LoginPage({ onSuccess }: { onSuccess: (user: AuthUser) => void }
           <Download className="w-4 h-4" />
           <span>
             Baixar app Android (APK
-            {latestRelease ? ` ${formatAppVersion(latestRelease.version)}` : ''})
+            {latestRelease ? ` ${formatAppVersion(latestRelease.version, latestRelease.versionName)}` : ''})
           </span>
         </a>
       </div>

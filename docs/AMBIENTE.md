@@ -57,6 +57,8 @@ Copie de `painel/.env.example`. Nunca versione o `.env`.
 | `LICENSE_SEAL_KEY` | recomendada | Chave (hex de 32 bytes ou passphrase) para selar licenças com AES-256-GCM |
 | `ED25519_PRIVATE_KEY_PEM` | recomendada | Chave privada Ed25519 (PEM) para assinar tokens do app; sem ela, o servidor gera e persiste um par |
 | `RODAPRO_DATA_DIR` | não | Diretório de dados (SQLite + uploads) |
+| `RODAPRO_LOG_DIR` | não | Diretório dos logs JSONL do servidor (padrão `painel/data/logs`) |
+| `LOG_RETENTION_DAYS` | não | Retenção dos logs em dias (padrão `14`, mínimo `1`, máximo `365`) |
 | `BACKUP_DATABASE_URL` | não | Connection string do pooler do Supabase (Postgres) para backup/restore do SQLite e APKs |
 | `RESTORE_ON_BOOT` | não | `true` restaura o snapshot mais recente do Supabase ao iniciar |
 | `BACKUP_INTERVAL_SECONDS` | não | Intervalo do snapshot automático (padrão `60`) |
@@ -72,7 +74,7 @@ cd painel
 npm install
 npm run dev      # Express + Vite em http://localhost:3000
 npm run tunnel   # painel + túnel Cloudflare para testar no celular
-npm test         # tsx --test tests/rodapro.test.ts
+npm test         # tsx --test tests/rodapro.test.ts tests/nav.test.ts
 npm run lint     # tsc --noEmit
 npm run build    # vite build -> dist/
 npm start        # produção
@@ -95,6 +97,19 @@ npm run db:reset # apaga o SQLite local (pede confirmação)
 - **Credenciais:** a connection string fica apenas em `painel/.env` (ignorado pelo Git). Nunca
   commite esse arquivo. Para rotacionar, altere a senha de `rodapro_backup` no Supabase e atualize
   o `.env`.
+
+### Logs do servidor
+
+- **Formato:** um JSON por linha (`JSONL`) em `painel/data/logs/server-AAAA-MM-DD.jsonl`.
+- **Retenção:** 14 dias por padrão; a poda roda no boot e a cada 6 horas.
+- **Rotação:** ao passar de 8 MB, o arquivo do dia é renomeado com timestamp.
+- **Conteúdo:** método, rota, status, duração, ator, papel, IP e `requestId`. Parâmetros de query
+  aparecem apenas pelo nome; senha, token, cookie, chave e corpo de requisição nunca são gravados.
+- **Leitura:** **Governança → Auditoria → Servidor** ou `GET /api/admin/logs/server` (ver
+  `docs/API.md`).
+- **Configuração:** `RODAPRO_LOG_DIR` muda o diretório e `LOG_RETENTION_DAYS` a retenção.
+- `painel/data/logs/` é ignorado pelo Git, como todo `painel/data/`. Os testes usam um diretório
+  temporário próprio (`painel/data/logs-test/`) e não misturam linhas com os logs reais.
 
 ## Túnel local (testar o app fora da rede)
 

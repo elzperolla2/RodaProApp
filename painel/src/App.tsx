@@ -17,21 +17,21 @@ import { MuralPage } from './pages/MuralPage';
 import { FinanceiroPage } from './pages/FinanceiroPage';
 import { AdminsPage } from './pages/AdminsPage';
 import { LogsPage } from './pages/LogsPage';
+import { ShiftHistoryPage } from './pages/ShiftHistoryPage';
+import { allNavLeaves } from './lib/nav';
 
-const VALID_SECTIONS: NavSection[] = [
+// A ordem de navegação vem de `lib/nav.ts` para que menu, URL e fallback de
+// permissão nunca fiquem dessincronizados (a página de Turnos já existia, mas
+// estava fora do roteador e do menu).
+const VALID_SECTIONS: NavSection[] = allNavLeaves().map((leaf) => leaf.id);
+const FALLBACK_SECTIONS: NavSection[] = [
   'dashboard',
   'drivers',
-  'licenses',
-  'platforms',
-  'offers',
-  'rides-data',
   'devices',
-  'captures',
-  'app-config',
-  'mural',
+  'offers',
+  'licenses',
   'financeiro',
-  'admins',
-  'logs',
+  'mural',
 ];
 
 function getSectionFromUrl(role?: AuthUser['role']): NavSection {
@@ -40,7 +40,11 @@ function getSectionFromUrl(role?: AuthUser['role']): NavSection {
     if (!role || canAccessSection(role, path)) return path;
   }
   if (role && !canAccessSection(role, 'dashboard')) {
-    return VALID_SECTIONS.find((s) => canAccessSection(role, s)) || 'licenses';
+    return (
+      FALLBACK_SECTIONS.find((section) => canAccessSection(role, section)) ||
+      VALID_SECTIONS.find((section) => canAccessSection(role, section)) ||
+      'licenses'
+    );
   }
   return 'dashboard';
 }
@@ -198,6 +202,7 @@ export default function App() {
         {section === 'app-config' && <AppConfigPage onToast={pushToast} />}
         {section === 'mural' && <MuralPage onToast={pushToast} />}
         {section === 'financeiro' && <FinanceiroPage onToast={pushToast} />}
+        {section === 'shift-history' && <ShiftHistoryPage onToast={pushToast} />}
         {section === 'admins' && <AdminsPage onToast={pushToast} />}
         {section === 'logs' && <LogsPage onToast={pushToast} />}
       </ShellLayout>

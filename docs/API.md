@@ -60,7 +60,7 @@ chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `h
 
 | Método | Rota | Descrição |
 |---|---|---|
-| GET | `/app/latest` | Metadados da última versão (`versionCode`, URL, SHA-256) |
+| GET | `/app/latest` | Metadados da última versão (`versionCode`, `versionName`, URL, SHA-256) |
 | GET | `/app/latest.apk` | Download do APK publicado |
 | GET | `/download/apk` | Atalho de download usada pelo painel |
 
@@ -126,6 +126,52 @@ heartbeat, então o desbloqueio feito no painel é aplicado automaticamente.
 1. O build é publicado no painel (upload de release).
 2. O app consulta `/api/v1/app/latest`, compara `versionCode` e baixa o APK.
 3. O download é validado por SHA-256 antes de abrir o instalador (`FileProvider`).
+
+O nome de exibição (`versionName`, ex.: `2.9.20`) é inferido do início do changelog da release;
+sem changelog versionado, cai na faixa do `versionCode` (251–285 → `2.8.x`, 286+ → `2.9.x`).
+
+## Auditoria e logs
+
+A tela **Governança → Auditoria** tem duas fontes complementares, ambas exigindo a permissão
+da seção `logs`.
+
+### Auditoria do banco (`GET /api/admin/logs`)
+
+Mutações administrativas persistidas em `panel_logs`.
+
+| Parâmetro | Padrão | Descrição |
+|---|---|---|
+| `page` / `pageSize` | `1` / `25` | Paginação (máximo 100); valores inválidos caem no padrão |
+| `actor` | — | Filtra pelo nome do ator (LIKE) |
+| `action` | — | Filtra pela ação (LIKE), ex.: `driver.update` |
+| `from` / `to` | — | Data ISO (`YYYY-MM-DD`); `to` inclui o dia inteiro |
+
+Resposta: `{ items, total, page, pageSize }`.
+
+### Logs do servidor (`GET /api/admin/logs/server`)
+
+Lê os arquivos JSONL de runtime (`server-YYYY-MM-DD.jsonl`), do mais novo para o mais antigo.
+
+| Parâmetro | Padrão | Descrição |
+|---|---|---|
+| `level` | `all` | `info`, `warn`, `error` ou `all` |
+| `q` | — | Busca em evento, mensagem, rota, ator e `requestId` |
+| `sinceMinutes` | `1440` (24 h) | Janela máxima de 7 dias |
+| `limit` | `200` | Máximo de 500 linhas |
+
+Resposta: `{ items, files, truncated, generatedAt, retentionDays }`.
+
+Cada linha é um JSON independente:
+
+```json
+{"ts":"2026-12-08T05:37:04.152Z","level":"info","event":"http.request","requestId":"a1b2c3d4","method":"GET","path":"/api/v1/health","queryKeys":[],"status":200,"durationMs":4.1,"actor":"anon","ip":"127.0.0.1","bytes":80}
+```
+
+- Eventos: `http.request`, `http.slow` (acima de 1 s), `http.unhandled_error`, `server.start`,
+  `app.created` e `server.error` (falha não tratada também registrada na auditoria do banco).
+- `queryKeys` guarda apenas os **nomes** dos parâmetros, nunca os valores; corpo, senha, token,
+  cookie e chave são omitidos ou marcados como `[redacted]`.
+- Toda resposta traz `X-Request-Id` para correlacionar a linha de log com o erro mostrado na tela.
 
 ## Divergência conhecida (ação necessária)
 

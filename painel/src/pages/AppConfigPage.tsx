@@ -13,6 +13,7 @@ import { StatusLabel } from '../components/ui';
 
 interface ReleaseRow {
   version: number;
+  version_name?: string;
   file_name: string;
   size_bytes: number;
   sha256: string;
@@ -472,7 +473,7 @@ export function AppConfigPage({
             <Download className="w-3.5 h-3.5" />
             <span>
               Baixar APK
-              {latestRelease ? ` ${formatAppVersion(latestRelease.version)}` : ''}
+              {latestRelease ? ` ${formatAppVersion(latestRelease.version, latestRelease.versionName)}` : ''}
             </span>
           </a>
         </div>
@@ -558,7 +559,11 @@ export function AppConfigPage({
               {releases.map((rel) => (
                 <tr key={rel.version}>
                   <td className="py-2.5 pr-4 font-mono font-semibold text-[#ffd23f]">
-                    v{rel.version} {rel.mandatory ? '· obrigatória' : ''}
+                    v{rel.version}
+                    {rel.version_name ? (
+                      <span className="text-[#8b93b0] font-normal"> · {rel.version_name}</span>
+                    ) : null}{' '}
+                    {rel.mandatory ? '· obrigatória' : ''}
                   </td>
                   <td className="py-2.5 pr-4 font-mono text-[#e6ebff]">{rel.file_name}</td>
                   <td className="py-2.5 pr-4 font-mono text-[#8b93b0]">

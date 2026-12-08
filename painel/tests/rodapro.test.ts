@@ -13,9 +13,23 @@ import {
   canDeleteLicense,
   canManageAdmins,
   evaluateOfferGates,
+  formatAppVersion,
+  inferVersionNameFromChangelog,
   normalizeAndValidateLicense,
   ownsPackage,
 } from '../shared/rodapro.ts';
+
+// Os testes não podem poluir os logs reais do painel (painel/data/logs).
+// Um diretório por execução mantém a leitura de logs isolada e é removido no fim.
+const TEST_LOG_DIR = path.join(process.cwd(), 'data', 'logs-test', `run-${process.pid}-${Date.now()}`);
+process.env.RODAPRO_LOG_DIR = TEST_LOG_DIR;
+test.after(() => {
+  try {
+    fs.rmSync(TEST_LOG_DIR, { recursive: true, force: true });
+  } catch {
+    // limpeza best-effort
+  }
+});
 
 test('Chave Crockford Base32: geração, normalização, substituição e transposição', () => {
   const { rawKey, keyPrefix, keySealed } = generateLicenseKey();
@@ -98,6 +112,28 @@ test('Cálculo de rentabilidade, regra de tempo 30km/h e 3 portões', () => {
     evaluateOfferGates('R$ 22,50 | 7,4 km | Aceitar', { hardLocked: true }).gateFailed,
     'hard_lock'
   );
+});
+
+test('Versão de exibição do app: faixas 2.8.x/2.9.x e nome vindo do changelog', () => {
+  // VersionCodes reais já publicados (fonte: changelog do banco).
+  assert.equal(formatAppVersion(204), '2.0.4');
+  assert.equal(formatAppVersion(251), '2.8.0');
+  assert.equal(formatAppVersion(255), '2.8.4');
+  assert.equal(formatAppVersion(285), '2.8.34');
+  assert.equal(formatAppVersion(286), '2.9.0');
+  assert.equal(formatAppVersion(294), '2.9.8');
+  assert.equal(formatAppVersion(306), '2.9.20');
+
+  // O changelog é a fonte mais forte quando a faixa mudar (ex.: 2.10).
+  assert.equal(formatAppVersion(400, '2.10.0'), '2.10.0');
+  assert.equal(formatAppVersion(400, 'v2.10.0'), '2.10.0');
+  assert.equal(formatAppVersion(400, 'inválido'), '2.9.114');
+  assert.equal(formatAppVersion(0), '—');
+
+  assert.equal(inferVersionNameFromChangelog('2.9.20: correcao do modulo'), '2.9.20');
+  assert.equal(inferVersionNameFromChangelog('v2.9.19 - notificacao'), '2.9.19');
+  assert.equal(inferVersionNameFromChangelog('Ajuste sem versão'), null);
+  assert.equal(inferVersionNameFromChangelog(null), null);
 });
 
 test('ownsPackage e matriz RBAC', () => {
@@ -189,6 +225,44 @@ test('API End-to-End: Bootstrap, RBAC, Licenças, Sync Idempotente, Isolamento e
       headers: { Cookie: opCookie },
     });
     assert.equal(opTryLicenses.status, 403);
+
+    // 2.1 Logs de servidor: acesso com permissão, filtro por nível e RBAC.
+    // O handler de acesso grava no evento "finish"; pequena espera evita
+    // depender do instante exato em que o socket é liberado.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    const logsRes = await fetch(`${baseUrl}/api/admin/logs/server?limit=100&sinceMinutes=60`, {
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(logsRes.status, 200);
+    assert.ok(logsRes.headers.get('x-request-id'));
+    const logsBody = (await logsRes.json()) as {
+      items: Array<{ event: string; level: string }>;
+      retentionDays: number;
+    };
+    assert.ok(logsBody.items.some((entry) => entry.event === 'http.request'));
+    assert.ok(logsBody.retentionDays >= 1);
+
+    const warnOnly = await fetch(
+      `${baseUrl}/api/admin/logs/server?limit=100&sinceMinutes=60&level=warn`,
+      { headers: { Cookie: cookieHeader } }
+    );
+    assert.equal(warnOnly.status, 200);
+    const warnBody = (await warnOnly.json()) as { items: Array<{ level: string }> };
+    assert.ok(warnBody.items.every((entry) => entry.level === 'warn'));
+
+    const opLogs = await fetch(`${baseUrl}/api/admin/logs/server`, {
+      headers: { Cookie: opCookie },
+    });
+    assert.equal(opLogs.status, 403);
+
+    // Paginação inválida não pode derrubar a rota com 500.
+    const badPaging = await fetch(`${baseUrl}/api/admin/logs?page=abc&pageSize=xyz`, {
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(badPaging.status, 200);
+    const badPagingBody = (await badPaging.json()) as { page: number; pageSize: number };
+    assert.equal(badPagingBody.page, 1);
+    assert.equal(badPagingBody.pageSize, 25);
 
     // 3. Super cria chave de licença -> ativa no HWID 1 -> bloqueia HWID 2 (DEVICE_MISMATCH)
     const createLic = await fetch(`${baseUrl}/api/admin/licenses`, {
@@ -1358,6 +1432,13 @@ test('Release sem APK e recusada e release publicada pode ser excluida', async (
       }),
     });
     assert.equal(published.status, 201);
+
+    // Metadados públicos: versionName não pode sair como "2.8.55" (bug antigo).
+    const latestMeta = await fetch(`${baseUrl}/api/v1/app/latest`);
+    assert.equal(latestMeta.status, 200);
+    const latestBody = (await latestMeta.json()) as { version: number; versionName: string };
+    assert.equal(latestBody.version, 300);
+    assert.equal(latestBody.versionName, '2.9.14');
 
     const removed = await fetch(`${baseUrl}/api/admin/releases/300`, {
       method: 'DELETE',

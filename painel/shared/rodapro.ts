@@ -428,6 +428,33 @@ export function formatBRL(value: number | null | undefined): string {
   }).format(Number.isFinite(num) ? num : 0);
 }
 
+/**
+ * Nome de exibição do app a partir do versionCode.
+ *
+ * O esquema mudou ao longo do projeto: 251–285 = 2.8.x e 286+ = 2.9.x.
+ * Quando o changelog começa com "2.9.20: ..." essa é a fonte mais confiável
+ * (use `inferVersionNameFromChangelog`), porque acompanha mudanças de faixa.
+ */
+export function formatAppVersion(version: number, versionName?: string | null): string {
+  const named = String(versionName || '')
+    .trim()
+    .replace(/^v/i, '');
+  if (/^\d+\.\d+\.\d+$/.test(named)) return named;
+  if (!Number.isFinite(version) || version <= 0) return '—';
+  if (version >= 286) return `2.9.${version - 286}`;
+  if (version >= 251) return `2.8.${version - 251}`;
+  const major = Math.floor(version / 100);
+  const minor = Math.floor((version % 100) / 10);
+  const patch = version % 10;
+  return `${major}.${minor}.${patch}`;
+}
+
+/** Lê "2.9.20: ..." (ou "v2.9.20 ...") do começo do changelog. */
+export function inferVersionNameFromChangelog(changelog: string | null | undefined): string | null {
+  const match = String(changelog || '').match(/^\s*v?(\d+\.\d+\.\d+)\b/);
+  return match ? match[1] : null;
+}
+
 export function formatNumberBR(value: number | null | undefined, decimals = 2): string {
   const num = Number(value ?? 0);
   return new Intl.NumberFormat('pt-BR', {

@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
+import { formatAppVersion as formatAppVersionShared } from '../../shared/rodapro';
 
 export type LatestRelease = {
   version: number;
+  /** Nome de exibição (ex.: "2.9.20"). Vem do changelog; opcional em APIs antigas. */
+  versionName?: string;
   fileName: string;
   sizeBytes: number;
   sha256: string;
@@ -10,13 +13,9 @@ export type LatestRelease = {
   publishedAt: string;
 };
 
-/** 251 -> "2.8.0"; 255 -> "2.8.4"; 206 -> "2.0.6" (mesmo padrão do versionName do app). */
-export function formatAppVersion(version: number): string {
-  if (version >= 251) return `2.8.${version - 251}`;
-  const major = Math.floor(version / 100);
-  const minor = Math.floor((version % 100) / 10);
-  const patch = version % 10;
-  return `${major}.${minor}.${patch}`;
+/** Mantém compatibilidade: delega ao domínio compartilhado (fonte única). */
+export function formatAppVersion(version: number, versionName?: string | null): string {
+  return formatAppVersionShared(version, versionName);
 }
 
 /**
