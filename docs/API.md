@@ -56,12 +56,17 @@ chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `h
 | POST | `/geo/plan` | Planejamento de rota |
 | POST | `/geo/enroute` | Verifica se um ponto está no caminho |
 
+Se todos os provedores de geocodificação/rota falharem (rede externa indisponível), as rotas
+`/geo/search`, `/geo/address-route` e `/geo/plan` devolvem **503**
+`{ error: "GEO_INDISPONIVEL" }` em vez de tratar a falha como “endereço não encontrado”. O app deve
+oferecer nova tentativa; cache local continua válido.
+
 ### Distribuição do app
 
 | Método | Rota | Descrição |
 |---|---|---|
 | GET | `/app/latest` | Metadados da última versão (`versionCode`, `versionName`, URL, SHA-256) |
-| GET | `/app/latest.apk` | Download do APK publicado |
+| GET | `/app/latest.apk` | Download do APK publicado; devolve **503** se o arquivo sumiu do disco e não pôde ser restaurado do backup |
 | GET | `/download/apk` | Atalho de download usada pelo painel |
 
 ## Rotas do painel (`/api/admin`)

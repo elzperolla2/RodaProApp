@@ -37,7 +37,24 @@ async function startServer() {
   });
 
   // Restaura o snapshot mais recente (hospedagens efemeras perdem o disco ao reiniciar).
-  await restoreDatabaseIfNeeded(dbPath);
+  const restore = await restoreDatabaseIfNeeded(dbPath);
+  if (restore.status === 'failed' || restore.status === 'timeout') {
+    logError('backup.restore_failed', {
+      status: restore.status,
+      error: restore.status === 'failed' ? restore.error : 'timeout',
+    });
+    // Nunca sobe com banco vazio quando o snapshot pode existir: o primeiro
+    // backup automatico sobrescreveria o ultimo estado bom no Supabase.
+    throw new Error(
+      `Restauração do backup falhou (${restore.status}). O servidor não iniciou para ` +
+        'não sobrescrever o snapshot remoto. Verifique BACKUP_DATABASE_URL/rede e tente novamente.'
+    );
+  }
+  if (restore.status === 'restored') {
+    logInfo('backup.restored', { bytes: restore.bytes });
+  } else if (restore.status === 'no_snapshot') {
+    logInfo('backup.no_snapshot');
+  }
 
   const db = createDatabase(dbPath);
   ensureServerSecrets(db);

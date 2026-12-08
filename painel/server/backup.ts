@@ -60,36 +60,54 @@ function removeSqliteSidecars(basePath: string) {
   }
 }
 
-/** Restaura o snapshot do Supabase no caminho local, se habilitado. */
-export async function restoreDatabaseIfNeeded(dbPath: string): Promise<void> {
-  if (!isBackupEnabled()) return;
+export type RestoreResult =
+  | { status: 'disabled' }
+  | { status: 'no_snapshot' }
+  | { status: 'restored'; bytes: number }
+  | { status: 'failed'; error: string }
+  | { status: 'timeout' };
+
+export type BackupResult =
+  | { ok: true; bytes: number }
+  | { ok: false; reason: 'disabled' | 'running' | 'error'; error?: string };
+
+/**
+ * Restaura o snapshot do Supabase no caminho local, se habilitado.
+ *
+ * O resultado precisa ser discriminado: uma falha de rede/TLS nao pode ser
+ * confundida com "nao existe snapshot". Quem chama decide se aborta o boot,
+ * justamente para nao criar um banco vazio e sobrescrever o ultimo snapshot
+ * bom no primeiro backup automatico.
+ */
+export async function restoreDatabaseIfNeeded(dbPath: string): Promise<RestoreResult> {
+  if (!isBackupEnabled()) return { status: 'disabled' };
   const restoreOnBoot = (process.env.RESTORE_ON_BOOT || '').trim().toLowerCase();
-  if (!['1', 'true', 'yes', 'on'].includes(restoreOnBoot)) return;
+  if (!['1', 'true', 'yes', 'on'].includes(restoreOnBoot)) return { status: 'disabled' };
 
   let cancelled = false;
   const hardTimeoutMs = Math.max(
     10_000,
     Number(process.env.BACKUP_RESTORE_TIMEOUT_MS || 25_000)
   );
-  const timeout = new Promise<void>((resolve) => {
+  const timeout = new Promise<RestoreResult>((resolve) => {
     const t = setTimeout(() => {
       cancelled = true;
-      resolve();
+      resolve({ status: 'timeout' });
     }, hardTimeoutMs);
     t.unref?.();
   });
 
-  const doRestore = async () => {
+  const doRestore = async (): Promise<RestoreResult> => {
     try {
       const res = await getPool().query(
         `SELECT data FROM ${BACKUP_TABLE} WHERE id = $1`,
         [BACKUP_ID]
       );
-      if (cancelled) return;
+      if (cancelled) return { status: 'timeout' };
       const data = res.rows[0]?.data as Buffer | undefined;
       if (!data || data.length === 0) {
         console.log('[backup] nenhum snapshot encontrado; iniciando com banco novo.');
-        return;
+        return { status: 'no_snapshot' };
       }
 
       fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -98,23 +116,28 @@ export async function restoreDatabaseIfNeeded(dbPath: string): Promise<void> {
       removeSqliteSidecars(dbPath);
       fs.renameSync(tmp, dbPath);
       console.log(`[backup] banco restaurado do Supabase (${data.length} bytes).`);
+      return { status: 'restored', bytes: data.length };
     } catch (err) {
-      console.error(
-        '[backup] falha ao restaurar (seguindo com banco novo):',
-        err instanceof Error ? err.message : err
-      );
+      const message = err instanceof Error ? err.message : String(err);
+      console.error('[backup] falha ao restaurar:', message);
+      return { status: 'failed', error: message };
     }
   };
 
-  await Promise.race([doRestore(), timeout]);
-  if (cancelled) {
-    console.error('[backup] restore excedeu o tempo limite; seguindo sem restaurar.');
+  const result = await Promise.race([doRestore(), timeout]);
+  if (result.status === 'timeout') {
+    console.error('[backup] restore excedeu o tempo limite.');
   }
+  return result;
 }
 
 /** Gera um snapshot consistente e envia ao Supabase. */
-export async function backupNow(db: RodaDb, dbPath: string): Promise<boolean> {
-  if (!isBackupEnabled() || running) return false;
+export async function backupNow(db: RodaDb, dbPath: string): Promise<BackupResult> {
+  if (!isBackupEnabled()) return { ok: false, reason: 'disabled' };
+  if (running) {
+    console.warn('[backup] snapshot ignorado: outro backup ja esta em andamento.');
+    return { ok: false, reason: 'running' };
+  }
   running = true;
   const snapshot = `${dbPath}.snapshot`;
 
@@ -130,13 +153,11 @@ export async function backupNow(db: RodaDb, dbPath: string): Promise<boolean> {
       [BACKUP_ID, data]
     );
     console.log(`[backup] snapshot enviado (${data.length} bytes).`);
-    return true;
+    return { ok: true, bytes: data.length };
   } catch (err) {
-    console.error(
-      '[backup] falha ao salvar snapshot:',
-      err instanceof Error ? err.message : err
-    );
-    return false;
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[backup] falha ao salvar snapshot:', message);
+    return { ok: false, reason: 'error', error: message };
   } finally {
     running = false;
     try {
@@ -182,14 +203,24 @@ export function startAutoBackup(
 
 const APK_TABLE = 'rodapro_private.apk_releases';
 
+export type SaveApkResult =
+  | { ok: true }
+  | { ok: false; reason: 'disabled' | 'error'; error?: string };
+
+export type LoadApkResult =
+  | { status: 'disabled' }
+  | { status: 'not_found' }
+  | { status: 'found'; data: Buffer }
+  | { status: 'failed'; error: string };
+
 export async function saveReleaseApk(params: {
   fileName: string;
   version: number;
   sizeBytes: number;
   sha256: string;
   data: Buffer;
-}): Promise<boolean> {
-  if (!isBackupEnabled()) return false;
+}): Promise<SaveApkResult> {
+  if (!isBackupEnabled()) return { ok: false, reason: 'disabled' };
   try {
     await getPool().query(
       `INSERT INTO ${APK_TABLE} (file_name, version, size_bytes, sha256, data, updated_at)
@@ -203,31 +234,29 @@ export async function saveReleaseApk(params: {
       [params.fileName, params.version, params.sizeBytes, params.sha256, params.data]
     );
     console.log(`[apk] release ${params.fileName} persistida no Supabase.`);
-    return true;
+    return { ok: true };
   } catch (err) {
-    console.error(
-      '[apk] falha ao persistir release:',
-      err instanceof Error ? err.message : err
-    );
-    return false;
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[apk] falha ao persistir release:', message);
+    return { ok: false, reason: 'error', error: message };
   }
 }
 
-export async function loadReleaseApk(fileName: string): Promise<Buffer | null> {
-  if (!isBackupEnabled()) return null;
+export async function loadReleaseApk(fileName: string): Promise<LoadApkResult> {
+  if (!isBackupEnabled()) return { status: 'disabled' };
   try {
     const res = await getPool().query(
       `SELECT data FROM ${APK_TABLE} WHERE file_name = $1`,
       [fileName]
     );
     const data = res.rows[0]?.data as Buffer | undefined;
-    return data && data.length > 0 ? data : null;
+    return data && data.length > 0
+      ? { status: 'found', data }
+      : { status: 'not_found' };
   } catch (err) {
-    console.error(
-      '[apk] falha ao carregar release:',
-      err instanceof Error ? err.message : err
-    );
-    return null;
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[apk] falha ao carregar release:', message);
+    return { status: 'failed', error: message };
   }
 }
 

@@ -41,8 +41,14 @@ import {
   logAuditEvent,
   saveOfferImageFile,
 } from './db.ts';
-import { backupNow, loadReleaseApk, saveReleaseApk } from './backup.ts';
-import { evaluateEnroute, routeAddresses, routeBetween, searchAddress } from './geo.ts';
+import { backupNow, isBackupEnabled, loadReleaseApk, saveReleaseApk } from './backup.ts';
+import {
+  GeoProviderError,
+  evaluateEnroute,
+  routeAddresses,
+  routeBetween,
+  searchAddressDetailed,
+} from './geo.ts';
 import { extractOfferWithAi, NVIDIA_MODEL } from './nvidiaAi.ts';
 import {
   logError,
@@ -464,6 +470,26 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
   /** Mesma proteção para corpo JSON (evita NaN chegando ao SQLite). */
   function bodyInt(value: unknown, fallback: number, min: number, max: number): number {
     return queryInt(value, fallback, min, max);
+  }
+
+  /**
+   * Encaminha rejeições de handlers async para o error handler do Express 4.
+   * Sem isso, uma exceção em rota async deixa a requisição pendurada.
+   */
+  function asyncHandler<Req extends Request = Request>(
+    fn: (req: Req, res: Response, next: NextFunction) => Promise<unknown>
+  ) {
+    return (req: Request, res: Response, next: NextFunction) => {
+      fn(req as Req, res, next).catch(next);
+    };
+  }
+
+  /** Snapshot para operações críticas: se outro backup está rodando, tenta de novo uma vez. */
+  async function persistSnapshotForCriticalOp(db: RodaDb) {
+    const first = await backupNow(db, getDatabasePath());
+    if (first.ok || first.reason !== 'running') return first;
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    return backupNow(db, getDatabasePath());
   }
   const v1Limiter = createRateLimiter(240, 60_000);
   const authLimiter = createRateLimiter(20, 5 * 60_000);
@@ -1583,6 +1609,12 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         if (msg.includes('UNIQUE')) {
           return res.status(409).json({ error: 'Usuário ou e-mail já cadastrado.' });
         }
+        logError('driver.create_failed', {
+          requestId: req.requestId,
+          username,
+          errorName: err instanceof Error ? err.name : 'UnknownError',
+          errorMessage: msg,
+        });
         return res.status(500).json({ error: 'Erro ao cadastrar motorista.' });
       }
 
@@ -3662,7 +3694,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     requireAdmin,
     verifyCsrf,
     requireAdminPermission((r) => canAccessSection(r, 'app-config')),
-    async (req: AdminRequest, res) => {
+    asyncHandler<AdminRequest>(async (req, res) => {
       const version = Number(req.body?.version);
       const fileName = String(req.body?.fileName || `RodaNorte-${version}.apk`).replace(
         /[^a-zA-Z0-9._-]/g,
@@ -3686,6 +3718,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
 
       let sizeBytes = Number(req.body?.sizeBytes || 0);
       let sha256 = req.body?.sha256 ? String(req.body.sha256).trim() : '';
+      let apkPersisted = false;
 
       if (apkBase64) {
         const cleanB64 = apkBase64.replace(/^data:[^;]+;base64,/, '');
@@ -3706,7 +3739,23 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         fs.writeFileSync(dest, buf);
         // Persiste tambem no Postgres, para o APK sobreviver aos restarts
         // quando o disco local e efemero.
-        await saveReleaseApk({ fileName, version, sizeBytes, sha256, data: buf });
+        const savedApk = await saveReleaseApk({ fileName, version, sizeBytes, sha256, data: buf });
+        if (!savedApk.ok && savedApk.reason === 'error') {
+          fs.rmSync(dest, { force: true });
+          logError('release.apk_persist_failed', {
+            requestId: req.requestId,
+            version,
+            fileName,
+            error: savedApk.error,
+          });
+          return res.status(502).json({
+            error: 'APK_PERSIST_FAILED',
+            message:
+              'O APK foi recebido, mas não pôde ser persistido no armazenamento remoto. ' +
+              'Nada foi publicado; tente novamente.',
+          });
+        }
+        apkPersisted = savedApk.ok;
       } else if (!sha256) {
         sha256 = crypto.createHash('sha256').update(`${fileName}:${version}`).digest('hex');
       }
@@ -3732,12 +3781,36 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         meta: { version, fileName, mandatory: Boolean(mandatory), sha256 },
       });
 
-      const saved = db.prepare('SELECT * FROM app_releases WHERE version = ?').get(version);
+      const saved = db.prepare('SELECT * FROM app_releases WHERE version = ?').get(version) as
+        | Record<string, unknown>
+        | undefined;
       // Garante o snapshot imediato: sem isso um restart logo apos o publish
       // restaura um backup antigo e a release some (aconteceu com a 2.4.0).
-      await backupNow(db, getDatabasePath()).catch(() => false);
-      res.status(201).json(saved);
-    }
+      const snapshot = await persistSnapshotForCriticalOp(db);
+      if (isBackupEnabled() && !snapshot.ok) {
+        logError('release.snapshot_failed', {
+          requestId: req.requestId,
+          version,
+          fileName,
+          reason: snapshot.reason,
+          error: snapshot.ok ? undefined : snapshot.error,
+        });
+        return res.status(503).json({
+          error: 'SNAPSHOT_NAO_CONFIRMADO',
+          message:
+            'A release foi gravada no banco local, mas o snapshot remoto não foi confirmado. ' +
+            'Publique novamente para garantir que ela sobreviva a um restart.',
+          version,
+          persisted: false,
+        });
+      }
+
+      return res.status(201).json({
+        ...(saved || {}),
+        persisted: isBackupEnabled() ? snapshot.ok : 'local',
+        apkPersisted,
+      });
+    })
   );
 
   // Remove uma release publicada por engano (volta a servir a anterior).
@@ -3781,7 +3854,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     requireAdmin,
     verifyCsrf,
     requireAdminPermission(canManageAdmins),
-    async (req: AdminRequest, res) => {
+    asyncHandler<AdminRequest>(async (req, res) => {
       const confirm = String(req.body?.confirm || '').trim().toUpperCase();
       if (confirm !== 'ZERAR') {
         return res.status(400).json({
@@ -3808,48 +3881,91 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         'admins',
       ];
 
+      const cleared: Record<string, number> = {};
+      const skipped: string[] = [];
+
       try {
+        // Fora da transação: PRAGMA foreign_keys é no-op dentro de BEGIN.
         db.exec('PRAGMA foreign_keys = OFF;');
-        const cleared: Record<string, number> = {};
+        db.exec('BEGIN IMMEDIATE;');
         for (const table of tables) {
-          try {
-            const row = db.prepare(`SELECT COUNT(*) as c FROM ${table}`).get() as {
-              c: number;
-            };
-            cleared[table] = row.c;
-            db.exec(`DELETE FROM ${table};`);
-          } catch {
-            // tabela opcional pode nao existir em bancos antigos
+          // Nome vem de lista fixa; a checagem evita confundir "tabela
+          // opcional ausente" com erro real (I/O, disco cheio, lock).
+          const exists = db
+            .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+            .get(table);
+          if (!exists) {
+            skipped.push(table);
+            continue;
           }
+          const row = db.prepare(`SELECT COUNT(*) as c FROM "${table}"`).get() as {
+            c: number;
+          };
+          cleared[table] = row.c;
+          db.exec(`DELETE FROM "${table}";`);
         }
-        db.exec('PRAGMA foreign_keys = ON;');
-
-        // Persiste imediatamente para o reset sobreviver a um restart.
-        await backupNow(db, getDatabasePath());
-
-        logAuditEvent(db, {
-          actorId: req.admin!.sub,
-          actorName: req.admin!.username,
-          actorRole: req.admin!.role,
-          action: 'maintenance.reset',
-          meta: { cleared, kept: ['platforms', 'app_config', 'app_releases'] },
-        });
-
-        return res.json({
-          ok: true,
-          cleared,
-          kept: ['platforms', 'app_config', 'app_releases'],
-        });
+        db.exec('COMMIT;');
       } catch (err) {
+        try {
+          db.exec('ROLLBACK;');
+        } catch {
+          // transação pode não ter começado
+        }
+        const message = err instanceof Error ? err.message : String(err);
+        logError('maintenance.reset_failed', {
+          requestId: req.requestId,
+          errorName: err instanceof Error ? err.name : 'UnknownError',
+          errorMessage: message,
+        });
+        return res.status(500).json({ error: 'Falha ao zerar os dados do painel.' });
+      } finally {
         try {
           db.exec('PRAGMA foreign_keys = ON;');
         } catch {
           // ignore
         }
-        console.error('[reset] falha:', err instanceof Error ? err.message : err);
-        return res.status(500).json({ error: 'Falha ao zerar os dados do painel.' });
       }
-    }
+
+      // Persiste imediatamente para o reset sobreviver a um restart.
+      const snapshot = await persistSnapshotForCriticalOp(db);
+
+      logAuditEvent(db, {
+        actorId: req.admin!.sub,
+        actorName: req.admin!.username,
+        actorRole: req.admin!.role,
+        action: 'maintenance.reset',
+        meta: {
+          cleared,
+          skipped,
+          kept: ['platforms', 'app_config', 'app_releases'],
+          snapshot: snapshot.ok ? 'ok' : snapshot.reason,
+        },
+      });
+
+      if (isBackupEnabled() && !snapshot.ok) {
+        logError('maintenance.reset_snapshot_failed', {
+          requestId: req.requestId,
+          reason: snapshot.reason,
+          error: snapshot.ok ? undefined : snapshot.error,
+        });
+        return res.status(503).json({
+          error: 'SNAPSHOT_NAO_CONFIRMADO',
+          message:
+            'Os dados foram zerados, mas o snapshot remoto não foi confirmado. ' +
+            'Tente novamente para garantir que o reset sobreviva a um restart.',
+          cleared,
+          persisted: false,
+        });
+      }
+
+      return res.json({
+        ok: true,
+        cleared,
+        skipped,
+        kept: ['platforms', 'app_config', 'app_releases'],
+        persisted: isBackupEnabled() ? snapshot.ok : 'local',
+      });
+    })
   );
 
   // =========================================================================
@@ -4087,6 +4203,12 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         if (msg.includes('UNIQUE')) {
           return res.status(409).json({ error: 'Nome de usuário já existe.' });
         }
+        logError('admin.create_failed', {
+          requestId: req.requestId,
+          username,
+          errorName: err instanceof Error ? err.name : 'UnknownError',
+          errorMessage: msg,
+        });
         return res.status(500).json({ error: 'Falha ao criar administrador.' });
       }
 
@@ -5522,7 +5644,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
 
   // IA de leitura (NVIDIA NIM). A resposta e somente extracao/classificacao:
   // nunca devolve "aceitar"; os gates do app continuam decidindo.
-  app.post('/api/v1/ai/offer-extract', v1Limiter, requireAppToken, denyIfBlocked, async (req: AppRequest, res) => {
+  app.post('/api/v1/ai/offer-extract', v1Limiter, requireAppToken, denyIfBlocked, asyncHandler<AppRequest>(async (req, res) => {
     const driverId = req.appUser!.sub;
     if (!canUseAi(driverId)) {
       return res.status(429).json({
@@ -5545,7 +5667,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       latencyMs: result.latencyMs,
       extraction: result.data,
     });
-  });
+  }));
 
   /**
    * Catálogo visto pelo app. Com token de motorista, devolve somente as
@@ -6040,21 +6162,21 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
   });
 
   // Servico de mapas proprio (OpenStreetMap + cache local, sem Google).
-  app.get('/api/v1/geo/search', v1Limiter, async (req, res) => {
+  app.get('/api/v1/geo/search', v1Limiter, asyncHandler(async (req, res) => {
     const q = String(req.query.q || '').trim();
     if (q.length < 3) return res.status(400).json({ error: 'Informe pelo menos 3 letras.' });
-    try {
-      const items = await searchAddress(db, q, 6);
-      return res.json({ items });
-    } catch (err) {
-      return res.status(502).json({
-        error: 'GEO_UNAVAILABLE',
-        message: err instanceof Error ? err.message : 'Busca indisponível.',
+    const result = await searchAddressDetailed(db, q, 6);
+    if (result.places.length === 0 && result.failures.length > 0) {
+      return res.status(503).json({
+        error: 'GEO_INDISPONIVEL',
+        message: 'Os provedores de endereço estão indisponíveis. Tente novamente em instantes.',
+        failures: result.failures,
       });
     }
-  });
+    return res.json({ items: result.places });
+  }));
 
-  app.get('/api/v1/geo/route', v1Limiter, async (req, res) => {
+  app.get('/api/v1/geo/route', v1Limiter, asyncHandler(async (req, res) => {
     const fromLat = Number(req.query.fromLat);
     const fromLon = Number(req.query.fromLon);
     const toLat = Number(req.query.toLat);
@@ -6074,11 +6196,11 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         message: err instanceof Error ? err.message : 'Rota indisponível.',
       });
     }
-  });
+  }));
 
   // Rota por endereco: o app chama isto antes das APIs publicas para usar o
   // cache do painel e o OSRM local (baixa latencia).
-  app.post('/api/v1/geo/address-route', v1Limiter, async (req, res) => {
+  app.post('/api/v1/geo/address-route', v1Limiter, asyncHandler(async (req, res) => {
     const body = req.body ?? {};
     const origin = String(body.origin || '').trim();
     const destination = String(body.destination || '').trim();
@@ -6106,16 +6228,24 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         ms: Date.now() - startedAt,
       });
     } catch (err) {
+      if (err instanceof GeoProviderError) {
+        return res.status(503).json({
+          error: 'GEO_INDISPONIVEL',
+          message: 'Os provedores de endereço estão indisponíveis. Tente novamente em instantes.',
+          failures: err.failures,
+          ms: Date.now() - startedAt,
+        });
+      }
       return res.status(502).json({
         error: 'GEO_UNAVAILABLE',
         message: err instanceof Error ? err.message : 'Rota indisponível.',
         ms: Date.now() - startedAt,
       });
     }
-  });
+  }));
 
   // Plano completo: enderecos -> coordenadas -> rota -> decisao.
-  app.post('/api/v1/geo/plan', v1Limiter, async (req, res) => {
+  app.post('/api/v1/geo/plan', v1Limiter, asyncHandler(async (req, res) => {
     const body = req.body ?? {};
     const currentPickupAddress = String(body.currentPickupAddress || '').trim();
     const currentDropoffAddress = String(body.currentDropoffAddress || '').trim();
@@ -6127,18 +6257,41 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     }
 
     const startedAt = Date.now();
-    const [origin, dropoff, next] = await Promise.all([
-      searchAddress(db, currentPickupAddress, 1).catch(() => []),
-      searchAddress(db, currentDropoffAddress, 1).catch(() => []),
-      searchAddress(db, newPickupAddress, 1).catch(() => []),
+    const [originResult, dropoffResult, nextResult] = await Promise.all([
+      searchAddressDetailed(db, currentPickupAddress, 1),
+      searchAddressDetailed(db, currentDropoffAddress, 1),
+      searchAddressDetailed(db, newPickupAddress, 1),
     ]);
+    const origin = originResult.places;
+    const dropoff = dropoffResult.places;
+    const next = nextResult.places;
     const missing = [
       origin.length === 0 ? 'currentPickupAddress' : null,
       dropoff.length === 0 ? 'currentDropoffAddress' : null,
       next.length === 0 ? 'newPickupAddress' : null,
-    ].filter(Boolean);
+    ].filter(Boolean) as string[];
 
     if (missing.length > 0) {
+      const failureByField: Record<string, number> = {
+        currentPickupAddress: originResult.failures.length,
+        currentDropoffAddress: dropoffResult.failures.length,
+        newPickupAddress: nextResult.failures.length,
+      };
+      const outage = missing.some((field) => (failureByField[field] || 0) > 0);
+      if (outage) {
+        return res.status(503).json({
+          error: 'GEO_INDISPONIVEL',
+          message:
+            'Não foi possível consultar os provedores de endereço agora. Tente novamente em instantes.',
+          missing,
+          failures: [
+            ...originResult.failures,
+            ...dropoffResult.failures,
+            ...nextResult.failures,
+          ],
+          ms: Date.now() - startedAt,
+        });
+      }
       return res.status(422).json({
         error: 'GEO_NOT_FOUND',
         message: `Não localizei: ${missing.join(', ')}.`,
@@ -6173,7 +6326,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       decision,
       ms: Date.now() - startedAt,
     });
-  });
+  }));
 
   // Decisao do robo engatilhado (2a corrida durante a atual).
   app.post('/api/v1/geo/enroute', v1Limiter, (req, res) => {
@@ -6518,7 +6671,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
   // sido limpo, busca no Postgres (persistido no Supabase).
   const apkCache = new Map<string, Buffer>();
 
-  app.get('/api/v1/app/latest.apk', v1Limiter, async (_req, res) => {
+  app.get('/api/v1/app/latest.apk', v1Limiter, asyncHandler(async (_req, res) => {
     const latest = db
       .prepare('SELECT file_name FROM app_releases ORDER BY version DESC LIMIT 1')
       .get() as { file_name: string } | undefined;
@@ -6540,12 +6693,24 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       let data = apkCache.get(latest.file_name);
       if (!data) {
         const fromDb = await loadReleaseApk(latest.file_name);
-        if (!fromDb) {
+        if (fromDb.status === 'failed') {
+          logError('apk.load_failed', {
+            requestId: _req.requestId,
+            fileName: latest.file_name,
+            error: fromDb.error,
+          });
+          return res.status(503).json({
+            error: 'APK_TEMPORARIAMENTE_INDISPONIVEL',
+            message:
+              'Não foi possível consultar o armazenamento do APK agora. Tente novamente em instantes.',
+          });
+        }
+        if (fromDb.status !== 'found') {
           return res.status(404).json({
             error: 'Arquivo APK ainda não enviado para esta release.',
           });
         }
-        data = fromDb;
+        data = fromDb.data;
         if (apkCache.size > 2) apkCache.clear();
         apkCache.set(latest.file_name, data);
       }
@@ -6560,7 +6725,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       console.error('[apk] erro ao servir APK:', err instanceof Error ? err.message : err);
       return res.status(500).json({ error: 'Falha ao obter o APK.' });
     }
-  });
+  }));
 
   // =========================================================================
   // Error handler genérico (ultimo recurso): nunca vaza stack traces internos

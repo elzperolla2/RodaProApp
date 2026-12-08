@@ -60,23 +60,73 @@ function keyOf(prefix: string, parts: Array<string | number>): string {
   return `${prefix}:${crypto.createHash('sha1').update(parts.join('|')).digest('hex')}`;
 }
 
+export interface GeoProviderFailure {
+  provider: string;
+  error: string;
+}
+
+export interface AddressSearchResult {
+  places: GeoPlace[];
+  failures: GeoProviderFailure[];
+}
+
+export class GeoProviderError extends Error {
+  failures: GeoProviderFailure[];
+
+  constructor(failures: GeoProviderFailure[]) {
+    super('Todos os provedores de geocodificação falharam.');
+    this.name = 'GeoProviderError';
+    this.failures = failures;
+  }
+}
+
 /** Busca de enderecos com vies para Rondonia (Ji-Parana). */
 export async function searchAddress(
   db: RodaDb,
   query: string,
   limit = 5
 ): Promise<GeoPlace[]> {
+  const result = await searchAddressDetailed(db, query, limit);
+  return result.places;
+}
+
+/**
+ * Igual a `searchAddress`, mas separa "nenhum resultado" de "provedor fora".
+ * A rota /geo/plan precisa disso para não devolver 422 (endereço inválido)
+ * quando o problema é indisponibilidade dos provedores.
+ */
+export async function searchAddressDetailed(
+  db: RodaDb,
+  query: string,
+  limit = 5
+): Promise<AddressSearchResult> {
   const q = query.trim();
-  if (q.length < 3) return [];
+  if (q.length < 3) return { places: [], failures: [] };
   const cacheKey = keyOf('search', [q, limit]);
   const cached = cacheGet(db, cacheKey);
   if (cached) {
     try {
-      return JSON.parse(cached) as GeoPlace[];
+      return { places: JSON.parse(cached) as GeoPlace[], failures: [] };
     } catch {
       /* cache corrompido: segue para a consulta */
     }
   }
+
+  const failures: GeoProviderFailure[] = [];
+  const attempt = async (
+    provider: string,
+    fn: () => Promise<GeoPlace[]>
+  ): Promise<GeoPlace[]> => {
+    try {
+      return await fn();
+    } catch (err) {
+      failures.push({
+        provider,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return [];
+    }
+  };
 
   // GEO_PREFER_LOCAL=1 inverte a ordem: usa primeiro o Photon/Nominatim
   // configurado (instância própria, sem rate limit e com baixa latência).
@@ -86,34 +136,34 @@ export async function searchAddress(
     // So tenta Photon se ele foi configurado explicitamente. Sem isso, o
     // default seria o Photon publico, que anula o ganho do Nominatim local.
     if (process.env.GEO_PHOTON_URL) {
-      const viaPhoton = await searchWithPhoton(q, limit).catch(() => [] as GeoPlace[]);
+      const viaPhoton = await attempt('photon', () => searchWithPhoton(q, limit));
       if (viaPhoton.length > 0) {
         cachePut(db, cacheKey, JSON.stringify(viaPhoton));
-        return viaPhoton;
+        return { places: viaPhoton, failures };
       }
     }
-    const viaNominatim = await searchWithNominatim(q, limit).catch(() => [] as GeoPlace[]);
+    const viaNominatim = await attempt('nominatim', () => searchWithNominatim(q, limit));
     if (viaNominatim.length > 0) {
       cachePut(db, cacheKey, JSON.stringify(viaNominatim));
-      return viaNominatim;
+      return { places: viaNominatim, failures };
     }
   }
 
-  const places = await searchWithArcGis(q, limit).catch(() => [] as GeoPlace[]);
+  const places = await attempt('arcgis', () => searchWithArcGis(q, limit));
   if (places.length > 0) {
     cachePut(db, cacheKey, JSON.stringify(places));
-    return places;
+    return { places, failures };
   }
-  const viaOverpass = await searchWithOverpass(q, limit).catch(() => [] as GeoPlace[]);
+  const viaOverpass = await attempt('overpass', () => searchWithOverpass(q, limit));
   if (viaOverpass.length > 0) {
     cachePut(db, cacheKey, JSON.stringify(viaOverpass));
-    return viaOverpass;
+    return { places: viaOverpass, failures };
   }
-  const fallback = await searchWithNominatim(q, limit).catch(() => [] as GeoPlace[]);
+  const fallback = await attempt('nominatim', () => searchWithNominatim(q, limit));
   if (fallback.length > 0) {
     cachePut(db, cacheKey, JSON.stringify(fallback));
   }
-  return fallback;
+  return { places: fallback, failures };
 }
 
 async function searchWithPhoton(query: string, limit: number): Promise<GeoPlace[]> {
@@ -268,14 +318,23 @@ export async function routeAddresses(
   const destinationQuery = withCityBias(destinationAddress, cityBias);
   if (originQuery.length < 3 || destinationQuery.length < 3) return null;
 
-  const [originPlaces, destinationPlaces] = await Promise.all([
-    searchAddress(db, originQuery, 1).catch(() => [] as GeoPlace[]),
-    searchAddress(db, destinationQuery, 1).catch(() => [] as GeoPlace[]),
+  const [originResult, destinationResult] = await Promise.all([
+    searchAddressDetailed(db, originQuery, 1),
+    searchAddressDetailed(db, destinationQuery, 1),
   ]);
-  const origin = originPlaces[0];
-  const destination = destinationPlaces[0];
-  if (!origin || !destination) return null;
+  const origin = originResult.places[0];
+  const destination = destinationResult.places[0];
+  if (!origin || !destination) {
+    const failures = [...originResult.failures, ...destinationResult.failures];
+    const missingSideHadOutage =
+      (!origin && originResult.failures.length > 0) ||
+      (!destination && destinationResult.failures.length > 0);
+    if (missingSideHadOutage) throw new GeoProviderError(failures);
+    return null;
+  }
 
+  // Sem catch: falha de HTTP do roteador é indisponibilidade (502), não
+  // "rota não encontrada" (404).
   const route = await routeBetween(
     db,
     origin.lat,
@@ -283,7 +342,7 @@ export async function routeAddresses(
     destination.lat,
     destination.lon,
     osrmBaseUrl
-  ).catch(() => null);
+  );
   if (!route) return null;
 
   return { origin, destination, route };

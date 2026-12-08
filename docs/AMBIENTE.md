@@ -203,5 +203,12 @@ Tudo fica dentro desta pasta:
 - `painel/server/backup.ts` envia snapshots automáticos ao Supabase
   (`BACKUP_INTERVAL_SECONDS`, padrão 60s) e restaura o mais recente no boot quando
   `RESTORE_ON_BOOT=true`;
+- com `RESTORE_ON_BOOT=true`, se o restore falhar ou estourar o timeout, o servidor **não inicia**:
+  aborta o boot e registra `backup.restore_failed` no log. Isso evita abrir o SQLite vazio e
+  sobrescrever o snapshot remoto bom com uma base nova. Verifique a connection string/Postgres e
+  tente de novo; para subir sem restore, use `RESTORE_ON_BOOT=false` de forma consciente;
+- operações críticas do painel (publicar release, reset de dados) só confirmam sucesso depois que o
+  snapshot pós-operação é gravado; se o backup não confirmar, a resposta é **503** e a operação de
+  reset é revertida por transação. Falha de disco ao gravar APK devolve **502**;
 - os APKs também são persistidos em `rodapro_private.apk_releases`, então o download sobrevive a um
   disco local apagado.
