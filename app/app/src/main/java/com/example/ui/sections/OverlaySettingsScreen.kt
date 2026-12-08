@@ -35,6 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Traffic
 import androidx.compose.material.icons.filled.TouchApp
@@ -82,9 +83,11 @@ import com.example.data.local.RidePlatform
 import com.example.domain.rides.MatchedNeighborhood
 import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.OverlayRegistrationMode
+import com.example.domain.rides.PlatformLauncher
 import com.example.domain.rides.ProfitDisplayMode
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RideEvaluationResult
+import com.example.domain.rides.RobotRuntimeController
 import com.example.domain.rides.SemaphoreGrade
 import com.example.domain.rides.SemaphoreOverlayStyle
 import com.example.service.RodaNorteOverlayService
@@ -271,6 +274,16 @@ fun OverlaySettingsScreen(
             item {
                 OverlayCard(modifier = Modifier.testTag("settings_overlay_timing_card")) {
                     OverlayTimingSection(config = config, onUpdateOverlayConfig = onUpdateOverlayConfig)
+                }
+            }
+
+            item {
+                OverlayCard(modifier = Modifier.testTag("settings_overlay_platforms_card")) {
+                    OverlayPlatformsSection(
+                        config = config,
+                        onUpdateOverlayConfig = onUpdateOverlayConfig,
+                        context = LocalContext.current
+                    )
                 }
             }
         }
@@ -1051,4 +1064,104 @@ internal fun buildPreviewEvaluation(grade: SemaphoreGrade, autoAcceptEnabled: Bo
         returnPotentialLabel = "Baixo",
         smartAlertMessage = "Área de risco (São Pedro)"
     )
+}
+
+/** Card com botões para abrir todas as plataformas instaladas e desligar robô/overlay. */
+@Composable
+private fun OverlayPlatformsSection(
+    config: RideEvaluationConfig,
+    onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
+    context: android.content.Context
+) {
+    OverlaySectionTitle("PLATAFORMAS & ROBÔ")
+
+    val launcher = remember { PlatformLauncher }
+    val installed = remember { launcher.installedPackages(context) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Button(
+                onClick = {
+                    launcher.launchAllInstalled(context)
+                },
+                modifier = Modifier.weight(1f).height(RodaDimens.ButtonHeroHeight).testTag("settings_launch_all_platforms"),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = OverlayAccent,
+                    contentColor = OverlayScreenBg
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.OpenInNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Abrir todas as plataformas",
+                    color = OverlayScreenBg,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            Button(
+                onClick = {
+                    // Desliga o auto-aceite.
+                    onUpdateOverlayConfig { it.copy(autoAcceptEnabled = false) }
+                    // Destrava o hard-lock se estiver travado.
+                    if (RobotRuntimeController.isBlockedByHardLock()) {
+                        RobotRuntimeController.forceUnlock("Desligar tudo: destravado manualmente")
+                    }
+                    // Fecha o card do overlay na tela.
+                    runCatching { RodaNorteOverlayService.dismissIfShowing(context) }
+                        .onFailure { android.util.Log.w("OverlayPlatforms", "Falha ao fechar overlay") }
+                },
+                modifier = Modifier.weight(1f).height(RodaDimens.ButtonHeroHeight).testTag("settings_shutdown_all_button"),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.Red,
+                    contentColor = Color.White
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Desligar robô e overlay",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        if (installed.isEmpty()) {
+            Text(
+                text = "Nenhum app de plataforma encontrado instalado.",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted,
+                maxLines = 2
+            )
+        } else {
+            Text(
+                text = "${installed.size} plataforma(s) instalada(s) será(ão) aberta(s): ${installed.joinToString(", ")}",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }
