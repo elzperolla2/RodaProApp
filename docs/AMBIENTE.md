@@ -40,6 +40,17 @@ cd app
 
 APK: `app\app\build\outputs\apk\debug\app-debug.apk`.
 
+### Flavors: prod (motoristas) e dev (desenvolvedor)
+
+- `prod`: applicationId `com.aistudio.rodanorte.jiparana` — é o que recebe OTA. Release em
+  `app\app\build\outputs\apk\prod\release\app-prod-release.apk` (scripts de publicação devem apontar para esse caminho).
+- `dev`: applicationId `...jiparana.dev`, instala junto do prod. Loga **offline** com as
+  credenciais de teste embutidas (`admin@rodanorte.dev` na aba Administração e
+  `master@rodanorte.dev` na aba Motorista, senha `RodaNorte@2026`), sessão sem expiração;
+  quando o túnel volta, o master troca a sessão local pelo token real e sincroniza as
+  pendências sozinho. Release em `...\dev\release\app-dev-release.apk` — **nunca publicar no
+  canal dos motoristas** (`app_releases`).
+
 ### Emulador de referência
 
 O mapeamento funcional em `app/docs/mapeamento-app-2.0.md` foi feito no AVD `rn_test`

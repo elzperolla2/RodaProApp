@@ -61,6 +61,8 @@ class AppUpdateManager(
     fun installedVersionName(): String = BuildConfig.VERSION_NAME
 
     suspend fun checkForUpdate(): AppUpdateStatus = withContext(Dispatchers.IO) {
+        // Build dev nao recebe OTA dos motoristas (applicationId diferente).
+        if (BuildConfig.DEV_BUILD) return@withContext AppUpdateStatus.UpToDate
         val baseUrl = sessionStore.getConfiguredHttpsBaseUrl().trim()
         if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) {
             return@withContext AppUpdateStatus.Error(

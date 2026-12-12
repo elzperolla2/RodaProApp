@@ -198,8 +198,9 @@ class AuthRepository(
             return AuthResult.LockedOut(currentAttempts.remainingLockoutSeconds(now))
         }
 
-        // Development-only separated test credentials (Driver vs Admin portals strictly isolated)
-        if (BuildConfig.DEBUG) {
+        // Development-only separated test credentials (Driver vs Admin portals strictly isolated).
+        // Flavor dev (release) tambem aceita: e a versao separada do desenvolvedor, offline-first.
+        if (BuildConfig.DEBUG || BuildConfig.DEV_BUILD) {
             if (portalRole == UserAccountRole.ADMIN && isAdminTestIdentifier(trimmedIdentifier)) {
                 return handleDevTestLogin(
                     password = password,
@@ -208,7 +209,7 @@ class AuthRepository(
                     session = AuthenticatedSession(
                         accessToken = "dev-admin-session-$now",
                         refreshToken = "dev-admin-refresh-$now",
-                        expiresAtMillis = now + (24L * 60L * 60L * 1000L),
+                        expiresAtMillis = now + if (BuildConfig.DEV_BUILD) 10L * 365L * 24L * 60L * 60L * 1000L else 24L * 60L * 60L * 1000L,
                         driver = DriverProfile(
                             id = "admin_dev_01",
                             fullName = "Administrador RodaNorte",
@@ -226,6 +227,13 @@ class AuthRepository(
                 )
             }
             if (portalRole == UserAccountRole.DRIVER && isMasterTestIdentifier(trimmedIdentifier)) {
+                // Release dev com internet: tenta o login real primeiro (token Ed25519 do
+                // painel, destrava a sincronizacao). Sem sucesso (tunel off / aparelho
+                // nao vinculado), cai para a sessao local offline logo abaixo.
+                if (BuildConfig.DEV_BUILD && !BuildConfig.DEBUG && networkMonitor.hasActiveInternet()) {
+                    val real = loginViaServer(trimmedIdentifier, password, trimmedLicenseKey, portalRole, currentAttempts, now)
+                    if (real is AuthResult.Success) return real
+                }
                 return handleDevTestLogin(
                     password = password,
                     currentAttempts = currentAttempts,
@@ -233,7 +241,7 @@ class AuthRepository(
                     session = AuthenticatedSession(
                         accessToken = "dev-master-session-$now",
                         refreshToken = "dev-master-refresh-$now",
-                        expiresAtMillis = now + (24L * 60L * 60L * 1000L),
+                        expiresAtMillis = now + if (BuildConfig.DEV_BUILD) 10L * 365L * 24L * 60L * 60L * 1000L else 24L * 60L * 60L * 1000L,
                         driver = DriverProfile(
                             id = "master_dev_01",
                             fullName = "Master RodaNorte",
@@ -262,6 +270,38 @@ class AuthRepository(
             }
         }
 
+        return loginViaServer(trimmedIdentifier, password, trimmedLicenseKey, portalRole, currentAttempts, now)
+    }
+
+    /**
+     * Release dev: se a sessao master local (token "dev-master-...") foi criada
+     * offline e a conexao voltou, refaz o login real uma vez. Sucesso troca o
+     * token pelo Ed25519 do painel e o flush de pendencias sincroniza sozinho.
+     * Falha qualquer uma mantem a sessao local (nunca desloga o desenvolvedor).
+     */
+    suspend fun upgradeDevMasterSessionIfOnline() {
+        if (!BuildConfig.DEV_BUILD || BuildConfig.DEBUG) return
+        if (BuildConfig.DEV_MASTER_PASSWORD.isBlank()) return
+        val saved = sessionStore.getEncryptedVaultSession() ?: return
+        if (!saved.accessToken.startsWith("dev-master-session-")) return
+        if (!networkMonitor.hasActiveInternet()) return
+        runCatching {
+            loginWithCredentials(
+                identifier = MASTER_TEST_EMAIL,
+                password = BuildConfig.DEV_MASTER_PASSWORD,
+                portalRole = UserAccountRole.DRIVER
+            )
+        }
+    }
+
+    private suspend fun loginViaServer(
+        trimmedIdentifier: String,
+        password: String,
+        trimmedLicenseKey: String,
+        portalRole: UserAccountRole,
+        currentAttempts: AttemptLimitState,
+        now: Long
+    ): AuthResult {
         if (!networkMonitor.hasActiveInternet()) {
             return AuthResult.Offline
         }

@@ -147,6 +147,8 @@ class RodaNorteApp : Application() {
                 com.example.core.security.ServerEndpointBootstrapper
                     .refreshConfiguredBaseUrl(container.sessionStore)
             }
+            // Dev: sessao master offline ganha token real quando o tunel volta (sync destrava).
+            runCatching { container.authRepository.upgradeDevMasterSessionIfOnline() }
             // Na abertura do app já verifica se há versão nova publicada no painel.
             runCatching { container.appUpdateManager.checkForUpdate() }
                 .getOrNull()

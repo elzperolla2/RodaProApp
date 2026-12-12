@@ -23,6 +23,25 @@
           "other_platform_oauth_client": []
         }
       }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:262851070763:android:b10221b92195af1440715c",
+        "android_client_info": {
+          "package_name": "com.aistudio.rodanorte.jiparana.dev"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCdQzHBwuDO3NQ9oqE9Rf2ZK3mMfiAQeKQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
     }
   ],
   "configuration_version": "1"

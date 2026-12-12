@@ -26,8 +26,30 @@ android {
     // valor do .env e ele vence este default.
     val defaultApiBaseUrl = System.getenv("RODANORTE_API_BASE_URL") ?: ""
     buildConfigField("String", "RODANORTE_API_BASE_URL", "\"$defaultApiBaseUrl\"")
+    // Flavor "prod" (motoristas) x "dev" (desenvolvedor, offline). Ver productFlavors abaixo.
+    buildConfigField("boolean", "DEV_BUILD", "false")
+    buildConfigField("String", "DEV_MASTER_PASSWORD", "\"\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+  }
+
+  // "prod" = app dos motoristas (applicationId intacto, recebe OTA do painel).
+  // "dev" = versao separada do desenvolvedor: instala junto, loga offline com
+  // credencial admin/master embutida e sincroniza quando o tunel volta.
+  flavorDimensions += "edition"
+  productFlavors {
+    create("prod") {
+      dimension = "edition"
+      buildConfigField("boolean", "DEV_BUILD", "false")
+    }
+    create("dev") {
+      dimension = "edition"
+      applicationIdSuffix = ".dev"
+      versionNameSuffix = "-dev"
+      buildConfigField("boolean", "DEV_BUILD", "true")
+      buildConfigField("String", "DEV_MASTER_PASSWORD", "\"RodaNorte@2026\"")
+      resValue("string", "app_name", "RodaNorte DEV")
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -72,6 +94,7 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    resValues = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
