@@ -135,8 +135,10 @@ class AppSectionsViewModel(
     private val routeCalculatorService: FreeRouteCalculatorService = FreeRouteCalculatorService(),
     private val weatherAndEventsService: WeatherAndEventsService = WeatherAndEventsService(routeCalculatorService),
     private val geminiAiService: RodaNorteGeminiAiService = RodaNorteGeminiAiService(),
-    private val robotRuntimeController: RobotRuntimeController = RobotRuntimeController
+    private val _robotRuntimeController: RobotRuntimeController = RobotRuntimeController
 ) : ViewModel() {
+
+    val robotRuntimeController: RobotRuntimeController get() = _robotRuntimeController
 
     init {
         // Logos das plataformas: busca ao abrir a tela para refletir o painel.
@@ -1248,6 +1250,7 @@ class AppSectionsViewModel(
                         promoteImmediatelyIfRobotAccepts = allowAuto
                     )
                     _latestDetectedOutcome.value = outcome
+                    val latestRobotId = outcome.evaluation.robotId
                     if (allowAuto && outcome.evaluation.autoAcceptApproved && spec != null) {
                         robotRuntimeController.beginRide(spec.id, spec.name, parsed.fareBrl)
                         updateOverlayConfig { it.copy(autoAcceptEnabled = false) }
@@ -1258,7 +1261,8 @@ class AppSectionsViewModel(
                             durationMinutes = parsed.durationMinutes,
                             etaEstimated = parsed.etaEstimated,
                             action = "AUTO_ACEITA",
-                            reason = "Simulação auto-aceita com Hard-Lock ativado"
+                            reason = "Simulação auto-aceita com Hard-Lock ativado",
+                            robotId = latestRobotId
                         )
                         _feedback.value = "Robô aprovou e travou em Hard-Lock (${spec.name})." to false
                     } else {
@@ -1273,7 +1277,8 @@ class AppSectionsViewModel(
                                 outcome.evaluation.autoAcceptReason
                             } else {
                                 "Oferta validada pelos 3 gates (${outcome.evaluation.semaphoreGrade.label})"
-                            }
+                            },
+                            robotId = latestRobotId
                         )
                         _feedback.value = "Oferta aprovada pelos gates (${outcome.evaluation.semaphoreGrade.label}) em Tocadas." to false
                     }
@@ -1457,7 +1462,7 @@ class AppSectionsViewModel(
         private val routeCalculatorService: FreeRouteCalculatorService = FreeRouteCalculatorService(),
         private val weatherAndEventsService: WeatherAndEventsService = WeatherAndEventsService(routeCalculatorService),
         private val geminiAiService: RodaNorteGeminiAiService = RodaNorteGeminiAiService(),
-        private val robotRuntimeController: RobotRuntimeController = RobotRuntimeController
+        private val _robotRuntimeController: RobotRuntimeController = RobotRuntimeController
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1467,7 +1472,7 @@ class AppSectionsViewModel(
                 routeCalculatorService = routeCalculatorService,
                 weatherAndEventsService = weatherAndEventsService,
                 geminiAiService = geminiAiService,
-                robotRuntimeController = robotRuntimeController
+                _robotRuntimeController = _robotRuntimeController
             ) as T
         }
     }

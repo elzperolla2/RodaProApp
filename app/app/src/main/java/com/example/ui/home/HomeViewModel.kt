@@ -36,12 +36,14 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.net.URI
@@ -80,7 +82,17 @@ data class HomeUiState(
     val robotRuntime: RobotRuntimeState = RobotRuntimeState(),
     val todayRideMinutes: Int = 0,
     val feedbackMessage: String? = null,
-    val feedbackIsError: Boolean = false
+    val feedbackIsError: Boolean = false,
+    // Minutos consecutivos com GPS parado (velocidade ≈ 0) enquanto o turno está ativo.
+    val gpsInactivityMinutes: Int = 0,
+    // Se o turno foi pausado automaticamente por inatividade de GPS.
+    val gpsAutoPaused: Boolean = false,
+)
+
+/** Estado isolado de inatividade GPS (monitora minutos parados sem criar ciclo com uiState). */
+data class GpsInactivityState(
+    val stoppedMinutes: Int = 0,
+    val autoPaused: Boolean = false
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -107,6 +119,61 @@ class HomeViewModel(
                 .collect { (url, isOnline) ->
                     evaluateConnectivity(baseUrl = url, hasNetwork = isOnline, flushPendingIfOnline = false)
                 }
+        }
+    }
+
+    /** Estado isolado de inatividade GPS (evita ciclo com uiState). */
+    private val _gpsInactivity = MutableStateFlow(GpsInactivityState())
+    val gpsInactivity: StateFlow<GpsInactivityState> = _gpsInactivity.asStateFlow()
+
+    /** Pausa automática por inatividade de GPS: monitora velocidade e pausa o
+     *  turno se o celular ficar parado por mais do que o limite (padrão: 2h).
+     *  Não encerra o turno, apenas coloca em PAUSADO para não cair em ofertas. */
+    private val gpsInactivityLimitMinutes = 120
+    init {
+        viewModelScope.launch {
+            var stoppedSince: Long? = null
+            combine(
+                authRepository.activeSessionFlow
+                    .map { session -> session?.driver?.id ?: "" }
+                    .distinctUntilChanged()
+                    .flatMapLatest { driverId ->
+                        if (driverId.isBlank()) flowOf<JourneyEntity?>(null)
+                        else operationsRepository.observeCurrentOpenJourney(driverId)
+                    },
+                liveGpsTelemetryFlow
+            ) { journey, telemetry ->
+                journey to telemetry
+            }
+            .collect { (journey, telemetry) ->
+                val journeyActive = journey != null && journey.status == JourneyStatus.ACTIVE.name
+                val isStopped = telemetry.currentSpeedKmh <= 0.5 && telemetry.isTracking && telemetry.hasGpsFix
+                val now = System.currentTimeMillis()
+
+                when {
+                    journeyActive && isStopped -> {
+                        stoppedSince = stoppedSince ?: now
+                        val stoppedMinutes = (now - stoppedSince!!) / 60_000L
+                        if (stoppedMinutes >= gpsInactivityLimitMinutes && !_gpsInactivity.value.autoPaused) {
+                            _gpsInactivity.value = _gpsInactivity.value.copy(
+                                stoppedMinutes = stoppedMinutes.toInt(),
+                                autoPaused = true
+                            )
+                            pauseJourney()
+                        } else if (!_gpsInactivity.value.autoPaused) {
+                            _gpsInactivity.value = _gpsInactivity.value.copy(
+                                stoppedMinutes = stoppedMinutes.toInt()
+                            )
+                        }
+                    }
+                    else -> {
+                        stoppedSince = null
+                        if (_gpsInactivity.value.stoppedMinutes > 0 || _gpsInactivity.value.autoPaused) {
+                            _gpsInactivity.value = GpsInactivityState()
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -155,7 +222,8 @@ class HomeViewModel(
                     feedback = values[4] as Pair<String, Boolean>?,
                     serverConnectivity = values[5] as ServerConnectivityUiState,
                     routeCalculator = values[6] as RouteCalculatorUiState,
-                    liveGpsTelemetry = values[7] as LiveGpsTelemetry
+                    liveGpsTelemetry = values[7] as LiveGpsTelemetry,
+                    gpsInactivityState = _gpsInactivity.value
                 )
             }
 
@@ -219,7 +287,9 @@ class HomeViewModel(
                     robotRuntime = runtimeState,
                     todayRideMinutes = todayRideMins,
                     feedbackMessage = meta.feedback?.first,
-                    feedbackIsError = meta.feedback?.second ?: false
+                    feedbackIsError = meta.feedback?.second ?: false,
+                    gpsInactivityMinutes = meta.gpsInactivityState.stoppedMinutes,
+                    gpsAutoPaused = meta.gpsInactivityState.autoPaused
                 )
             }
         }
@@ -249,7 +319,8 @@ class HomeViewModel(
         val feedback: Pair<String, Boolean>?,
         val serverConnectivity: ServerConnectivityUiState,
         val routeCalculator: RouteCalculatorUiState,
-        val liveGpsTelemetry: LiveGpsTelemetry
+        val liveGpsTelemetry: LiveGpsTelemetry,
+        val gpsInactivityState: GpsInactivityState
     )
 
     fun retryServerConnection() {
@@ -450,6 +521,8 @@ class HomeViewModel(
         val driverId = uiState.value.driver?.id ?: return
         viewModelScope.launch {
             applyFeedback(operationsRepository.pauseJourney(driverId))
+            // Pausa manual: não é pausa automática por inatividade.
+            _gpsInactivity.value = _gpsInactivity.value.copy(autoPaused = false, stoppedMinutes = 0)
         }
     }
 
@@ -457,6 +530,8 @@ class HomeViewModel(
         val driverId = uiState.value.driver?.id ?: return
         viewModelScope.launch {
             applyFeedback(operationsRepository.resumeJourney(driverId))
+            // Retomada manual: limpa estado de inatividade.
+            _gpsInactivity.value = GpsInactivityState()
         }
     }
 

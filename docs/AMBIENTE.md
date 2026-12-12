@@ -121,12 +121,19 @@ cd painel
 npm run tunnel
 ```
 
-O script inicia o painel se necessário e abre o túnel. A URL `https://*.trycloudflare.com` aparece
-no terminal; cole em **Configurações → Conexão Backend** no app e valide com `GET /api/v1/health`.
+O script inicia o painel se necessário, abre o túnel e publica a URL vigente no Supabase
+(`public.app_endpoint`). O app lê esse registro no início de cada execução e assume a URL sozinho —
+o motorista não digita endereço nenhum. A URL também aparece no terminal para testes com
+`GET /api/v1/health`.
 
 - Primeira execução: baixe o binário oficial do `cloudflared` para
   `painel/.tools/cloudflared.exe` (pasta ignorada pelo Git):
   `https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe`.
+- A publicação do endereço exige `RODANORTE_ENDPOINT_SECRET` no `painel/.env` (ou no ambiente).
+  Sem ele o túnel sobe, mas o app não descobre a URL nova.
+- O APK também carrega uma URL de fallback: a chave `RODANORTE_API_BASE_URL` em `app/.env`
+  (`app/.env` vence o default do `build.gradle.kts`). Só serve para o app abrir sem depender do
+  Supabase; quando o túnel muda, a descoberta do Supabase corrige sozinha.
 - A porta vem de `PORT` no `painel/.env` (ou da variável de ambiente); sem ela, usa 3000. O script
   checa o health e aponta o túnel para a mesma porta. Útil quando a 3000 já está ocupada.
 - Em desenvolvimento o Vite só aceita hosts conhecidos; `vite.config.ts` libera

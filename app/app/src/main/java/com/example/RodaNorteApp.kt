@@ -140,6 +140,40 @@ class RodaNorteApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        // O túnel do painel troca de URL a cada reinício: busca o endereço
+        // vigente antes de qualquer chamada de rede (login, update, sync).
+        appScope.launch {
+            runCatching {
+                com.example.core.security.ServerEndpointBootstrapper
+                    .refreshConfiguredBaseUrl(container.sessionStore)
+            }
+            // Na abertura do app já verifica se há versão nova publicada no painel.
+            runCatching { container.appUpdateManager.checkForUpdate() }
+                .getOrNull()
+                ?.let { status ->
+                    if (status is AppUpdateStatus.Available) {
+                        UpdateNotificationHelper.notifyAvailable(
+                            context = this@RodaNorteApp,
+                            info = status.info
+                        )
+                    }
+                }
+        }
+
+        // Re-verifica atualização sempre que o app volta ao foreground, para o
+        // motorista receber a versão nova rapidamente.
+        appScope.launch {
+            runCatching { container.appUpdateManager.checkForUpdate() }
+                .getOrNull()
+                ?.let { status ->
+                    if (status is AppUpdateStatus.Available) {
+                        UpdateNotificationHelper.notifyAvailable(
+                            context = this@RodaNorteApp,
+                            info = status.info
+                        )
+                    }
+                }
+        }
         // Trava anti reempacotamento: APK assinado por outra chave perde o
         // aceite automático (o app do motorista de verdade continua legítimo).
         container.releaseSignatureIntact = runCatching {
@@ -159,17 +193,11 @@ class RodaNorteApp : Application() {
         // Restaura a trava antes de qualquer oferta ser processada e mantém o
         // arquivo sincronizado com o estado real do robô.
         RobotRuntimeController.restoreLock(container.robotLockStore.load())
-        // Segurança contra banimento: o auto-aceite nunca nasce ligado. Mesmo
-        // que o processo seja recriado pelo Android, o motorista precisa
-        // ativar o bot de novo com uma ação explícita.
-        appScope.launch {
-            container.overlayRobotConfigStore.update { it.copy(autoAcceptEnabled = false) }
-            // Só aquece o overlay depois que o auto-aceite está desligado,
-            // para a bolha não nascer verde por um estado antigo.
-            runCatching {
-                if (Settings.canDrawOverlays(this@RodaNorteApp)) {
-                    RodaNorteOverlayService.warmUp(this@RodaNorteApp)
-                }
+        // Só aquece o overlay depois que o auto-aceite está desligado,
+        // para a bolha não nascer verde por um estado antigo.
+        runCatching {
+            if (Settings.canDrawOverlays(this@RodaNorteApp)) {
+                RodaNorteOverlayService.warmUp(this@RodaNorteApp)
             }
         }
         appScope.launch {

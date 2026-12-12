@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Thunderstorm
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Build
@@ -137,6 +138,7 @@ import com.example.ui.sections.MetricsScreen
 import com.example.ui.sections.MuralScreen
 import com.example.ui.sections.ProfileScreen
 import com.example.ui.sections.RidesScreen
+import com.example.ui.sections.RobotScreen
 import com.example.ui.sections.SettingsScreen
 import com.example.ui.sections.WeatherEventsScreen
 import com.example.ui.theme.AlertRed
@@ -158,10 +160,16 @@ sealed interface RodaNorteDestination {
     data object Home : RodaNorteDestination
 
     @Serializable
-    data object Metrics : RodaNorteDestination
+    data object Rides : RodaNorteDestination
 
     @Serializable
-    data object Rides : RodaNorteDestination
+    data object Robot : RodaNorteDestination
+
+    @Serializable
+    data object Settings : RodaNorteDestination
+
+    @Serializable
+    data object Metrics : RodaNorteDestination
 
     @Serializable
     data object FinanceCalendar : RodaNorteDestination
@@ -174,9 +182,6 @@ sealed interface RodaNorteDestination {
 
     @Serializable
     data object Mural : RodaNorteDestination
-
-    @Serializable
-    data object Settings : RodaNorteDestination
 
     @Serializable
     data object Profile : RodaNorteDestination
@@ -200,18 +205,33 @@ val rodaNorteTopLevelDestinations = listOf(
         unselectedIcon = Icons.Outlined.Home
     ),
     TopLevelNavItem(
-        route = RodaNorteDestination.Metrics,
-        tag = "nav_metrics",
-        label = "Métricas",
-        selectedIcon = Icons.Filled.BarChart,
-        unselectedIcon = Icons.Outlined.BarChart
-    ),
-    TopLevelNavItem(
         route = RodaNorteDestination.Rides,
         tag = "nav_rides",
         label = "Corridas",
         selectedIcon = Icons.Filled.DirectionsCar,
         unselectedIcon = Icons.Outlined.DirectionsCar
+    ),
+    TopLevelNavItem(
+        route = RodaNorteDestination.Robot,
+        tag = "nav_robot",
+        label = "Robô",
+        selectedIcon = Icons.Filled.SmartToy,
+        unselectedIcon = Icons.Filled.SmartToy
+    ),
+    TopLevelNavItem(
+        route = RodaNorteDestination.Settings,
+        tag = "nav_settings",
+        label = "Ajustes",
+        selectedIcon = Icons.Filled.Settings,
+        unselectedIcon = Icons.Outlined.Settings
+    ),
+    TopLevelNavItem(
+        route = RodaNorteDestination.Metrics,
+        tag = "nav_metrics",
+        label = "Métricas",
+        railLabel = "Métricas",
+        selectedIcon = Icons.Filled.BarChart,
+        unselectedIcon = Icons.Outlined.BarChart
     ),
     TopLevelNavItem(
         route = RodaNorteDestination.FinanceCalendar,
@@ -245,13 +265,6 @@ val rodaNorteTopLevelDestinations = listOf(
         unselectedIcon = Icons.Outlined.Campaign
     ),
     TopLevelNavItem(
-        route = RodaNorteDestination.Settings,
-        tag = "nav_settings",
-        label = "Config.",
-        selectedIcon = Icons.Filled.Settings,
-        unselectedIcon = Icons.Outlined.Settings
-    ),
-    TopLevelNavItem(
         route = RodaNorteDestination.Profile,
         tag = "nav_profile",
         label = "Perfil",
@@ -260,13 +273,13 @@ val rodaNorteTopLevelDestinations = listOf(
     )
 )
 
-// Barra inferior enxuta no celular (5 abas principais): Agenda & Faturamento separada das Corridas; Config., Manut., Mural e Perfil ficam 1 toque no menu da Home.
+// Barra inferior no celular (4 abas principais): Início, Corridas, Robô, Ajustes.
+// Métricas, Financeiro, Radar, Manutenção, Mural e Perfil ficam no menu da Home (rail no tablet).
 val rodaNorteBottomBarDestinations = listOf(
     rodaNorteTopLevelDestinations[0], // Início
-    rodaNorteTopLevelDestinations[1], // Métricas (Termômetro Interativo, Mapa de Calor & IA)
-    rodaNorteTopLevelDestinations[2], // Corridas
-    rodaNorteTopLevelDestinations[3], // Agenda & Faturamento (aba separada!)
-    rodaNorteTopLevelDestinations[4]  // Radar (Clima, Chuva & Eventos IA)
+    rodaNorteTopLevelDestinations[1], // Corridas
+    rodaNorteTopLevelDestinations[2], // Robô
+    rodaNorteTopLevelDestinations[3]  // Ajustes
 )
 
 private sealed interface RootUiStage {
@@ -429,6 +442,7 @@ fun RodaNorteRoot(
                     onPasswordChanged = loginViewModel::onPasswordChanged,
                     onLicenseKeyChanged = loginViewModel::onLicenseKeyChanged,
                     onTogglePasswordVisibility = loginViewModel::togglePasswordVisibility,
+                    onRememberPasswordChanged = loginViewModel::onRememberPasswordChanged,
                     onSubmitLogin = loginViewModel::submitLogin,
                     onRevalidateLicense = loginViewModel::revalidateLicenseKey,
                     onRegistrationFullNameChanged = loginViewModel::onRegistrationFullNameChanged,
@@ -526,7 +540,7 @@ fun RodaNorteMainShell(container: AppContainer) {
             routeCalculatorService = container.routeCalculatorService,
             weatherAndEventsService = container.weatherAndEventsService,
             geminiAiService = container.geminiAiService,
-            robotRuntimeController = container.robotRuntimeController
+            _robotRuntimeController = container.robotRuntimeController
         )
     )
 
@@ -706,6 +720,24 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onOpenFinanceCalendar = { navigateToTopLevel(RodaNorteDestination.FinanceCalendar) },
                                 onOpenJourneyClick = { navigateToTopLevel(RodaNorteDestination.Home) },
                                 onCorrectJourneyOdometer = sectionsViewModel::correctJourneyOdometer
+                            )
+                        }
+
+                        composable<RodaNorteDestination.Robot> {
+                            RobotScreen(
+                                config = sectionsState.overlayRobotConfig,
+                                robotRuntimeController = sectionsViewModel.robotRuntimeController,
+                                snackbarHostState = snackbarHostState,
+                                onUpdateOverlayConfig = sectionsViewModel::updateOverlayConfig,
+                                onTogglePlatformMode = sectionsViewModel::togglePlatformBotMode,
+                                onToggleFloatingBubble = { enabled ->
+                                    sectionsViewModel.setFloatingBotBubbleEnabled(context, enabled)
+                                },
+                                onUnlockRobot = { sectionsViewModel.unlockRobot() },
+                                onNavigateToPlatforms = { navigateToTopLevel(RodaNorteDestination.Settings) },
+                                onNavigateToRules = { navigateToTopLevel(RodaNorteDestination.Settings) },
+                                onNavigateToLog = { navigateToTopLevel(RodaNorteDestination.Settings) },
+                                onClearFeedback = sectionsViewModel::clearFeedback
                             )
                         }
 

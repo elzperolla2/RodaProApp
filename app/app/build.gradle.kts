@@ -17,11 +17,13 @@ android {
     applicationId = "com.aistudio.rodanorte.jiparana"
     minSdk = 24
     targetSdk = 36
-    versionCode = 313
-    versionName = "2.9.27"
+    versionCode = 357
+    versionName = "2.9.66"
 
     // URL do backend definida no build. Sem RODANORTE_API_BASE_URL o app
     // instala sem servidor padrao e exige configuracao em Configuracoes.
+    // Atencao: se app/.env tiver a chave, o plugin secrets gera o campo com o
+    // valor do .env e ele vence este default.
     val defaultApiBaseUrl = System.getenv("RODANORTE_API_BASE_URL") ?: ""
     buildConfigField("String", "RODANORTE_API_BASE_URL", "\"$defaultApiBaseUrl\"")
 

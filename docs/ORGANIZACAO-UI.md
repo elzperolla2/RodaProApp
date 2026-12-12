@@ -29,7 +29,8 @@ Este documento é o mapa da reorganização iniciada no APK 275 (2.8.24). O obje
 - Corpo, nesta ordem:
   1. **Cockpit de Hoje**: bruto em destaque, líquido real, grade 2×3 compacta
      (corridas, km, ritmo, R$/km, R$/h, tempo ativo) e barra da meta com edição.
-  2. **Turno & Odômetro**: badge de status, “Abrir Turno” e histórico.
+  2. **Turno & Odômetro**: badge de status, “Abrir Turno”, Pausar/Retomar,
+     Encerrar (também com o turno pausado) e histórico.
   3. Atalhos iguais: **+ Gasto**, **Corridas** e **Métricas**.
 
 ## 3. Configurações (hub)
@@ -66,13 +67,18 @@ A tela principal é apenas navegação, sem formulários soltos:
 - Rodapé: **Preview** + **Testar Overlay**.
 
 ### Robô & Filtros de Corrida
+- **Topo**: estado do leitor em segundo plano, contadores do dia e os dois
+  interruptores globais (Robô de Aceite Automático e Bolha Flutuante).
 - **Plataformas**: logo + nome amigável + seletor MANUAL/AUTO. Sem package names.
-- **Regras**: nota mínima de aceite, limites próprios do robô (embarque, R$/km,
-  lucro/hora e lucro por corrida), nota mínima do passageiro, bloqueio de
-  bairros RUIM/não mapeados, exigência de dados completos e regras por
-  plataforma. As faixas financeiras continuam na central de Custos e Avaliação;
-  os filtros do robô só decidem o aceite.
-- **Log**: capturas e eventos recentes.
+- **Regras**: um cartão por robô (Curtas/Longas) com interruptor de ativação;
+  tocar no cartão abre o ajuste das metas daquele robô, cada uma com slider e
+  valor em destaque — R$/km, lucro/h, embarque máximo (km e min), lucro mínimo
+  por corrida e nota mínima do passageiro. Bloco único de segurança (bairro RUIM, bairro não mapeado, dados
+  completos), classificação mínima e regras por plataforma. A barra **Salvar
+  Configurações** só fica clicável com alterações pendentes. As faixas
+  financeiras continuam na central de Custos e Avaliação.
+- **Log**: eventos recentes com código traduzido, ocorrências idênticas
+  consecutivas agrupadas (×N) e detalhe técnico ao tocar.
 
 ### Custos e Avaliação de Corridas
 - Resumo fixo do **custo real estimado por km**: combustível, manutenção,
@@ -111,7 +117,7 @@ A tela principal é apenas navegação, sem formulários soltos:
 |---|---|
 | Custo do veículo, consumo, custos fixos e dias/horas | Custos e Avaliação de Corridas |
 | Pisos, faixas, critério, margem e limites de embarque | Custos e Avaliação de Corridas |
-| Nota mínima, limites e regras por plataforma do aceite | Robô & Filtros > Regras |
+| Metas do perfil do robô (R$/km, lucro/h, embarque, lucro/corrida, nota do passageiro) e regras por plataforma | Robô & Filtros > Regras |
 | Bloqueio de bairros RUIM | Robô & Filtros > Regras |
 | Meta diária/mensal e diluição | Metas & Ritmo |
 | Aparência, posição e dados do overlay | Overlay & Semáforo |
@@ -120,9 +126,9 @@ A tela principal é apenas navegação, sem formulários soltos:
 
 ## 6. Pendências desta rodada
 
-- O botão “Salvar Configurações” do Robô ainda fica no fim da aba Regras; ele
-  salva apenas o bloqueio de bairros. O rodapé fixo em todas as abas é o
-  próximo passo.
+- O botão “Salvar Configurações” do Robô fica no fim da aba Regras, sem rodapé
+  fixo, e grava o perfil selecionado em `config.robots` além das regras por
+  plataforma. O rodapé fixo em todas as abas segue como próximo passo.
 - A tela de Custos precisa de dados reais do perfil para exibir modelo,
   consumo e custo no card de resumo.
 - A avaliação de ofertas está documentada em `docs/AVALIACAO-CORRIDAS.md`.

@@ -166,6 +166,7 @@ fun SettingsScreen(
 
     var selectedPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     var permissionsSnapshot by remember { mutableStateOf(SystemPermissionsHelper.checkAll(context)) }
+    var settingsSearch by remember { mutableStateOf("") }
 
     BackHandler(enabled = selectedPage != null) {
         selectedPage = null
@@ -272,10 +273,10 @@ fun SettingsScreen(
     }
 
     if (selectedPage == SettingsPage.OVERLAY) {
-        OverlaySettingsScreen(
+        CardSettingsScreen(
             config = config,
             overlayPermissionGranted = permissionsSnapshot.overlayGranted,
-            onUpdateOverlayConfig = onUpdateOverlayConfig,
+            onUpdateConfig = onUpdateOverlayConfig,
             onBack = { selectedPage = null }
         )
         return
@@ -309,6 +310,40 @@ fun SettingsScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item {
+            OutlinedTextField(
+                value = settingsSearch,
+                onValueChange = { settingsSearch = it },
+                label = { Text("Buscar configuração...") },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_search_field"),
+                colors = settingsFieldColors()
+            )
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                StatusQuickCard(
+                    title = "Cartão da corrida",
+                    subtitle = "${config.overlayStyle.shortLabel} • ${config.overlayOpacityPercent}% • ${config.overlayDurationSeconds}s",
+                    chipLabel = "${config.overlayStyle.shortLabel} • ${config.overlayDurationSeconds}s",
+                    onClick = { selectedPage = SettingsPage.OVERLAY },
+                    modifier = Modifier.weight(1f)
+                )
+                StatusQuickCard(
+                    title = "Robô de Corrida",
+                    subtitle = "${uiState.robotRuntime.totalOffersSeenToday} ofertas hoje • ${if (config.autoAcceptEnabled) "Ativo" else "Inativo"}",
+                    chipLabel = if (config.autoAcceptEnabled) "Ativo" else "Pausado",
+                    onClick = { selectedPage = SettingsPage.ROBOT },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
         if (selectedPage == null) {
             item {
                 SettingsHomeHeader(onBack = onNavigateBack)
@@ -1348,6 +1383,69 @@ private fun PermissionStatusRow(
         if (!granted) {
             TextButton(onClick = onAction) {
                 Text(actionLabel, color = RodaYellow, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+/** Card rápido de status na tela inicial de configurações (estilo imagem de referência). */
+@Composable
+private fun StatusQuickCard(
+    title: String,
+    subtitle: String,
+    chipLabel: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(96.dp)
+            .clickable { onClick() },
+        shape = RoundedCornerShape(16.dp),
+        color = CardNavy,
+        border = BorderStroke(1.dp, BorderNavy)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(modifier = Modifier.width(2.dp))
+                Column {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Surface(
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(ProfitGreen.copy(alpha = 0.15f)),
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, ProfitGreen.copy(alpha = 0.5f))
+            ) {
+                Text(
+                    text = chipLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = ProfitGreen,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
             }
         }
     }

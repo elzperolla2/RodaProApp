@@ -111,6 +111,7 @@ fun platformBadgeColor(platform: RidePlatform): Color = when (platform) {
     RidePlatform.URBAN66 -> Color(0xFFF97316)
     RidePlatform.RAPIDOC -> AlertRed
     RidePlatform.URBANO -> Color(0xFF3B82F6)
+    RidePlatform.WAZE -> Color(0xFF3B82F6) // Waze usa cor azul similar ao Urbano
     RidePlatform.PARTICULAR -> RodaPurple
     RidePlatform.OUTRA -> BorderNavy
 }

@@ -320,6 +320,60 @@ private fun InicioContent(
     onNavigate: (OverlayPage) -> Unit,
     overlayPermissionGranted: Boolean
 ) {
+    var previewGrade by remember { mutableStateOf(SemaphoreGrade.OTIMA) }
+
+    // Pré-visualização do cartão com ações (estilo da tela de referência)
+    RodaProSection("PRÉVIA DO CARTÃO") {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ActionChipOverlay(
+                label = "Recusar",
+                grade = SemaphoreGrade.RUIM,
+                selected = previewGrade == SemaphoreGrade.RUIM,
+                onClick = { previewGrade = SemaphoreGrade.RUIM },
+                modifier = Modifier.weight(1f)
+            )
+            ActionChipOverlay(
+                label = "Atenção",
+                grade = SemaphoreGrade.MEDIA,
+                selected = previewGrade == SemaphoreGrade.MEDIA,
+                onClick = { previewGrade = SemaphoreGrade.MEDIA },
+                modifier = Modifier.weight(1f)
+            )
+            ActionChipOverlay(
+                label = "Aceitar",
+                grade = SemaphoreGrade.OTIMA,
+                selected = previewGrade == SemaphoreGrade.OTIMA,
+                onClick = { previewGrade = SemaphoreGrade.OTIMA },
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        val previewEval = buildPreviewEvaluation(previewGrade, config.autoAcceptEnabled)
+        val previewFare = when (previewGrade) {
+            SemaphoreGrade.CATASTROFE -> 8.90
+            SemaphoreGrade.EXTRAORDINARIA -> 27.90
+            SemaphoreGrade.OTIMA -> 20.80
+            SemaphoreGrade.BOA -> 13.20
+            SemaphoreGrade.MEDIA -> 12.90
+            SemaphoreGrade.RUIM -> 9.45
+        }
+        SemaphoreOverlayCard(
+            platform = RidePlatform.UBER,
+            fareBrl = previewFare,
+            pickupDistanceKm = 0.9,
+            durationMinutes = 14,
+            originText = "Av. Brasil • Centro",
+            destinationText = "Rua Paraná • ${previewEval.destinationNeighborhood.name}",
+            evaluation = previewEval,
+            config = config,
+            animateCountdown = false
+        )
+    }
+
     // Cartão Overlay & Semáforo (estilo RotaPro: título + switch + resumo + ajustes)
     RodaProCard(
         title = "Overlay & Semáforo",
@@ -1197,7 +1251,7 @@ private fun OverlayLocalPreviewSection(
 }
 
 /** Dados fixos de simulação por nota do semáforo. */
-internal fun buildPreviewEvaluation(grade: SemaphoreGrade, autoAcceptEnabled: Boolean): RideEvaluationResult = when (grade) {
+private fun buildPreviewEvaluation(grade: SemaphoreGrade, autoAcceptEnabled: Boolean): RideEvaluationResult = when (grade) {
     SemaphoreGrade.CATASTROFE -> RideEvaluationResult(
         earningsPerKm = 0.95,
         earningsPerHour = 19.00,
@@ -1299,5 +1353,29 @@ internal fun buildPreviewEvaluation(grade: SemaphoreGrade, autoAcceptEnabled: Bo
         rentabilityScore = 26,
         returnPotentialLabel = "Baixo",
         smartAlertMessage = "Área de risco (São Pedro)"
+    )
+}
+
+/** Chip de ação da prévia do cartão (Recusar / Atenção / Aceitar). */
+@Composable
+private fun ActionChipOverlay(
+    label: String,
+    grade: SemaphoreGrade,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val gColor = semaphoreAccentColor(grade)
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)) },
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = gColor,
+            selectedLabelColor = OverlayScreenBg,
+            containerColor = OverlayScreenBg,
+            labelColor = if (selected) gColor else TextSecondary
+        ),
+        modifier = modifier.height(40.dp)
     )
 }

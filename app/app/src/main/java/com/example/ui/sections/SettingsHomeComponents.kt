@@ -56,9 +56,9 @@ private val SettingsCardBg = Color(0xFF131A2E)
 private val SettingsCardBorder = Color(0xFF1E293B)
 
 enum class SettingsSection(val label: String) {
-    OPERATION("OPERAÇÃO & SEMÁFORO"),
-    VEHICLE("CUSTOS & METAS"),
-    SYSTEM("SISTEMA")
+    OPERATION("COMO VOCÊ TRABALHA"),
+    VEHICLE("CARTÃO DA CORRIDA"),
+    SYSTEM("APLICATIVO")
 }
 
 enum class SettingsPage(
@@ -68,50 +68,50 @@ enum class SettingsPage(
     val accent: Color
 ) {
     OVERLAY(
-        SettingsSection.OPERATION,
-        "Overlay & Semáforo",
+        SettingsSection.VEHICLE,
+        "Cartão da corrida",
         Icons.Filled.Layers,
         RodaPurple
     ),
     ROBOT(
         SettingsSection.OPERATION,
-        "Robô & Filtros de Corrida",
+        "Robô e filtros de corrida",
         Icons.Filled.SmartToy,
         RodaYellow
     ),
     NEIGHBORHOODS(
         SettingsSection.OPERATION,
-        "Bairros & Zonas",
+        "Bairros e zonas",
         Icons.Filled.LocationCity,
         Color(0xFF38BDF8)
     ),
     VEHICLE(
-        SettingsSection.VEHICLE,
-        "Custos e Avaliação de Corridas",
+        SettingsSection.OPERATION,
+        "Custos do carro",
         Icons.Filled.Calculate,
         ProfitGreen
     ),
     METAS(
-        SettingsSection.VEHICLE,
-        "Metas & Ritmo",
+        SettingsSection.OPERATION,
+        "Metas e ritmo",
         Icons.Filled.Flag,
         RodaYellow
     ),
     PERMISSIONS(
         SettingsSection.SYSTEM,
-        "Permissões do Aparelho",
+        "Permissões do aparelho",
         Icons.Filled.Shield,
         AlertAmber
     ),
     LICENSE(
         SettingsSection.SYSTEM,
-        "Licença & Conexão",
+        "Licença e conexão",
         Icons.Filled.Https,
         Color(0xFF22D3EE)
     ),
     UPDATES(
         SettingsSection.SYSTEM,
-        "Atualizações do App",
+        "Atualizações do app",
         Icons.Filled.SystemUpdate,
         Color(0xFF38BDF8)
     )
@@ -155,30 +155,23 @@ fun SettingsHomeSections(
     val br = java.util.Locale("pt", "BR")
     val dailyGoal = config.dailyGoalBrl.takeIf { it > 0.0 }
         ?: (config.monthlyGoalBrl / config.plannedWorkDaysPerMonth.coerceAtLeast(1)).coerceAtLeast(0.0)
-    val operationItems = listOf(
-        SettingsPage.OVERLAY to overlaySubtitle,
+    val comoVoceTrabalhaItems = listOf(
         SettingsPage.ROBOT to if (robotEnabled) {
             "${PlatformCatalog.allSpecs.size} plataformas • regras e bloqueios"
         } else {
             "Robô desativado • ${PlatformCatalog.allSpecs.size} plataformas"
         },
-        SettingsPage.NEIGHBORHOODS to "$neighborhoodCount mapeados"
-    )
-    val vehicleItems = listOf(
+        SettingsPage.NEIGHBORHOODS to "$neighborhoodCount mapeados",
         SettingsPage.VEHICLE to buildString {
             if (vehicleCostPerKm != null && vehicleCostPerKm > 0.0) {
                 append("Variável R$ ")
                 append(String.format(br, "%.2f", vehicleCostPerKm))
+                append("/km • mínimo R$ ")
+                append(String.format(br, "%.2f", config.targetPerKmBrl))
                 append("/km")
             } else {
                 append("Custo a definir")
             }
-            append(" • mínimo R$ ")
-            append(String.format(br, "%.2f", config.targetPerKmBrl))
-            append("/km")
-            append(" • ideal R$ ")
-            append(String.format(br, "%.2f", config.greatPerKmBrl))
-            append("/km")
         },
         SettingsPage.METAS to buildString {
             append("R$ ")
@@ -189,8 +182,11 @@ fun SettingsHomeSections(
             append(if (config.enableGoalCarryover) "ativa" else "inativa")
         }
     )
-    val systemItems = listOf(
-        SettingsPage.PERMISSIONS to "Acessibilidade e sobreposição de tela",
+    val cartaoDaCorridaItems = listOf(
+        SettingsPage.OVERLAY to overlaySubtitle
+    )
+    val aplicativoItems = listOf(
+        SettingsPage.PERMISSIONS to "Acessibilidade e sobreposição",
         SettingsPage.LICENSE to buildString {
             append("Servidor ")
             append(if (isOnline) "ativo" else "offline")
@@ -201,9 +197,9 @@ fun SettingsHomeSections(
     )
 
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        SettingsSectionGroup("OPERAÇÃO & SEMÁFORO", operationItems, onSelect)
-        SettingsSectionGroup("CUSTOS & METAS", vehicleItems, onSelect)
-        SettingsSectionGroup("SISTEMA", systemItems, onSelect, permissionsOk = permissionsOk)
+        SettingsSectionGroup(SettingsSection.OPERATION.label, comoVoceTrabalhaItems, onSelect)
+        SettingsSectionGroup(SettingsSection.VEHICLE.label, cartaoDaCorridaItems, onSelect)
+        SettingsSectionGroup(SettingsSection.SYSTEM.label, aplicativoItems, onSelect, permissionsOk = permissionsOk)
     }
 }
 

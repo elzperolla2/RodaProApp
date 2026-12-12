@@ -1,4 +1,4 @@
-package com.example.ui.home
+﻿package com.example.ui.home
 
 import android.Manifest
 import android.content.Context
@@ -9,7 +9,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
@@ -26,6 +28,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EvStation
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,6 +37,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -72,11 +78,15 @@ import com.example.ui.components.QuickActionIconBadge
 import com.example.ui.components.RodaFormatters
 import com.example.ui.components.RodaNorteCard
 import com.example.ui.sections.RadarUiState
+import com.example.ui.theme.AlertAmber
+import com.example.ui.theme.AlertAmberContainer
+import com.example.ui.theme.AlertRed
 import com.example.ui.theme.BorderNavy
 import com.example.ui.theme.CardNavy
 import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.NightNavy
 import com.example.ui.theme.ProfitGreen
+import com.example.ui.theme.ProfitGreenContainer
 import com.example.ui.theme.RodaPurple
 import com.example.ui.theme.RodaPurpleBorder
 import com.example.ui.theme.RodaYellow
@@ -206,14 +216,10 @@ fun HomeScreen(
             firstStepsPrefs.edit().putBoolean("notification_permission_asked", true).apply()
             runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
         } else {
-            // Já pedimos uma vez e o Android não mostra mais o diálogo: manda
-            // para as configurações do app para o motorista ligar na mão.
             SystemPermissionsHelper.openNotificationSettings(context)
         }
     }
 
-    // Pedido único ao entrar na Home: sem POST_NOTIFICATIONS o card da oferta
-    // não aparece no Android 13+ e o motorista ficaria sem o card de reserva.
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !permissionsSnapshot.backgroundNotificationsGranted &&
@@ -226,7 +232,6 @@ fun HomeScreen(
         }
     }
 
-    // Inicia rastreamento GPS com segurança máxima (nunca causa crash FGS)
     LaunchedEffect(
         uiState.journeyStatus,
         uiState.useGpsJourneyTracking,
@@ -349,15 +354,21 @@ fun HomeScreen(
     val needsScroll = !firstStepsDismissed ||
         (uiState.robotRuntime.isHardLocked && uiState.driver?.robotEnabled != false)
 
-    Column(
+    val showJourneyBottomBar = uiState.journeyStatus == JourneyStatus.ACTIVE || uiState.journeyStatus == JourneyStatus.PAUSED
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MidnightBg)
-            .then(if (needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 88.dp)
-            .testTag("home_column"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = if (showJourneyBottomBar) 120.dp else 88.dp)
+                .then(if (needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .testTag("home_column"),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
         // 1. Cabeçalho limpo sem "RodaNorte" e sem "Pronto"
         HomeHeader(
             driverName = uiState.driver?.fullName ?: "Motorista",
@@ -395,8 +406,13 @@ fun HomeScreen(
             )
         }
 
-        // Enrollment biométrico removido: recurso desativado por decisão de
-        // produto (motorista usa login por senha).
+        // Banner de pausa automática por inatividade GPS.
+        if (uiState.gpsAutoPaused) {
+            GpsAutoPauseBanner(
+                stoppedMinutes = uiState.gpsInactivityMinutes,
+                onResumeClick = onResumeJourney
+            )
+        }
 
         // 2. Painel Financeiro Hero com Estatísticas Extras e Gráfico de Meta Aprimorado
         HeroTodayPanelCard(
@@ -442,7 +458,25 @@ fun HomeScreen(
             onMetricsClick = onNavigateToMetrics
         )
 
-        // 5. Último abastecimento/recarga em uma linha compacta (toque abre o histórico)
+        // 4b. Radar de clima e demanda por cidade
+        HomeWeatherMiniCard(
+            radarState = radarState,
+            onOpenRadar = onNavigateToRadar
+        )
+
+        // 5. Gastos extras do dia (só mostra quando há lançamento)
+        uiState.todayExpenses.takeIf { it.isNotEmpty() }?.let { expenses ->
+            val total = expenses.sumOf { it.amountBrl }
+            DailyExpensesSummaryCard(
+                todayExpensesCount = expenses.size,
+                todayExpensesTotalBrl = total,
+                latestExpenseDescription = expenses.lastOrNull()?.description,
+                onAddExpenseClick = { showExpenseDialog = true },
+                onViewAllClick = { showExpenseDialog = true }
+            )
+        }
+
+        // 6. Último abastecimento/recarga em uma linha compacta (toque abre o histórico)
         uiState.latestFueling?.let { latest ->
             val unitSuffix = if (latest.isElectricCharge) "/kWh" else "/L"
             Surface(
@@ -483,6 +517,26 @@ fun HomeScreen(
                     Text("Histórico", style = MaterialTheme.typography.labelSmall, color = RodaPurple)
                 }
             }
+        }
+        }
+
+        // Barra fixa de controle de turno no rodapé (fora da Column rolável)
+        if (showJourneyBottomBar) {
+            JourneyBottomBar(
+                status = uiState.journeyStatus,
+                onPauseClick = {
+                    RodaNorteLocationService.stop(context, resetCounters = false)
+                    onPauseJourney()
+                },
+                onResumeClick = {
+                    onResumeJourney()
+                    if (uiState.useGpsJourneyTracking && hasLocationPermission && isLocationProviderEnabled) {
+                        RodaNorteLocationService.start(context)
+                    }
+                },
+                onFinishClick = { showFinishJourneyDialog = true },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 
@@ -620,6 +674,168 @@ fun HomeScreen(
                     onNavigateToMural()
                 }
             )
+        }
+    }
+}
+
+/** Barra persistente de controle de turno no rodapé da tela. */
+@Composable
+fun JourneyBottomBar(
+    status: JourneyStatus,
+    onPauseClick: () -> Unit,
+    onResumeClick: () -> Unit,
+    onFinishClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val pauseEnabled = status == JourneyStatus.ACTIVE || status == JourneyStatus.PAUSED
+    val pauseLabel = when (status) {
+        JourneyStatus.ACTIVE -> "Pausar"
+        JourneyStatus.PAUSED -> "Retomar"
+        else -> ""
+    }
+    val pauseColor = when (status) {
+        JourneyStatus.ACTIVE -> AlertAmber
+        JourneyStatus.PAUSED -> ProfitGreen
+        else -> TextMuted
+    }
+    val pauseIcon = when (status) {
+        JourneyStatus.ACTIVE -> Icons.Filled.Pause
+        JourneyStatus.PAUSED -> Icons.Filled.PlayArrow
+        else -> Icons.Filled.PlayArrow
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        color = CardNavy,
+        border = BorderStroke(1.dp, BorderNavy),
+        shadowElevation = 8.dp
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (pauseEnabled) {
+                    OutlinedButton(
+                        onClick = if (status == JourneyStatus.ACTIVE) onPauseClick else onResumeClick,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        border = BorderStroke(1.2.dp, pauseColor),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (status == JourneyStatus.ACTIVE) AlertAmberContainer.copy(alpha = 0.35f) else ProfitGreen.copy(alpha = 0.35f),
+                            contentColor = pauseColor
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(pauseIcon, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(pauseLabel, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                }
+                Button(
+                    onClick = onFinishClick,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = TextPrimary)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Encerrar", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Banner de pausa automática por inatividade de GPS.
+ *  Aparece quando o turno está ativo e o celular fica parado (velocidade ≈ 0)
+ *  por mais do que o limite configurado (padrão: 2 horas). */
+@Composable
+fun GpsAutoPauseBanner(
+    stoppedMinutes: Int,
+    onResumeClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val hours = stoppedMinutes / 60
+    val mins = stoppedMinutes % 60
+    val timeLabel = if (hours > 0) "$hours h $mins min" else "$mins min"
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag("gps_auto_pause_banner"),
+        shape = RoundedCornerShape(16.dp),
+        color = CardNavy,
+        border = BorderStroke(1.5.dp, AlertAmber.copy(alpha = 0.7f))
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Icon(
+                        imageVector = Icons.Filled.Pause,
+                        contentDescription = null,
+                        tint = AlertAmber,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Turno pausado automaticamente",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "GPS parado há $timeLabel sem ofertas • o celular não se moveu",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+
+            Button(
+                onClick = onResumeClick,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ProfitGreen,
+                    contentColor = MidnightBg
+                )
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Retomar turno", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
         }
     }
 }

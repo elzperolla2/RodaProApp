@@ -141,20 +141,26 @@ Configurações → **Custos e Avaliação de Corridas**, em três abas:
 - Restaurar critérios e preferências.
 - Salvar alterações.
 
-## 6. Filtros individuais do robô
+## 6. Metas do robô (aceite)
 
 Configurações → **Robô & Filtros de Corrida** → **Regras**:
 
-- Nota mínima para aceite: MÉDIA, BOA, EXCELENTE ou EXTRAORDINÁRIA.
-- Limites próprios do robô (opcionais): embarque máximo em km/min, R$/km
-  mínimo, lucro/hora mínimo e lucro mínimo por corrida.
-- Nota mínima do passageiro.
-- Bloquear bairros RUIM.
-- Bloquear bairro não mapeado.
-- Exigir distância e tempo completos.
+- Perfis: cada robô tem cartão próprio (robots[0] = Corridas Curtas,
+  robots[1] = Corridas Longas); tocar no cartão abre o ajuste daquele robô e o
+  interruptor do cartão ativa ou desativa o robô.
+- Cada meta com slider: R$/km mínimo, lucro/hora mínimo,
+  embarque máximo (km e minutos), lucro mínimo por corrida e nota mínima do
+  passageiro.
+- Classificação mínima para aceite: MÉDIA, BOA, ÓTIMA ou EXTRAORDINÁRIA.
+- Bloco de segurança: bloquear bairros RUIM, bloquear bairro não mapeado e
+  exigir distância e tempo completos.
 - Regras por plataforma: Uber, 99, RápidoCar, Urbano Norte, Urban66, La Move,
   inDrive e demais cadastradas.
-- Salvar configurações.
+- **Salvar Configurações** só fica clicável quando há alterações pendentes.
+
+Os limites próprios do robô (`useCustomFilters` e `custom*`) deixaram de ser
+editáveis nesta tela: o robô usa as metas do perfil e, quando existe regra ativa
+da plataforma, ela substitui essas metas só naquela plataforma.
 
 A classificação financeira continua sendo feita pela central. Os filtros do
 robô são uma camada de aceite: podem ser mais rígidos sem alterar a nota

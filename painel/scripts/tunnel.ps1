@@ -4,8 +4,9 @@
 # Uso:
 #   npm run tunnel
 #
-# A URL https://*.trycloudflare.com aparece no terminal. Cole essa URL em
-# Configuracoes -> Conexao Backend no app. A URL muda a cada execucao.
+# A URL https://*.trycloudflare.com aparece no terminal e e publicada no
+# Supabase, de onde o app do motorista a descobre sozinho. A URL muda a cada
+# execucao.
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -58,15 +59,73 @@ if (-not (Test-Panel)) {
   }
 }
 
+# Segredo que autoriza gravar o endereco vigente no Supabase (descoberta do app).
+$endpointSecret = $env:RODANORTE_ENDPOINT_SECRET
+if (-not $endpointSecret) {
+  $envFile = Join-Path $root '.env'
+  if (Test-Path $envFile) {
+    $line = Get-Content $envFile | Where-Object { $_ -match '^\s*RODANORTE_ENDPOINT_SECRET\s*=' } | Select-Object -Last 1
+    if ($line) { $endpointSecret = ($line -split '=', 2)[1].Trim().Trim('"').Trim("'") }
+  }
+}
+
+$supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdydG13cmxteWpzdG5wcHRzZ2ptIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY0MzA3ODAsImV4cCI6MjExMjAwNjc4MH0.TL46l_BFkTiWShHYkHoJ66lrtQcVwsovP1V8YaSDhAo'
+$dataDir = Join-Path $root 'data'
+$logPath = Join-Path $dataDir 'tunnel.log'
+$errPath = Join-Path $dataDir 'tunnel.err.log'
+New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+
+Write-Host 'Abrindo tunel Cloudflare...' -ForegroundColor Cyan
+$tunnel = Start-Process -FilePath $cloudflared `
+  -ArgumentList 'tunnel', '--url', "http://127.0.0.1:$port", '--no-autoupdate' `
+  -RedirectStandardOutput $logPath -RedirectStandardError $errPath `
+  -PassThru -WindowStyle Hidden
+
+$url = $null
+for ($i = 0; $i -lt 90; $i++) {
+  Start-Sleep -Seconds 1
+  if ($tunnel.HasExited) { break }
+  $found = Get-Content $logPath, $errPath -ErrorAction SilentlyContinue |
+    Select-String -Pattern 'https://[A-Za-z0-9-]+\.trycloudflare\.com' -AllMatches |
+    Select-Object -First 1
+  if ($found) { $url = $found.Matches[0].Value; break }
+}
+
 Write-Host ''
-Write-Host 'Tunel Cloudflare ativo. Copie a URL https://*.trycloudflare.com abaixo' -ForegroundColor Yellow
-Write-Host 'e cole em Configuracoes -> Conexao Backend no app.' -ForegroundColor Yellow
-Write-Host 'Pressione Ctrl+C para encerrar.' -ForegroundColor DarkGray
-Write-Host ''
+if (-not $url) {
+  Write-Host 'Nao consegui ler a URL do tunel. Veja data\tunnel.log e data\tunnel.err.log' -ForegroundColor Red
+} else {
+  Write-Host "Tunel ativo: $url" -ForegroundColor Green
+  $publicOk = $false
+  for ($i = 0; $i -lt 10; $i++) {
+    $code = & curl.exe -s -o NUL -w '%{http_code}' --max-time 8 "$url/api/v1/health" 2>$null
+    if ($code -and $code.Trim() -eq '200') { $publicOk = $true; break }
+    Start-Sleep -Seconds 2
+  }
+  if (-not $publicOk) {
+    Write-Host 'O tunel ainda nao respondeu o health: endereco nao publicado.' -ForegroundColor Yellow
+  } elseif ($endpointSecret) {
+    try {
+      $body = @{ p_secret = $endpointSecret; p_url = $url } | ConvertTo-Json
+      Invoke-RestMethod -Uri 'https://grtmwrlmyjstnpptsgjm.supabase.co/rest/v1/rpc/set_app_endpoint' `
+        -Method Post -Headers @{ apikey = $supabaseKey; Authorization = "Bearer $supabaseKey" } `
+        -ContentType 'application/json' -Body $body | Out-Null
+      Write-Host 'Endereco publicado: o app do motorista assume esta URL sozinho no proximo inicio.' -ForegroundColor Green
+    } catch {
+      Write-Host "Falha ao publicar o endereco: $($_.Exception.Message)" -ForegroundColor Yellow
+    }
+  } else {
+    Write-Host 'RODANORTE_ENDPOINT_SECRET ausente no .env: o app nao descobre a URL sozinho.' -ForegroundColor Yellow
+  }
+  Write-Host 'Pressione Ctrl+C para encerrar.' -ForegroundColor DarkGray
+}
 
 try {
-  & $cloudflared tunnel --url "http://127.0.0.1:$port" --no-autoupdate
+  if ($tunnel -and -not $tunnel.HasExited) { Wait-Process -Id $tunnel.Id }
 } finally {
+  if ($tunnel -and -not $tunnel.HasExited) {
+    & taskkill.exe /PID $tunnel.Id /T /F | Out-Null
+  }
   if ($panel -and -not $panel.HasExited) {
     & taskkill.exe /PID $panel.Id /T /F | Out-Null
   }
