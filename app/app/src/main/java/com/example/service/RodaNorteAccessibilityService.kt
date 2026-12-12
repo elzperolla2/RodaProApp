@@ -54,9 +54,12 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     private var rideWatchRunnable: Runnable? = null
     /** Recusa automática de oferta durante a navegação, uma por plataforma. */
     private val duringRideRejectRunnables = mutableMapOf<String, Runnable>()
-    /** Ultimo instante em que o Google Maps esteve em primeiro plano. */
+    /** Ultimo instante em que o app de navegação (Maps ou Waze) esteve em primeiro plano. */
     @Volatile
     private var lastMapsForegroundAt: Long = 0L
+    /** Qual app de navegação estava em primeiro plano por último (com.google.android.apps.maps ou com.waze). */
+    @Volatile
+    private var lastNavigationPackage: String = MAPS_PACKAGE
 
     /** Estado da tela: com o aparelho apagado/bloqueado não há card para ler. */
     private val powerManager: PowerManager? by lazy {
@@ -91,7 +94,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         val startedAt: Long,
         val autoAccepted: Boolean = false,
         val timeoutMs: Long = PENDING_TIMEOUT_MS,
-        var runnable: Runnable? = null
+        var runnable: Runnable? = null,
+        /** ID do robô que processou esta oferta (para logging). */
+        val robotId: String? = null
     )
 
     @Volatile
@@ -213,13 +218,14 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         // clique) saem antes de qualquer leitura da arvore.
         if (!isOfferEventType(eventType)) return
         val now = System.currentTimeMillis()
-        // Foco do robô: plataformas de corrida e o Google Maps. Qualquer outro
+        // Foco do robô: plataformas de corrida e o Google Maps/Waze. Qualquer outro
         // app (Instagram, YouTube, jogos como Clash Royale, bancos, lojas)
         // deixa de ser lido. Antes, app desconhecido caía no caminho de
         // "candidato": varria a árvore, tentava parsear e tirava print a cada
         // R$ na tela — o que travava o aparelho fora do expediente.
-        if (eventPkg == MAPS_PACKAGE) {
+        if (eventPkg == MAPS_PACKAGE || eventPkg == WAZE_PACKAGE) {
             lastMapsForegroundAt = now
+            lastNavigationPackage = eventPkg
             (application as? RodaNorteApp)?.container?.robotRuntimeController
                 ?.setMapsForeground(true)
             return
@@ -240,12 +246,14 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         // que faz IPC, fica só no processamento de uma oferta já aceita.
         val eventSpec = PlatformCatalog.forPackage(eventPkg)
         if (eventSpec == null) {
-            // Plataforma NÃO cadastrada no painel não é lida: nada de varredura,
-            // parse, candidato ou print. O robô só tem obrigação com as
-            // plataformas cadastradas e monitoradas.
-            lastMapsForegroundAt = 0L
-            (application as? RodaNorteApp)?.container?.robotRuntimeController
-                ?.setMapsForeground(false)
+            // Plataforma NÃO cadastrada no painel ou app de navegação não é lida:
+            // nada de varredura, parse, candidato ou print. O robô só tem obrigação
+            // com as plataformas de corrida cadastradas e monitorizadas.
+            if (eventPkg != MAPS_PACKAGE && eventPkg != WAZE_PACKAGE) {
+                lastMapsForegroundAt = 0L
+                (application as? RodaNorteApp)?.container?.robotRuntimeController
+                    ?.setMapsForeground(false)
+            }
             return
         }
         // Plataforma cadastrada mas desmarcada no Semáforo: também não lê.
@@ -293,8 +301,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         if (rootSpec != null && !isMonitoredNow(rootSpec.id)) {
             return
         }
-        if (rootPkg == MAPS_PACKAGE) {
+        if (rootPkg == MAPS_PACKAGE || rootPkg == WAZE_PACKAGE) {
             lastMapsForegroundAt = now
+            lastNavigationPackage = rootPkg
         } else if (
             rootPkg.isNotBlank() &&
             rootPkg != packageName &&
@@ -303,7 +312,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             !rootPkg.startsWith("com.android.systemui") &&
             !rootPkg.contains("permissioncontroller")
         ) {
-            // Maps saiu de primeiro plano para um app que nunca é oferta
+            // Maps/Waze saiu de primeiro plano para um app que nunca é oferta
             // (launcher, WhatsApp, navegador etc.): encerra o modo mapa.
             // Um package desconhecido que pode ser oferta NÃO apaga o estado;
             // é justamente ele que precisa ser recusado após 5s.
@@ -499,9 +508,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 // caso real: embarque 0 e total só com a viagem).
                 if (offer.pickupDistanceKm <= 0.0 &&
                     offer.tripDistanceKm > 0.0 &&
-                    retryCount < 2
+                    System.currentTimeMillis() - perf.eventAt < EMBARQUE_READ_TIMEOUT_MS
                 ) {
-                    val delay = if (retryCount == 0) RETRY_MS else RETRY_MS * 2L
                     mainHandler.postDelayed(
                         {
                             processSettledWindow(
@@ -511,9 +519,24 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                 eventAtMillis = perf.eventAt
                             )
                         },
-                        delay
+                        EMBARQUE_RETRY_MS
                     )
                     return
+                }
+                if (offer.pickupDistanceKm <= 0.0 && offer.tripDistanceKm > 0.0) {
+                    // Timeout de 3s excedido: embarque nunca foi lido. Abandona
+                    // a leitura e segue com o que tem — o engine não recusa
+                    // so por embarque nao lido, mas ainda aplica o filtro de
+                    // embarque distante se o valor vier a ser lido.
+                    runtime.recordCapture(
+                        platformName = spec.name,
+                        fareBrl = offer.fareBrl,
+                        totalKm = offer.tripDistanceKm + offer.pickupDistanceKm,
+                        durationMinutes = offer.durationMinutes,
+                        etaEstimated = offer.etaEstimated,
+                        action = "OFERTA_FILTRADA",
+                        reason = "Embarque nao lido apos 3s; seguindo sem deslocamento" + offerDiagnostics(offer)
+                    )
                 }
                 if (isDuplicateOrTooSoon(spec.id, offer)) return
                 // P0 em atividade: a fila de prints (P1) suspende o envio
@@ -884,7 +907,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             outcome = outcome,
             startedAt = System.currentTimeMillis(),
             autoAccepted = autoAccepted,
-            timeoutMs = if (autoAccepted) AUTO_CONFIRM_TIMEOUT_MS else PENDING_TIMEOUT_MS
+            timeoutMs = if (autoAccepted) AUTO_CONFIRM_TIMEOUT_MS else PENDING_TIMEOUT_MS,
+            robotId = outcome.evaluation.robotId
         )
         val probe = object : Runnable {
             override fun run() {
@@ -909,7 +933,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             durationMinutes = pending.outcome.offer.durationMinutes,
                             etaEstimated = pending.outcome.offer.etaEstimated,
                             action = "ACEITE_NAO_CONFIRMADO",
-                            reason = "Sem confirmação de corrida em ${pending.timeoutMs / 1000}s; trava provisória liberada. Auto-aceite continua desligado."
+                            reason = "Sem confirmação de corrida em ${pending.timeoutMs / 1000}s; trava provisória liberada. Auto-aceite continua desligado.",
+                            robotId = pending.robotId
                         )
                     }
                     pendingOffers.remove(pending)
@@ -1699,14 +1724,19 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Traz a tarefa existente do Maps para a frente sem pedir uma nova
-     * navegação. O intent `google.navigation:` abria o diálogo
-     * "Sair da navegação?"; o launch intent apenas reordena a tarefa.
+     * Traz a tarefa existente do app de navegação (Google Maps ou Waze) para a
+     * frente sem pedir uma nova navegação. O intent `google.navigation:` abria
+     * o diálogo "Sair da navegação?"; o launch intent apenas reordena a tarefa.
      */
-    private fun bringGoogleMapsToFront() {
-        val intent = packageManager.getLaunchIntentForPackage(MAPS_PACKAGE)?.apply {
+    private fun bringNavigationAppToFront() {
+        // Detecta qual app de navegação estava em primeiro plano por último
+        val navPackage = when (lastNavigationPackage) {
+            WAZE_PACKAGE -> WAZE_PACKAGE
+            else -> MAPS_PACKAGE
+        }
+        val intent = packageManager.getLaunchIntentForPackage(navPackage)?.apply {
             // O launch intent padrão traz RESET_TASK_IF_NEEDED, que pode voltar
-            // o Maps para a tela inicial e perder a navegação em andamento.
+            // o app para a tela inicial e perder a navegação em andamento.
             // flags &= ~RESET funciona no minSdk 24 (removeFlags é API 26).
             this.flags = this.flags and Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED.inv()
             addFlags(
@@ -1718,6 +1748,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             lastMapsForegroundAt = System.currentTimeMillis()
         }
     }
+
+    /** Mantido para compatibilidade - chama bringNavigationAppToFront. */
+    private fun bringGoogleMapsToFront() = bringNavigationAppToFront()
 
     private fun performAutoAcceptClickOrGesture(root: AccessibilityNodeInfo): Boolean {        val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
@@ -1817,6 +1850,13 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         // chance logo, nao 300ms depois. 120ms + 240ms cobre o pior caso sem
         // segurar o semaforo.
         const val RETRY_MS = 120L
+        // Quando o embarque ainda nao foi lido (card carregando aos poucos),
+        // o robo nao abandona de imediato: tenta reler por ate 3 segundos
+        // antes de seguir com o que tem (embarque 0). O engine nao recusa mais
+        // so por embarque nao lido, mas ainda aplica o filtro de embarque
+        // distante se o valor vier a ser lido.
+        const val EMBARQUE_READ_TIMEOUT_MS = 3000L
+        const val EMBARQUE_RETRY_MS = 200L
         const val MIN_INTERVAL_MS = 300L
         /**
          * A mesma oferta pode ficar na tela por minutos e o embarque muda
@@ -1842,6 +1882,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         const val MIN_CAPTURE_INTERVAL_MS = 1_500L
         const val NAVIGATION_RECENT_MS = 5 * 60 * 1000L
         const val MAPS_PACKAGE = "com.google.android.apps.maps"
+        const val WAZE_PACKAGE = "com.waze"
         const val CANDIDATE_PREFIX = "candidate:"
         const val CANDIDATE_THROTTLE_MS = 60_000L
         private val RATING_ANCHORS = listOf(

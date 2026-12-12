@@ -14,11 +14,13 @@ import com.example.domain.rides.OverlayRegistrationMode
 import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.ProfitDisplayMode
 import com.example.domain.rides.RideEvaluationConfig
+import com.example.domain.rides.RobotConfig
 import com.example.domain.rides.RobotPlatformFilter
+import com.example.domain.rides.SemaphoreGrade
+import com.example.domain.rides.SemaphoreOverlayStyle
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
-import com.example.domain.rides.SemaphoreOverlayStyle
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -99,6 +101,8 @@ class OverlayRobotConfigStore(private val context: Context) {
         val PLATFORM_MODE_OVERRIDES = stringPreferencesKey("platform_mode_overrides")
         val PLATFORM_ROBOT_FILTERS = stringPreferencesKey("platform_robot_filters")
         val MONITORED_PLATFORMS = stringPreferencesKey("monitored_platforms")
+        /** Robôs configurados (JSON). Versão 3+. */
+        val ROBOTS_JSON = stringPreferencesKey("robots_json")
     }
 
     private val backupMoshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
@@ -108,6 +112,11 @@ class OverlayRobotConfigStore(private val context: Context) {
         RobotPlatformFilter::class.java
     )
     private val platformFilterAdapter = backupMoshi.adapter<Map<String, RobotPlatformFilter>>(platformFilterType)
+    private val robotConfigType = Types.newParameterizedType(
+        List::class.java,
+        RobotConfig::class.java
+    )
+    private val robotConfigAdapter = backupMoshi.adapter<List<RobotConfig>>(robotConfigType)
 
     val configFlow: Flow<RideEvaluationConfig> = context.overlayRobotConfigStore.data.map { p ->
         val rawTargetKm = p[Keys.TARGET_PER_KM] ?: 2.20
@@ -124,6 +133,12 @@ class OverlayRobotConfigStore(private val context: Context) {
         val targetKm = if (migrateBands) 2.20 else rawTargetKm
         val goodKm = if (migrateBands) 2.50 else rawGoodKm
         val greatKm = if (migrateBands) 3.00 else rawGreatKm
+
+        // Migração para robôs (versão 3+): lê JSON ou cria a partir dos campos legados
+        val robots = p[Keys.ROBOTS_JSON]
+            ?.let { text -> runCatching { robotConfigAdapter.fromJson(text) }.getOrNull() }
+            ?: migrateFromLegacyRobots(p, targetKm, goodKm, greatKm)
+
         RideEvaluationConfig(
             overlayDurationSeconds = (p[Keys.OVERLAY_DURATION_SEC] ?: 25).coerceIn(5, 60),
             overlayStyle = p[Keys.OVERLAY_STYLE]
@@ -172,34 +187,9 @@ class OverlayRobotConfigStore(private val context: Context) {
             notificationQuietStartHour = (p[Keys.NOTIFICATION_QUIET_START] ?: 22).coerceIn(0, 23),
             notificationQuietEndHour = (p[Keys.NOTIFICATION_QUIET_END] ?: 7).coerceIn(0, 23),
             targetProfitMarginPercent = p[Keys.TARGET_PROFIT_MARGIN_PCT] ?: 30.0,
-            robotMinPerKmBrl = p[Keys.ROBOT_MIN_PER_KM] ?: 2.20,
-            robotMinPerHourBrl = p[Keys.ROBOT_MIN_PER_HOUR] ?: 40.0,
-            robotMinFareBrl = p[Keys.ROBOT_MIN_FARE] ?: 10.0,
-            robotMaxPickupKm = p[Keys.ROBOT_MAX_PICKUP_KM] ?: 3.0,
-            robotUseCustomFilters = p[Keys.ROBOT_USE_CUSTOM_FILTERS] ?: false,
-            robotAcceptMaxPickupKm = (p[Keys.ROBOT_ACCEPT_MAX_PICKUP_KM] ?: 2.0).coerceIn(0.1, 30.0),
-            robotAcceptMaxPickupMinutes = (p[Keys.ROBOT_ACCEPT_MAX_PICKUP_MINUTES] ?: 8).coerceIn(1, 60),
-            robotAcceptMinPerKmBrl = (p[Keys.ROBOT_ACCEPT_MIN_PER_KM] ?: 2.50).coerceIn(0.0, 20.0),
-            robotAcceptMinPerHourBrl = (p[Keys.ROBOT_ACCEPT_MIN_PER_HOUR] ?: 45.0).coerceIn(0.0, 500.0),
-            robotAcceptMinProfitBrl = (p[Keys.ROBOT_ACCEPT_MIN_PROFIT] ?: 8.0).coerceIn(0.0, 500.0),
-            robotMinAcceptGrade = p[Keys.ROBOT_MIN_ACCEPT_GRADE]
-                ?.let { runCatching { com.example.domain.rides.SemaphoreGrade.valueOf(it) }.getOrNull() }
-                ?: com.example.domain.rides.SemaphoreGrade.BOA,
-            robotMinPassengerRating = (p[Keys.ROBOT_MIN_PASSENGER_RATING] ?: 4.50).coerceIn(0.0, 5.0),
-            robotBlockUnknownNeighborhood = p[Keys.ROBOT_BLOCK_UNKNOWN_NEIGHBORHOOD] ?: false,
-            robotRequireCompleteOfferData = p[Keys.ROBOT_REQUIRE_COMPLETE_DATA] ?: true,
-            maxPickupMinutes = (p[Keys.MAX_PICKUP_MINUTES] ?: 10).coerceIn(1, 60),
-            estimatedTimeSpeedKmh = (p[Keys.ESTIMATED_TIME_SPEED_KMH] ?: 30.0)
-                .coerceIn(0.0, 80.0),
-            minProfitPerRideBrl = (p[Keys.MIN_PROFIT_PER_RIDE] ?: 5.0).coerceIn(0.0, 200.0),
-            hoursWorkedPerDay = (p[Keys.HOURS_WORKED_PER_DAY] ?: 8).coerceIn(1, 24),
-            otherVariableCostPerKmBrl = (p[Keys.OTHER_VARIABLE_COST_PER_KM] ?: 0.0).coerceIn(0.0, 10.0),
-            platformFeePercent = (p[Keys.PLATFORM_FEE_PERCENT] ?: 0.0).coerceIn(0.0, 30.0),
-            requirePositiveProfit = p[Keys.REQUIRE_POSITIVE_PROFIT] ?: true,
-            enforcePickupLimits = p[Keys.ENFORCE_PICKUP_LIMITS] ?: true,
-            robotBlockBadNeighborhood = p[Keys.ROBOT_BLOCK_BAD_NEIGHBORHOOD] ?: true,
+            robots = robots,
             floatingBotBubbleEnabled = p[Keys.FLOATING_BOT_BUBBLE_ENABLED] ?: false,
-            adminScreenCaptureAuthorized = p[Keys.ADMIN_SCREEN_CAPTURE_AUTHORIZED] ?: true,
+            adminScreenCaptureAuthorized = p[Keys.ADMIN_SCREEN_CAPTURE_AUTHORIZED] ?: false,
             platformModeOverrides = PlatformCatalog.parseOverrides(p[Keys.PLATFORM_MODE_OVERRIDES]),
             platformRobotFilters = p[Keys.PLATFORM_ROBOT_FILTERS]
                 ?.let { text -> runCatching { platformFilterAdapter.fromJson(text) }.getOrNull() }
@@ -211,6 +201,62 @@ class OverlayRobotConfigStore(private val context: Context) {
                 ?.toSet()
                 ?: emptySet()
         )
+    }
+
+    /** Migra configuração legada (campos individuais do robô) para lista de robôs. */
+    private fun migrateFromLegacyRobots(
+        p: Preferences,
+        targetKm: Double,
+        goodKm: Double,
+        greatKm: Double
+    ): List<RobotConfig> {
+        val robot1 = RobotConfig(
+            id = "robot_short",
+            name = "Robô 1 - Corridas Curtas",
+            enabled = p[Keys.AUTO_ACCEPT_ENABLED] ?: false,
+            minPerKmBrl = targetKm,
+            minPerHourBrl = p[Keys.TARGET_PER_HOUR] ?: 40.0,
+            minProfitBrl = p[Keys.MIN_PROFIT_PER_RIDE] ?: 5.0,
+            minFareBrl = p[Keys.ROBOT_MIN_FARE] ?: 10.0,
+            maxPickupKm = p[Keys.ROBOT_MAX_PICKUP_KM] ?: 3.0,
+            maxPickupMinutes = p[Keys.MAX_PICKUP_MINUTES] ?: 10,
+            minPassengerRating = (p[Keys.ROBOT_MIN_PASSENGER_RATING] ?: 4.50).coerceIn(0.0, 5.0),
+            blockBadNeighborhood = p[Keys.ROBOT_BLOCK_BAD_NEIGHBORHOOD] ?: true,
+            blockUnknownNeighborhood = p[Keys.ROBOT_BLOCK_UNKNOWN_NEIGHBORHOOD] ?: false,
+            requireCompleteOfferData = p[Keys.ROBOT_REQUIRE_COMPLETE_DATA] ?: true,
+            requireExactCardRead = true,
+            useCustomFilters = p[Keys.ROBOT_USE_CUSTOM_FILTERS] ?: false,
+            customMinPerKmBrl = (p[Keys.ROBOT_ACCEPT_MIN_PER_KM] ?: 2.50).coerceIn(0.0, 20.0),
+            customMinPerHourBrl = (p[Keys.ROBOT_ACCEPT_MIN_PER_HOUR] ?: 45.0).coerceIn(0.0, 500.0),
+            customMinProfitBrl = (p[Keys.ROBOT_ACCEPT_MIN_PROFIT] ?: 8.0).coerceIn(0.0, 500.0),
+            customMaxPickupKm = (p[Keys.ROBOT_ACCEPT_MAX_PICKUP_KM] ?: 2.0).coerceIn(0.1, 30.0),
+            customMaxPickupMinutes = (p[Keys.ROBOT_ACCEPT_MAX_PICKUP_MINUTES] ?: 8).coerceIn(1, 60)
+        )
+
+        val robot2 = RobotConfig(
+            id = "robot_long",
+            name = "Robô 2 - Corridas Longas",
+            enabled = false, // Robô 2 desativado por padrão na migração
+            minPerKmBrl = 1.80,
+            minPerHourBrl = 35.0,
+            minProfitBrl = 15.0,
+            minFareBrl = 25.0,
+            maxPickupKm = 4.0,
+            maxPickupMinutes = 12,
+            minPassengerRating = 4.50,
+            blockBadNeighborhood = true,
+            blockUnknownNeighborhood = false,
+            requireCompleteOfferData = true,
+            requireExactCardRead = true,
+            useCustomFilters = false,
+            customMinPerKmBrl = 2.00,
+            customMinPerHourBrl = 40.0,
+            customMinProfitBrl = 12.0,
+            customMaxPickupKm = 3.0,
+            customMaxPickupMinutes = 10
+        )
+
+        return listOf(robot1, robot2)
     }
 
     suspend fun getCurrent(): RideEvaluationConfig = configFlow.first()
@@ -262,20 +308,27 @@ class OverlayRobotConfigStore(private val context: Context) {
             p[Keys.NOTIFICATION_QUIET_START] = next.notificationQuietStartHour.coerceIn(0, 23)
             p[Keys.NOTIFICATION_QUIET_END] = next.notificationQuietEndHour.coerceIn(0, 23)
             p[Keys.TARGET_PROFIT_MARGIN_PCT] = next.targetProfitMarginPercent.coerceIn(1.0, 90.0)
+            // Robôs (versão 3+): salva como JSON
+            p[Keys.ROBOTS_JSON] = robotConfigAdapter.toJson(next.robots)
+            // Mantém campos legados para compatibilidade (usa primeiro robô habilitado)
+            val firstRobot = next.robots.firstOrNull { it.enabled } ?: next.robots.firstOrNull()
             p[Keys.ROBOT_MIN_PER_KM] = safeTargetKm
             p[Keys.ROBOT_MIN_PER_HOUR] = next.targetPerHourBrl.coerceIn(1.0, 500.0)
-            p[Keys.ROBOT_MIN_FARE] = next.robotMinFareBrl.coerceIn(0.0, 200.0)
-            p[Keys.ROBOT_MAX_PICKUP_KM] = next.robotMaxPickupKm.coerceIn(0.1, 30.0)
-            p[Keys.ROBOT_USE_CUSTOM_FILTERS] = next.robotUseCustomFilters
-            p[Keys.ROBOT_ACCEPT_MAX_PICKUP_KM] = next.robotAcceptMaxPickupKm.coerceIn(0.1, 30.0)
-            p[Keys.ROBOT_ACCEPT_MAX_PICKUP_MINUTES] = next.robotAcceptMaxPickupMinutes.coerceIn(1, 60)
-            p[Keys.ROBOT_ACCEPT_MIN_PER_KM] = next.robotAcceptMinPerKmBrl.coerceIn(0.0, 20.0)
-            p[Keys.ROBOT_ACCEPT_MIN_PER_HOUR] = next.robotAcceptMinPerHourBrl.coerceIn(0.0, 500.0)
-            p[Keys.ROBOT_ACCEPT_MIN_PROFIT] = next.robotAcceptMinProfitBrl.coerceIn(0.0, 500.0)
-            p[Keys.ROBOT_MIN_ACCEPT_GRADE] = next.robotMinAcceptGrade.name
-            p[Keys.ROBOT_MIN_PASSENGER_RATING] = next.robotMinPassengerRating.coerceIn(0.0, 5.0)
-            p[Keys.ROBOT_BLOCK_UNKNOWN_NEIGHBORHOOD] = next.robotBlockUnknownNeighborhood
-            p[Keys.ROBOT_REQUIRE_COMPLETE_DATA] = next.robotRequireCompleteOfferData
+            p[Keys.ROBOT_MIN_FARE] = firstRobot?.minFareBrl ?: 10.0
+            p[Keys.ROBOT_MAX_PICKUP_KM] = firstRobot?.maxPickupKm ?: 3.0
+            // Salvando minPerHourBrl e minProfitBrl dos robôs para compatibilidade com código legado
+            p[Keys.ROBOT_MIN_PER_HOUR] = firstRobot?.minPerHourBrl ?: 40.0
+            p[Keys.MIN_PROFIT_PER_RIDE] = firstRobot?.minProfitBrl ?: 5.0
+            p[Keys.ROBOT_USE_CUSTOM_FILTERS] = firstRobot?.useCustomFilters ?: false
+            p[Keys.ROBOT_ACCEPT_MAX_PICKUP_KM] = firstRobot?.customMaxPickupKm ?: 2.0
+            p[Keys.ROBOT_ACCEPT_MAX_PICKUP_MINUTES] = firstRobot?.customMaxPickupMinutes ?: 8
+            p[Keys.ROBOT_ACCEPT_MIN_PER_KM] = firstRobot?.customMinPerKmBrl ?: 2.50
+            p[Keys.ROBOT_ACCEPT_MIN_PER_HOUR] = firstRobot?.customMinPerHourBrl ?: 45.0
+            p[Keys.ROBOT_ACCEPT_MIN_PROFIT] = firstRobot?.customMinProfitBrl ?: 8.0
+            p[Keys.ROBOT_MIN_ACCEPT_GRADE] = SemaphoreGrade.BOA.name
+            p[Keys.ROBOT_MIN_PASSENGER_RATING] = firstRobot?.minPassengerRating ?: 4.50
+            p[Keys.ROBOT_BLOCK_UNKNOWN_NEIGHBORHOOD] = firstRobot?.blockUnknownNeighborhood ?: false
+            p[Keys.ROBOT_REQUIRE_COMPLETE_DATA] = firstRobot?.requireCompleteOfferData ?: true
             p[Keys.MAX_PICKUP_MINUTES] = next.maxPickupMinutes.coerceIn(1, 60)
             p[Keys.ESTIMATED_TIME_SPEED_KMH] = next.estimatedTimeSpeedKmh.coerceIn(0.0, 80.0)
             p[Keys.MIN_PROFIT_PER_RIDE] = next.minProfitPerRideBrl.coerceIn(0.0, 200.0)
@@ -284,7 +337,7 @@ class OverlayRobotConfigStore(private val context: Context) {
             p[Keys.PLATFORM_FEE_PERCENT] = next.platformFeePercent.coerceIn(0.0, 30.0)
             p[Keys.REQUIRE_POSITIVE_PROFIT] = next.requirePositiveProfit
             p[Keys.ENFORCE_PICKUP_LIMITS] = next.enforcePickupLimits
-            p[Keys.ROBOT_BLOCK_BAD_NEIGHBORHOOD] = next.robotBlockBadNeighborhood
+            p[Keys.ROBOT_BLOCK_BAD_NEIGHBORHOOD] = firstRobot?.blockBadNeighborhood ?: true
             p[Keys.FLOATING_BOT_BUBBLE_ENABLED] = next.floatingBotBubbleEnabled
             p[Keys.ADMIN_SCREEN_CAPTURE_AUTHORIZED] = next.adminScreenCaptureAuthorized
             p[Keys.PLATFORM_MODE_OVERRIDES] = PlatformCatalog.serializeOverrides(next.platformModeOverrides)
@@ -294,6 +347,8 @@ class OverlayRobotConfigStore(private val context: Context) {
                 .filter { it.isNotEmpty() }
                 .toSortedSet()
                 .joinToString(",")
+            // Versão 3 = suporte a múltiplos robôs
+            p[Keys.CONFIG_VERSION] = 3
         }
     }
 }

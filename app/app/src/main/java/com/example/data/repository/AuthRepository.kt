@@ -19,6 +19,7 @@ import com.example.core.security.AttemptLimitState
 import com.example.core.security.AuthAttemptLimiter
 import com.example.core.security.AuthenticatedSession
 import com.example.core.security.DriverProfile
+import com.example.core.security.RememberedLogin
 import com.example.core.security.SecureSessionStore
 import com.example.core.security.UserAccountRole
 import com.squareup.moshi.JsonDataException
@@ -122,6 +123,16 @@ class AuthRepository(
 
     suspend fun setConfiguredHttpsBaseUrl(url: String) {
         sessionStore.setConfiguredHttpsBaseUrl(url)
+    }
+
+    suspend fun getRememberedLogin(): RememberedLogin? = sessionStore.getRememberedLogin()
+
+    suspend fun saveRememberedLogin(identifier: String, password: String) {
+        sessionStore.saveRememberedLogin(identifier, password)
+    }
+
+    suspend fun clearRememberedLogin() {
+        sessionStore.clearRememberedLogin()
     }
 
     suspend fun updateDriverRegion(

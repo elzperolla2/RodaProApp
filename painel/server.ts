@@ -2,7 +2,6 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
 import { createApp, notFoundHandler } from './server/app.ts';
 import { restoreDatabaseIfNeeded, startAutoBackup } from './server/backup.ts';
 import { createDatabase, ensureServerSecrets, getDatabasePath } from './server/db.ts';
@@ -80,6 +79,7 @@ async function startServer() {
   app.use('/api', notFoundHandler);
 
   if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

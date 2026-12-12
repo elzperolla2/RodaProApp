@@ -373,6 +373,7 @@ private fun monogramOf(platform: RidePlatform): String = when (platform) {
     RidePlatform.RAPIDOC -> "RC"
     RidePlatform.URBAN66 -> "U6"
     RidePlatform.URBANO -> "Urb"
+    RidePlatform.WAZE -> "Wz"
     RidePlatform.PARTICULAR -> "Part"
     RidePlatform.OUTRA -> "Outra"
 }
@@ -956,6 +957,7 @@ private fun shortPlatformName(platform: RidePlatform): String = when (platform) 
     RidePlatform.INDRIVE -> "InDrive"
     RidePlatform.URBAN66 -> "Urban66"
     RidePlatform.LAMOVE -> "La Move"
+    RidePlatform.WAZE -> "Waze"
     RidePlatform.PARTICULAR -> "Particular"
     RidePlatform.OUTRA -> "Outra"
 }

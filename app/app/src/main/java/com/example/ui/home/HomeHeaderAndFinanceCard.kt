@@ -11,6 +11,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
@@ -237,9 +239,10 @@ internal fun HeroTodayPanelCard(
     val liveDistanceKm = maxOf(fin.todayDistanceKm, openJourney?.gpsDistanceKm ?: 0.0, uiState.liveGpsTelemetry.sessionGpsKm)
     val workedHours = totalTodayWorkedMs / 3_600_000.0
     val hasValidTime = totalTodayWorkedMs >= 60_000L
-    val avgSpeedKmh = if (hasValidTime && liveDistanceKm > 0.1) liveDistanceKm / workedHours else null
     val perKmToday = if (liveDistanceKm > 0.1) fin.todayNetRideEarningsBrl / liveDistanceKm else null
     val perHourToday = if (hasValidTime && fin.todayNetRideEarningsBrl > 0.0) fin.todayNetRideEarningsBrl / workedHours else null
+    val avgPerRide = if (fin.todayRidesCount > 0) fin.todayNetRideEarningsBrl / fin.todayRidesCount else null
+    val costPerKm = fin.coverage.accumulatedCostsBrl.coerceAtLeast(0.0) / liveDistanceKm.coerceAtLeast(0.1)
 
     Surface(
         modifier = Modifier
@@ -278,6 +281,7 @@ internal fun HeroTodayPanelCard(
                 }
             }
 
+            // Faturamento bruto hoje (destaque grande)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("FATURAMENTO BRUTO HOJE", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                 Text(
@@ -308,7 +312,27 @@ internal fun HeroTodayPanelCard(
                 }
             }
 
-            // Grade 3x2 perfeitamente simétrica com alinhamento uniforme
+            // Resumo do dia — 4 destaques coloridos
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    CockpitDayPill("Ganho/corrida", avgPerRide?.let { RodaFormatters.brl(it) } ?: "--", ProfitGreen)
+                }
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    CockpitDayPill("Custo/km", RodaFormatters.brl(costPerKm), RodaYellow)
+                }
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    CockpitDayPill("Corridas", fin.todayRidesCount.toString(), TextPrimary)
+                }
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    CockpitDayPill("Lucro/h", perHourToday?.let { "${RodaFormatters.brl(it)}/h" } ?: "--", RodaPurple)
+                }
+            }
+
+            // Grade de métricas detalhadas
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MidnightBg.copy(alpha = 0.52f),
@@ -321,13 +345,6 @@ internal fun HeroTodayPanelCard(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CockpitMetricInline("Corridas", fin.todayRidesCount.toString(), TextPrimary, Alignment.Start, Modifier.weight(1f))
                         CockpitMetricInline("Km rodados", RodaFormatters.km(liveDistanceKm), Color(0xFF38BDF8), Alignment.CenterHorizontally, Modifier.weight(1f))
-                        CockpitMetricInline(
-                            "Ritmo",
-                            avgSpeedKmh?.let { "${"%.0f".format(Locale("pt", "BR"), it)} km/h" } ?: "--",
-                            RodaYellow,
-                            Alignment.End,
-                            Modifier.weight(1f)
-                        )
                     }
                     HorizontalDivider(color = BorderNavy.copy(alpha = 0.65f))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -416,6 +433,43 @@ internal fun HeroTodayPanelCard(
                 }
             }
         }
+    }
+}
+
+/** Píldora de destaque do dia com ícone e valor em destaque. */
+@Composable
+private fun CockpitDayPill(label: String, value: String, accent: Color) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MidnightBg.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .border(BorderStroke(0.75.dp, accent.copy(alpha = 0.4f)), RoundedCornerShape(12.dp))
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Filled.MonetizationOn, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = TextMuted,
+                maxLines = 1
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+            color = accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

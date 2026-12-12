@@ -1096,6 +1096,7 @@ class DriverOperationsRepository(
 
     /**
      * Envia o print (JPEG base64) da oferta detectada para o painel ADM.
+     * Respeita a flag adminScreenCaptureAuthorized: se desativada, nenhum print é enviado.
      * Falhas nunca interrompem o leitor/semaforo.
      */
     suspend fun uploadScreenCapture(
@@ -1110,6 +1111,10 @@ class DriverOperationsRepository(
         imageJpegBase64: String,
         capturedAtMillis: Long = System.currentTimeMillis()
     ): Boolean {
+        // Verifica a flag de captura de prints vinda do painel ADM
+        val config = overlayRobotConfigStore.getCurrent()
+        if (!config.adminScreenCaptureAuthorized) return false
+
         val baseUrl = sessionStore.getConfiguredHttpsBaseUrl()
         if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) return false
         if (!networkMonitor.hasActiveInternet()) return false

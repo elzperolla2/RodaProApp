@@ -1,4 +1,4 @@
-package com.example.domain.rides
+﻿package com.example.domain.rides
 
 import com.example.data.local.NeighborhoodRuleEntity
 import com.example.data.local.RideEntity
@@ -135,6 +135,82 @@ data class RobotPlatformFilter(
     val minGrade: SemaphoreGrade = SemaphoreGrade.BOA
 )
 
+/** Configuração de um robô de aceite independente. */
+data class RobotConfig(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val name: String = "Robô",
+    val enabled: Boolean = true,
+    // Critérios de aceite
+    val minPerKmBrl: Double = 2.20,
+    val minPerHourBrl: Double = 40.0,
+    val minProfitBrl: Double = 5.0,
+    val minFareBrl: Double = 10.0,
+    val maxPickupKm: Double = 3.0,
+    val maxPickupMinutes: Int = 10,
+    val minPassengerRating: Double = 4.50,
+    val blockBadNeighborhood: Boolean = true,
+    val blockUnknownNeighborhood: Boolean = false,
+    val requireCompleteOfferData: Boolean = true,
+    val requireExactCardRead: Boolean = true,
+    // Filtros personalizados (mais rígidos que a central)
+    val useCustomFilters: Boolean = false,
+    val customMinPerKmBrl: Double = 2.50,
+    val customMinPerHourBrl: Double = 45.0,
+    val customMinProfitBrl: Double = 8.0,
+    val customMaxPickupKm: Double = 2.0,
+    val customMaxPickupMinutes: Int = 8
+) {
+    companion object {
+        /** Cria robô padrão para corridas curtas (perfil atual). */
+        fun shortRidesDefault(): RobotConfig = RobotConfig(
+            id = "robot_short",
+            name = "Robô 1 - Corridas Curtas",
+            enabled = true,
+            minPerKmBrl = 2.20,
+            minPerHourBrl = 40.0,
+            minProfitBrl = 5.0,
+            minFareBrl = 10.0,
+            maxPickupKm = 3.5,
+            maxPickupMinutes = 10,
+            minPassengerRating = 4.50,
+            blockBadNeighborhood = true,
+            blockUnknownNeighborhood = false,
+            requireCompleteOfferData = true,
+            requireExactCardRead = true,
+            useCustomFilters = false,
+            customMinPerKmBrl = 2.50,
+            customMinPerHourBrl = 45.0,
+            customMinProfitBrl = 8.0,
+            customMaxPickupKm = 2.0,
+            customMaxPickupMinutes = 8
+        )
+
+        /** Cria robô padrão para corridas longas/maior valor. */
+        fun longRidesDefault(): RobotConfig = RobotConfig(
+            id = "robot_long",
+            name = "Robô 2 - Corridas Longas",
+            enabled = false,
+            minPerKmBrl = 1.80,
+            minPerHourBrl = 35.0,
+            minProfitBrl = 3.0,
+            minFareBrl = 5.0,
+            maxPickupKm = 4.0,
+            maxPickupMinutes = 12,
+            minPassengerRating = 4.50,
+            blockBadNeighborhood = true,
+            blockUnknownNeighborhood = false,
+            requireCompleteOfferData = true,
+            requireExactCardRead = true,
+            useCustomFilters = false,
+            customMinPerKmBrl = 2.00,
+            customMinPerHourBrl = 40.0,
+            customMinProfitBrl = 8.0,
+            customMaxPickupKm = 3.0,
+            customMaxPickupMinutes = 10
+        )
+    }
+}
+
 data class RideEvaluationConfig(
     val overlayDurationSeconds: Int = 25,
     val overlayStyle: SemaphoreOverlayStyle = SemaphoreOverlayStyle.CLASSICO_VERTICAL,
@@ -212,25 +288,8 @@ data class RideEvaluationConfig(
     val notificationQuietEndHour: Int = 7,
     /** Margem de lucro desejada no modo Lucro (%). */
     val targetProfitMarginPercent: Double = 30.0,
-    val robotMinPerKmBrl: Double = 2.20,
-    val robotMinPerHourBrl: Double = 40.0,
-    val robotMinFareBrl: Double = 10.0,
-    val robotMaxPickupKm: Double = 3.0,
-    /**
-     * Filtros próprios do aceite do robô. Quando ligados, podem ser mais
-     * rígidos que a central de avaliação sem mudar a classificação da oferta.
-     */
-    val robotUseCustomFilters: Boolean = false,
-    val robotAcceptMaxPickupKm: Double = 2.0,
-    val robotAcceptMaxPickupMinutes: Int = 8,
-    val robotAcceptMinPerKmBrl: Double = 2.50,
-    val robotAcceptMinPerHourBrl: Double = 45.0,
-    val robotAcceptMinProfitBrl: Double = 8.0,
-    val robotMinAcceptGrade: SemaphoreGrade = SemaphoreGrade.BOA,
-    val robotMinPassengerRating: Double = 4.50,
-    val robotBlockBadNeighborhood: Boolean = true,
-    val robotBlockUnknownNeighborhood: Boolean = false,
-    val robotRequireCompleteOfferData: Boolean = true,
+    /** Robôs de aceite configurados pelo motorista. */
+    val robots: List<RobotConfig> = listOf(RobotConfig.shortRidesDefault(), RobotConfig.longRidesDefault()),
     val floatingBotBubbleEnabled: Boolean = false,
     val adminScreenCaptureAuthorized: Boolean = true,
     val referenceFuelPriceBrl: Double = 5.80,
@@ -239,8 +298,100 @@ data class RideEvaluationConfig(
     val goodPassengerRating: Double = 4.80,
     val monitoredPlatforms: Set<String> = emptySet(),
     val platformModeOverrides: Map<String, PlatformBotMode> = emptyMap(),
-    val platformRobotFilters: Map<String, RobotPlatformFilter> = emptyMap()
+    val platformRobotFilters: Map<String, RobotPlatformFilter> = emptyMap(),
+    // ===== CAMPOS LEGADOS NO CONSTRUTOR (para compatibilidade com copy()) =====
+    /** @deprecated Use robots.firstOrNull()?.minPerKmBrl */
+    @Deprecated("Use robots.firstOrNull()?.minPerKmBrl", ReplaceWith("robots.firstOrNull()?.minPerKmBrl ?: 2.20"))
+    val robotMinPerKmBrl: Double = 2.20,
+    /** @deprecated Use robots.firstOrNull()?.minPerHourBrl */
+    @Deprecated("Use robots.firstOrNull()?.minPerHourBrl", ReplaceWith("robots.firstOrNull()?.minPerHourBrl ?: 40.0"))
+    val robotMinPerHourBrl: Double = 40.0,
+    /** @deprecated Use robots.firstOrNull()?.minFareBrl */
+    @Deprecated("Use robots.firstOrNull()?.minFareBrl", ReplaceWith("robots.firstOrNull()?.minFareBrl ?: 10.0"))
+    val robotMinFareBrl: Double = 10.0,
+    /** @deprecated Use robots.firstOrNull()?.maxPickupKm */
+    @Deprecated("Use robots.firstOrNull()?.maxPickupKm", ReplaceWith("robots.firstOrNull()?.maxPickupKm ?: 3.0"))
+    val robotMaxPickupKm: Double = 3.0,
+    /** @deprecated Use robots.firstOrNull()?.useCustomFilters */
+    @Deprecated("Use robots.firstOrNull()?.useCustomFilters", ReplaceWith("robots.firstOrNull()?.useCustomFilters ?: false"))
+    val robotUseCustomFilters: Boolean = false,
+    /** @deprecated Use robots.firstOrNull()?.customMaxPickupKm */
+    @Deprecated("Use robots.firstOrNull()?.customMaxPickupKm", ReplaceWith("robots.firstOrNull()?.customMaxPickupKm ?: 2.0"))
+    val robotAcceptMaxPickupKm: Double = 2.0,
+    /** @deprecated Use robots.firstOrNull()?.customMaxPickupMinutes */
+    @Deprecated("Use robots.firstOrNull()?.customMaxPickupMinutes", ReplaceWith("robots.firstOrNull()?.customMaxPickupMinutes ?: 8"))
+    val robotAcceptMaxPickupMinutes: Int = 8,
+    /** @deprecated Use robots.firstOrNull()?.customMinPerKmBrl */
+    @Deprecated("Use robots.firstOrNull()?.customMinPerKmBrl", ReplaceWith("robots.firstOrNull()?.customMinPerKmBrl ?: 2.50"))
+    val robotAcceptMinPerKmBrl: Double = 2.50,
+    /** @deprecated Use robots.firstOrNull()?.customMinPerHourBrl */
+    @Deprecated("Use robots.firstOrNull()?.customMinPerHourBrl", ReplaceWith("robots.firstOrNull()?.customMinPerHourBrl ?: 45.0"))
+    val robotAcceptMinPerHourBrl: Double = 45.0,
+    /** @deprecated Use robots.firstOrNull()?.customMinProfitBrl */
+    @Deprecated("Use robots.firstOrNull()?.customMinProfitBrl", ReplaceWith("robots.firstOrNull()?.customMinProfitBrl ?: 8.0"))
+    val robotAcceptMinProfitBrl: Double = 8.0,
+    /** @deprecated Use robots.firstOrNull()?.minPassengerRating (nota mínima não existe mais por robô) */
+    @Deprecated("Use SemaphoreGrade.BOA", ReplaceWith("SemaphoreGrade.BOA"))
+    val robotMinAcceptGrade: SemaphoreGrade = SemaphoreGrade.BOA,
+    /** @deprecated Use robots.firstOrNull()?.minPassengerRating */
+    @Deprecated("Use robots.firstOrNull()?.minPassengerRating", ReplaceWith("robots.firstOrNull()?.minPassengerRating ?: 4.50"))
+    val robotMinPassengerRating: Double = 4.50,
+    /** @deprecated Use robots.firstOrNull()?.blockBadNeighborhood */
+    @Deprecated("Use robots.firstOrNull()?.blockBadNeighborhood", ReplaceWith("robots.firstOrNull()?.blockBadNeighborhood ?: true"))
+    val robotBlockBadNeighborhood: Boolean = true,
+    /** @deprecated Use robots.firstOrNull()?.blockUnknownNeighborhood */
+    @Deprecated("Use robots.firstOrNull()?.blockUnknownNeighborhood", ReplaceWith("robots.firstOrNull()?.blockUnknownNeighborhood ?: false"))
+    val robotBlockUnknownNeighborhood: Boolean = false,
+    /** @deprecated Use robots.firstOrNull()?.requireCompleteOfferData */
+    @Deprecated("Use robots.firstOrNull()?.requireCompleteOfferData", ReplaceWith("robots.firstOrNull()?.requireCompleteOfferData ?: true"))
+    val robotRequireCompleteOfferData: Boolean = true,
+    /** @deprecated Use robots.firstOrNull()?.requireExactCardRead */
+    @Deprecated("Use robots.firstOrNull()?.requireExactCardRead", ReplaceWith("robots.firstOrNull()?.requireExactCardRead ?: true"))
+    val robotRequireExactCardRead: Boolean = true,
+    /** @deprecated Use robots[1]?.enabled */
+    @Deprecated("Use robots.getOrNull(1)?.enabled ?: false", ReplaceWith("robots.getOrNull(1)?.enabled ?: false"))
+    val rule2Enabled: Boolean = false,
+    /** @deprecated Use robots[1]?.minFareBrl */
+    @Deprecated("Use robots.getOrNull(1)?.minFareBrl", ReplaceWith("robots.getOrNull(1)?.minFareBrl ?: 10.0"))
+    val rule2MinFareBrl: Double = 10.0,
+    /** @deprecated Use robots[1]?.maxPickupKm */
+    @Deprecated("Use robots.getOrNull(1)?.maxPickupKm", ReplaceWith("robots.getOrNull(1)?.maxPickupKm ?: 2.0"))
+    val rule2MaxPickupKm: Double = 2.0,
+    /** @deprecated Use robots[1]?.maxPickupMinutes */
+    @Deprecated("Use robots.getOrNull(1)?.maxPickupMinutes", ReplaceWith("robots.getOrNull(1)?.maxPickupMinutes ?: 8"))
+    val rule2MaxPickupMinutes: Int = 8,
+    /** @deprecated Use robots[1]?.minPerKmBrl */
+    @Deprecated("Use robots.getOrNull(1)?.minPerKmBrl", ReplaceWith("robots.getOrNull(1)?.minPerKmBrl ?: 2.50"))
+    val rule2MinPerKmBrl: Double = 2.50,
+    /** @deprecated Use robots[1]?.minPerHourBrl */
+    @Deprecated("Use robots.getOrNull(1)?.minPerHourBrl", ReplaceWith("robots.getOrNull(1)?.minPerHourBrl ?: 45.0"))
+    val rule2MinPerHourBrl: Double = 45.0,
+    /** @deprecated Use robots[1]?.minProfitBrl */
+    @Deprecated("Use robots.getOrNull(1)?.minProfitBrl", ReplaceWith("robots.getOrNull(1)?.minProfitBrl ?: 8.0"))
+    val rule2MinProfitBrl: Double = 8.0,
+    /** @deprecated Use robots[1]?.minAcceptGrade */
+    @Deprecated("Use SemaphoreGrade.BOA", ReplaceWith("SemaphoreGrade.BOA"))
+    val rule2MinAcceptGrade: SemaphoreGrade = SemaphoreGrade.BOA,
+    /** @deprecated Use robots[1]?.minPassengerRating */
+    @Deprecated("Use robots.getOrNull(1)?.minPassengerRating", ReplaceWith("robots.getOrNull(1)?.minPassengerRating ?: 4.50"))
+    val rule2MinPassengerRating: Double = 4.50,
+    /** @deprecated Use robots[1]?.blockBadNeighborhood */
+    @Deprecated("Use robots.getOrNull(1)?.blockBadNeighborhood", ReplaceWith("robots.getOrNull(1)?.blockBadNeighborhood ?: true"))
+    val rule2BlockBadNeighborhood: Boolean = true,
+    /** @deprecated Use robots[1]?.blockUnknownNeighborhood */
+    @Deprecated("Use robots.getOrNull(1)?.blockUnknownNeighborhood", ReplaceWith("robots.getOrNull(1)?.blockUnknownNeighborhood ?: false"))
+    val rule2BlockUnknownNeighborhood: Boolean = false,
+    /** @deprecated Use robots[1]?.requireCompleteOfferData */
+    @Deprecated("Use robots.getOrNull(1)?.requireCompleteOfferData", ReplaceWith("robots.getOrNull(1)?.requireCompleteOfferData ?: true"))
+    val rule2RequireCompleteOfferData: Boolean = true
 ) {
+    /** Robôs habilitados para aceite automático. */
+    val enabledRobots: List<RobotConfig>
+        get() = robots.filter { it.enabled }
+
+    /** Retorna o robô pelo ID, se existir. */
+    fun robotById(id: String): RobotConfig? = robots.firstOrNull { it.id == id }
+
     /** Verifica se uma plataforma está habilitada no monitoramento do semáforo/robô. */
     fun isPlatformMonitored(platformId: String): Boolean {
         if (monitoredPlatforms.isEmpty()) return true
@@ -297,6 +448,8 @@ data class RideEvaluationResult(
     val destinationNeighborhood: MatchedNeighborhood,
     val autoAcceptApproved: Boolean,
     val autoAcceptReason: String,
+    /** ID do robô que aprovou a corrida automaticamente (ou nulo se pelo múltiplos ou rejeitada). */
+    val robotId: String? = null,
     val rentabilityScore: Int = 70,
     val returnPotentialLabel: String = "Médio",
     val smartAlertMessage: String? = null,
@@ -566,7 +719,7 @@ class RideEvaluationEngine {
             dataQuality = dataQuality
         )
 
-        val (approved, reason) = evaluateAutoAccept(
+        val (approved, reason, robotId) = evaluateAutoAccept(
             offer = offer,
             grossPerKm = grossPerKm,
             netPerHour = netPerHour,
@@ -606,6 +759,7 @@ class RideEvaluationEngine {
             destinationNeighborhood = destinationMatch,
             autoAcceptApproved = approved,
             autoAcceptReason = reason,
+            robotId = robotId,
             rentabilityScore = classification.score,
             returnPotentialLabel = returnLabel,
             smartAlertMessage = alertMessage,
@@ -669,7 +823,9 @@ class RideEvaluationEngine {
         val profitTarget = (config.minProfitPerRideBrl * 2.0).coerceAtLeast(1.0)
         val netProfitPoints = (20.0 * (netProfitBrl / profitTarget).coerceIn(0.0, 1.0)).roundToInt()
 
-        val maxPickupKm = config.robotMaxPickupKm
+        // Usa o maxPickupKm do primeiro robô habilitado (compatibilidade com múltiplos robôs)
+        val firstRobot = config.enabledRobots.firstOrNull()
+        val maxPickupKm = firstRobot?.maxPickupKm ?: config.robotMaxPickupKm
         val pickupKmPoints = if (maxPickupKm <= 0.0) {
             7.5
         } else {
@@ -904,7 +1060,7 @@ class RideEvaluationEngine {
     ): String? = when {
         destinationMatch.risk == NeighborhoodRisk.RUIM ->
             "Área de risco (${destinationMatch.name.ifBlank { "destino" }})"
-        offer.pickupDistanceKm > config.robotMaxPickupKm ->
+        offer.pickupDistanceKm > config.enabledRobots.firstOrNull()?.maxPickupKm ?: config.robotMaxPickupKm ->
             "Deslocamento longo até embarque (${"%.1f".format(offer.pickupDistanceKm).replace('.', ',')} km)"
         destinationMatch.risk == NeighborhoodRisk.MEDIO ->
             "Destino com demanda moderada"
@@ -1082,6 +1238,86 @@ class RideEvaluationEngine {
         }
     }
 
+    /**
+     * Avalia uma oferta contra um robô específico. Retorna true se a oferta
+     * passar em TODAS as validações daquele robô.
+     */
+    /** Resultado da avaliação por robô: inclui ID do robô para rastreabilidade. */
+    private fun evaluateRobot(
+        robot: RobotConfig,
+        offer: ParsedRideOffer,
+        grossPerKm: Double,
+        netPerHour: Double,
+        netProfit: Double,
+        pickupMinutes: Int,
+        grade: SemaphoreGrade,
+        destinationRisk: NeighborhoodRisk,
+        destinationName: String,
+        dataConsistent: Boolean,
+        dataQuality: EvaluationDataQuality,
+        config: RideEvaluationConfig
+    ): Triple<Boolean, String, String?> {
+        val ruleLabel = robot.name
+        if (robot.requireExactCardRead && !dataConsistent) {
+            return Triple(false, "[$ruleLabel] Recusada: leitura do card não confere com o R$/km mostrado na plataforma.", robot.id)
+        }
+        val totalKm = offer.tripDistanceKm + offer.pickupDistanceKm
+        if (totalKm < 1.0) {
+            return Triple(false, "[$ruleLabel] Recusada: distância lida incompleta (menos de 1 km).", robot.id)
+        }
+        // Embarque não lido ainda (card demorou a carregar): não recusa por isso.
+        // O filtro de embarque distante só dispara quando o valor foi lido (linhas abaixo).
+        if (robot.requireCompleteOfferData && dataQuality == EvaluationDataQuality.INCOMPLETA) {
+            return Triple(false, "[$ruleLabel] Recusada: dados da oferta incompletos.", robot.id)
+        }
+        if (robot.blockBadNeighborhood && destinationRisk == NeighborhoodRisk.RUIM) {
+            val label = destinationName.ifBlank { "destino" }
+            return Triple(false, "[$ruleLabel] Recusada pelo robô: bairro \"$label\" classificado como RUIM.", robot.id)
+        }
+        if (robot.blockUnknownNeighborhood && destinationRisk == NeighborhoodRisk.DESCONHECIDO) {
+            return Triple(false, "[$ruleLabel] Recusada pelo robô: bairro de destino não mapeado.", robot.id)
+        }
+        val rating = offer.passengerRating
+        if (robot.minPassengerRating > 0.0 && rating != null && rating < robot.minPassengerRating) {
+            return Triple(false, "[$ruleLabel] Recusada: nota do passageiro ${"%.2f".format(rating)} abaixo do mínimo (${"%.2f".format(robot.minPassengerRating)}).", robot.id)
+        }
+        if (offer.fareBrl < robot.minFareBrl) {
+            return Triple(false, "[$ruleLabel] Recusada: valor R$ ${"%.2f".format(offer.fareBrl)} abaixo do mínimo (R$ ${"%.2f".format(robot.minFareBrl)}).", robot.id)
+        }
+
+        val platformKey = PlatformCatalog.forPlatform(offer.platform)?.id
+            ?: offer.platform.name.lowercase()
+        val platformFilter = config.platformRobotFilters[platformKey]?.takeIf { it.enabled }
+        val custom = platformFilter != null || robot.useCustomFilters
+        val effMinPerKm = platformFilter?.minPerKmBrl
+            ?: if (robot.useCustomFilters) robot.customMinPerKmBrl else robot.minPerKmBrl
+        val effMinPerHour = if (robot.useCustomFilters) robot.customMinPerHourBrl else robot.minPerHourBrl
+        val effMinProfit = platformFilter?.minProfitBrl
+            ?: if (robot.useCustomFilters) robot.customMinProfitBrl else robot.minProfitBrl
+        val effMaxPickupKm = platformFilter?.maxPickupKm
+            ?: if (robot.useCustomFilters) robot.customMaxPickupKm else robot.maxPickupKm
+        val effMaxPickupMinutes = platformFilter?.maxPickupMinutes
+            ?: if (robot.useCustomFilters) robot.customMaxPickupMinutes else robot.maxPickupMinutes
+        val checkPickup = custom || config.enforcePickupLimits
+
+        if (checkPickup && offer.pickupDistanceKm > effMaxPickupKm) {
+            return Triple(false, "[$ruleLabel] Recusada: ${"%.1f".format(offer.pickupDistanceKm)} km de deslocamento (limite ${"%.1f".format(effMaxPickupKm)} km).", robot.id)
+        }
+        if (checkPickup && effMaxPickupMinutes > 0 && pickupMinutes > effMaxPickupMinutes) {
+            return Triple(false, "[$ruleLabel] Recusada: embarque estimado em $pickupMinutes min (limite $effMaxPickupMinutes min).", robot.id)
+        }
+        if (grossPerKm <= 0.0 || grossPerKm < effMinPerKm) {
+            return Triple(false, "[$ruleLabel] Recusada: R$/km total (${"%.2f".format(grossPerKm)}) abaixo do mínimo (${"%.2f".format(effMinPerKm)}).", robot.id)
+        }
+        if (netPerHour <= 0.0 || netPerHour < effMinPerHour) {
+            return Triple(false, "[$ruleLabel] Recusada: lucro/h (${"%.0f".format(netPerHour)}) abaixo do mínimo (${"%.0f".format(effMinPerHour)}).", robot.id)
+        }
+        if (effMinProfit > 0.0 && netProfit < effMinProfit) {
+            return Triple(false, "[$ruleLabel] Recusada: lucro estimado (${"%.2f".format(netProfit)}) abaixo do mínimo por corrida (${"%.2f".format(effMinProfit)}).", robot.id)
+        }
+        return Triple(true, "[$ruleLabel] Aprovada: ${grade.label}, R$/km ${"%.2f".format(grossPerKm)} (mín ${"%.2f".format(effMinPerKm)}), lucro/h ${"%.0f".format(netPerHour)} (mín ${"%.0f".format(effMinPerHour)}).", robot.id)
+    }
+
     private fun evaluateAutoAccept(
         offer: ParsedRideOffer,
         grossPerKm: Double,
@@ -1094,90 +1330,40 @@ class RideEvaluationEngine {
         dataConsistent: Boolean,
         dataQuality: EvaluationDataQuality,
         config: RideEvaluationConfig
-    ): Pair<Boolean, String> {
+    ): Triple<Boolean, String, String?> {
         if (!config.autoAcceptEnabled) {
-            return false to "Robô de aceite automático desativado."
-        }
-        if (!dataConsistent) {
-            return false to "Recusada: leitura do card não confere com o R$/km mostrado na plataforma."
-        }
-        // Blindagem contra leitura incompleta do card (ex.: RápidoCar mostra o
-        // deslocamento em outra linha e o leitor pode perder essa parte).
-        val totalKm = offer.tripDistanceKm + offer.pickupDistanceKm
-        if (totalKm < 1.0) {
-            return false to "Recusada: distância lida incompleta (menos de 1 km). Semáforo exibido para decisão manual."
-        }
-        if (offer.pickupDistanceKm <= 0.0 && offer.tripDistanceKm < 2.0) {
-            return false to "Recusada: não foi possível ler o deslocamento até o passageiro."
-        }
-        if (config.robotRequireCompleteOfferData && dataQuality == EvaluationDataQuality.INCOMPLETA) {
-            return false to "Recusada: dados da oferta incompletos."
-        }
-        if (config.robotBlockBadNeighborhood && destinationRisk == NeighborhoodRisk.RUIM) {
-            val label = destinationName.ifBlank { "destino" }
-            return false to "Recusada pelo robô: bairro \"$label\" classificado como RUIM."
-        }
-        if (config.robotBlockUnknownNeighborhood && destinationRisk == NeighborhoodRisk.DESCONHECIDO) {
-            return false to "Recusada pelo robô: bairro de destino não mapeado."
-        }
-        val rating = offer.passengerRating
-        if (config.robotMinPassengerRating > 0.0 &&
-            rating != null &&
-            rating < config.robotMinPassengerRating
-        ) {
-            return false to "Recusada: nota do passageiro ${"%.2f".format(rating)} abaixo do mínimo (${"%.2f".format(config.robotMinPassengerRating)})."
-        }
-        if (offer.fareBrl < config.robotMinFareBrl) {
-            return false to "Recusada: valor abaixo do mínimo configurado."
-        }
-        if (offer.pickupDistanceKm <= 0.0) {
-            return false to "Recusada: nao foi possivel ler o deslocamento ate o passageiro."
+            return Triple(false, "Robô de aceite automático desativado.", null)
         }
 
-        val platformKey = PlatformCatalog.forPlatform(offer.platform)?.id
-            ?: offer.platform.name.lowercase()
-        val platformFilter = config.platformRobotFilters[platformKey]?.takeIf { it.enabled }
-        val custom = platformFilter != null || config.robotUseCustomFilters
-        val minPerKm = platformFilter?.minPerKmBrl
-            ?: if (config.robotUseCustomFilters) config.robotAcceptMinPerKmBrl else config.targetPerKmBrl
-        val minPerHour = if (custom) config.robotAcceptMinPerHourBrl else config.targetPerHourBrl
-        val minProfit = platformFilter?.minProfitBrl
-            ?: if (config.robotUseCustomFilters) config.robotAcceptMinProfitBrl else config.minProfitPerRideBrl
-        val maxPickupKm = platformFilter?.maxPickupKm
-            ?: if (config.robotUseCustomFilters) config.robotAcceptMaxPickupKm else config.robotMaxPickupKm
-        val maxPickupMinutes = platformFilter?.maxPickupMinutes
-            ?: if (config.robotUseCustomFilters) config.robotAcceptMaxPickupMinutes else config.maxPickupMinutes
-        val minGrade = platformFilter?.minGrade ?: config.robotMinAcceptGrade
-        val checkPickup = custom || config.enforcePickupLimits
+        val enabledRobots = config.enabledRobots
+        if (enabledRobots.isEmpty()) {
+            return Triple(false, "Nenhum robô habilitado para aceite automático.", null)
+        }
 
-        if (checkPickup && offer.pickupDistanceKm > maxPickupKm) {
-            return false to "Recusada: ${"%.1f".format(offer.pickupDistanceKm)} km de deslocamento (limite ${"%.1f".format(maxPickupKm)} km)."
+        val rejectionReasons = mutableListOf<String>()
+
+        for (robot in enabledRobots) {
+            val result = evaluateRobot(
+                robot = robot,
+                offer = offer,
+                grossPerKm = grossPerKm,
+                netPerHour = netPerHour,
+                netProfit = netProfit,
+                pickupMinutes = pickupMinutes,
+                grade = grade,
+                destinationRisk = destinationRisk,
+                destinationName = destinationName,
+                dataConsistent = dataConsistent,
+                dataQuality = dataQuality,
+                config = config
+            )
+            if (result.first) {
+                return Triple(result.first, result.second, result.third)
+            }
+            rejectionReasons.add(result.second)
         }
-        if (checkPickup && maxPickupMinutes > 0 && pickupMinutes > maxPickupMinutes) {
-            return false to "Recusada: embarque estimado em $pickupMinutes min (limite $maxPickupMinutes min)."
-        }
-        // Regra de ouro: buscar o passageiro mais longe do que a propria
-        // viagem nao compensa, a menos que o R$/km total pague o deslocamento.
-        if (offer.pickupDistanceKm > 1.5 &&
-            offer.pickupDistanceKm >= offer.tripDistanceKm &&
-            grossPerKm < config.goodPerKmBrl
-        ) {
-            return false to "Recusada: deslocamento (${"%.1f".format(offer.pickupDistanceKm)} km) maior que a viagem (${"%.1f".format(offer.tripDistanceKm)} km) sem R$/km que compense."
-        }
-        // O classificador único é a porta de entrada. O robô pode exigir
-        // MÉDIA, BOA (padrão) ou ÓTIMA/EXTRAORDINÁRIA.
-        if (severity(grade) > severity(minGrade)) {
-            return false to "Recusada: classificação ${grade.label} abaixo de ${minGrade.label}."
-        }
-        if (grossPerKm <= 0.0 || grossPerKm < minPerKm) {
-            return false to "Recusada: R$/km total (${"%.2f".format(grossPerKm)}) abaixo do mínimo (${"%.2f".format(minPerKm)})."
-        }
-        if (netPerHour <= 0.0 || netPerHour < minPerHour) {
-            return false to "Recusada: lucro/h (${"%.0f".format(netPerHour)}) abaixo do mínimo (${"%.0f".format(minPerHour)})."
-        }
-        if (netProfit < minProfit) {
-            return false to "Recusada: lucro estimado (${"%.2f".format(netProfit)}) abaixo do mínimo por corrida (${"%.2f".format(minProfit)})."
-        }
-        return true to "Aprovada pelo robô: ${grade.label}, R$/km, lucro e filtros de segurança aprovados."
+
+        // Nenhum robô aprovou: retorna todos os motivos
+        return Triple(false, rejectionReasons.joinToString(" | "), null)
     }
 }

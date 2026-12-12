@@ -45,6 +45,13 @@ data class DriverProfile(
     val lastDetectedAddress: String = ""
 )
 
+/** Login lembrado pelo motorista na tela de entrada (senha cifrada). */
+@Serializable
+data class RememberedLogin(
+    val identifier: String,
+    val password: String
+)
+
 @Serializable
 data class AuthenticatedSession(
     val accessToken: String,
@@ -73,6 +80,7 @@ class SecureSessionStore(
         val FAILED_ATTEMPTS = intPreferencesKey("failed_attempts")
         val LOCKOUT_UNTIL = longPreferencesKey("lockout_until")
         val HTTPS_BASE_URL = stringPreferencesKey("https_base_url")
+        val ENCRYPTED_REMEMBERED_LOGIN = stringPreferencesKey("enc_remembered_login")
     }
 
     val activeSessionFlow: Flow<AuthenticatedSession?> = context.rodanorteSessionDataStore.data.map { prefs ->
@@ -108,6 +116,28 @@ class SecureSessionStore(
             } else {
                 prefs[Keys.HTTPS_BASE_URL] = normalized
             }
+        }
+    }
+
+    suspend fun saveRememberedLogin(identifier: String, password: String) {
+        val payload = json.encodeToString(RememberedLogin(identifier.trim(), password))
+        context.rodanorteSessionDataStore.edit { prefs ->
+            prefs[Keys.ENCRYPTED_REMEMBERED_LOGIN] = cryptoProvider.encrypt(payload)
+        }
+    }
+
+    suspend fun getRememberedLogin(): RememberedLogin? {
+        val prefs = context.rodanorteSessionDataStore.data.first()
+        val stored = prefs[Keys.ENCRYPTED_REMEMBERED_LOGIN] ?: return null
+        val plain = cryptoProvider.decrypt(stored) ?: return null
+        return runCatching {
+            json.decodeFromString<RememberedLogin>(plain)
+        }.getOrNull()?.takeIf { it.password.isNotBlank() }
+    }
+
+    suspend fun clearRememberedLogin() {
+        context.rodanorteSessionDataStore.edit { prefs ->
+            prefs.remove(Keys.ENCRYPTED_REMEMBERED_LOGIN)
         }
     }
 
@@ -206,6 +236,9 @@ class SecureSessionStore(
             prefs.remove(Keys.SESSION_EXPIRES_AT)
             prefs.remove(Keys.LEGACY_BIOMETRIC_ENABLED)
             prefs.remove(Keys.LEGACY_ENCRYPTED_BIOMETRIC_IDENTIFIER)
+            // Sair da conta apaga a senha lembrada: "lembrar" vale para o app
+            // aberto pelo motorista, nao para quem pega o aparelho depois.
+            prefs.remove(Keys.ENCRYPTED_REMEMBERED_LOGIN)
         }
     }
 

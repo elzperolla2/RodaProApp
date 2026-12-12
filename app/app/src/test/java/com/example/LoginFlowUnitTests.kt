@@ -1,10 +1,12 @@
 package com.example
 
+import com.example.core.security.RememberedLogin
 import com.example.ui.login.LoginPrimaryAction
 import com.example.ui.login.LoginUiState
 import com.example.ui.login.primaryAction
 import com.example.ui.login.showsCredentialForm
 import com.example.ui.login.showsRegistrationForm
+import com.example.ui.login.withRememberedLogin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -80,6 +82,34 @@ class LoginFlowUnitTests {
         assertFalse(state.showsRegistrationForm)
         assertTrue(state.showsCredentialForm)
         assertEquals(LoginPrimaryAction.LOGIN, state.primaryAction)
+    }
+
+    @Test
+    fun `login salvo preenche usuario e senha`() {
+        val state = LoginUiState()
+            .withRememberedLogin(RememberedLogin(identifier = "joao", password = "senha123"))
+
+        assertTrue(state.rememberPassword)
+        assertEquals("joao", state.identifier)
+        assertEquals("senha123", state.password)
+    }
+
+    @Test
+    fun `login salvo nao sobrescreve o que foi digitado`() {
+        val typed = LoginUiState(identifier = "outro", password = "digitada")
+            .withRememberedLogin(RememberedLogin(identifier = "joao", password = "senha123"))
+
+        assertEquals("outro", typed.identifier)
+        assertEquals("digitada", typed.password)
+    }
+
+    @Test
+    fun `sem login salvo nada muda`() {
+        val state = LoginUiState(isKeylessLogin = true).withRememberedLogin(null)
+
+        assertFalse(state.rememberPassword)
+        assertEquals("", state.identifier)
+        assertEquals("", state.password)
     }
 
     @Test

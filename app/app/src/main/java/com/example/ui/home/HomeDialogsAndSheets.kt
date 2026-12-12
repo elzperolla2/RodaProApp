@@ -89,7 +89,7 @@ fun StartJourneyDialog(
     onDismiss: () -> Unit
 ) {
     var odoInput by remember {
-        mutableStateOf(lastOdometer?.let { "%.1f".format(it).replace(',', '.') } ?: "")
+        mutableStateOf("")
     }
     var trackWithGps by remember { mutableStateOf(gpsEnabled) }
     var error by remember { mutableStateOf<String?>(null) }

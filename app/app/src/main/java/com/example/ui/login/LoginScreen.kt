@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -45,6 +46,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,6 +70,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -111,6 +115,7 @@ fun LoginScreen(
     onPasswordChanged: (String) -> Unit,
     onLicenseKeyChanged: (String) -> Unit = {},
     onTogglePasswordVisibility: () -> Unit,
+    onRememberPasswordChanged: (Boolean) -> Unit = {},
     onSubmitLogin: () -> Unit,
     onRevalidateLicense: () -> Unit = {},
     onRegistrationFullNameChanged: (String) -> Unit = {},
@@ -840,6 +845,36 @@ fun LoginScreen(
                                     cursorColor = RodaYellow
                                 )
                             )
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("login_remember_password")
+                                    .toggleable(
+                                        value = uiState.rememberPassword,
+                                        enabled = !uiState.isLoading,
+                                        role = Role.Checkbox,
+                                        onValueChange = onRememberPasswordChanged
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = uiState.rememberPassword,
+                                    onCheckedChange = null,
+                                    enabled = !uiState.isLoading,
+                                    modifier = Modifier.testTag("login_remember_password_checkbox"),
+                                    colors = CheckboxDefaults.colors(
+                                        checkedColor = RodaYellow,
+                                        uncheckedColor = TextSecondary,
+                                        checkmarkColor = MidnightBg
+                                    )
+                                )
+                                Text(
+                                    text = "Lembrar senha",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextSecondary
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(if (compact) 10.dp else 18.dp))

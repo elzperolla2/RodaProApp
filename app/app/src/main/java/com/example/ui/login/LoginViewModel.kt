@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.core.security.AttemptLimitState
+import com.example.core.security.RememberedLogin
 import com.example.data.repository.AuthRepository
 import com.example.data.repository.AuthResult
 import com.example.data.repository.LicenseCheckResult
@@ -23,6 +24,8 @@ data class LoginUiState(
     val password: String = "",
     val licenseKey: String = "",
     val isPasswordVisible: Boolean = false,
+    // Guarda usuario+senha cifrados no aparelho para preencher no proximo acesso.
+    val rememberPassword: Boolean = false,
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val infoMessage: String? = null,
@@ -99,6 +102,16 @@ val LoginUiState.primaryAction: LoginPrimaryAction
         else -> LoginPrimaryAction.LOGIN
     }
 
+/** Preenche o login salvo sem apagar o que o motorista já digitou. */
+fun LoginUiState.withRememberedLogin(remembered: RememberedLogin?): LoginUiState {
+    if (remembered == null) return this
+    return copy(
+        rememberPassword = true,
+        identifier = identifier.ifBlank { remembered.identifier },
+        password = password.ifBlank { remembered.password }
+    )
+}
+
 class LoginViewModel(
     private val authRepository: AuthRepository,
     private val onSessionReady: suspend (driverId: String) -> Unit = {}
@@ -130,6 +143,11 @@ class LoginViewModel(
     )
 
     init {
+        viewModelScope.launch {
+            // Preenche o login salvo (checkbox "Lembrar senha" marcado).
+            val remembered = runCatching { authRepository.getRememberedLogin() }.getOrNull()
+            _localState.update { it.withRememberedLogin(remembered) }
+        }
         viewModelScope.launch {
             authRepository.attemptStateFlow.collect { attempts ->
                 startCountdownIfLocked(attempts)
@@ -176,6 +194,13 @@ class LoginViewModel(
 
     fun onPasswordChanged(value: String) {
         _localState.update { it.copy(password = value, errorMessage = null, infoMessage = null) }
+    }
+
+    fun onRememberPasswordChanged(enabled: Boolean) {
+        _localState.update { it.copy(rememberPassword = enabled) }
+        if (!enabled) {
+            viewModelScope.launch { runCatching { authRepository.clearRememberedLogin() } }
+        }
     }
 
     fun onLicenseKeyChanged(value: String) {
@@ -246,6 +271,13 @@ class LoginViewModel(
                 is AuthResult.Success -> {
                     viewModelScope.launch {
                         runCatching { onSessionReady(result.session.driver.id) }
+                    }
+                    runCatching {
+                        if (snapshot.rememberPassword) {
+                            authRepository.saveRememberedLogin(snapshot.identifier, snapshot.password)
+                        } else {
+                            authRepository.clearRememberedLogin()
+                        }
                     }
                     _localState.update {
                         it.copy(
@@ -553,6 +585,7 @@ class LoginViewModel(
                     viewModelScope.launch {
                         runCatching { onSessionReady(result.session.driver.id) }
                     }
+                    runCatching { authRepository.clearRememberedLogin() }
                     _localState.update {
                         it.copy(
                             isRegistering = false,

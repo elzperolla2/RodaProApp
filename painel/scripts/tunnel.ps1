@@ -75,6 +75,15 @@ $logPath = Join-Path $dataDir 'tunnel.log'
 $errPath = Join-Path $dataDir 'tunnel.err.log'
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 
+# So um tunel por vez: derruba cloudflared esquecidos de execucoes anteriores
+# (processo orfao mantinha a URL antiga no ar e o log era sobrescrito).
+Get-CimInstance Win32_Process -Filter "Name='cloudflared.exe'" | Where-Object {
+  $_.ExecutablePath -eq $cloudflared -and $_.CommandLine -match [regex]::Escape("http://127.0.0.1:$port")
+} | ForEach-Object {
+  Write-Host "Encerrando tunel anterior (PID $($_.ProcessId))..." -ForegroundColor Yellow
+  Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+}
+
 Write-Host 'Abrindo tunel Cloudflare...' -ForegroundColor Cyan
 $tunnel = Start-Process -FilePath $cloudflared `
   -ArgumentList 'tunnel', '--url', "http://127.0.0.1:$port", '--no-autoupdate' `

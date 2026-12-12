@@ -1,5 +1,6 @@
 package com.example.ui.home
 
+import android.util.Log
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -85,7 +86,8 @@ internal fun JourneyControlCard(
     onUpdateManualKmClick: () -> Unit,
     onHistoryClick: () -> Unit
 ) {
-    RodaNorteCard(modifier = Modifier.animateContentSize().testTag("home_journey_card")) {
+    Log.d("RODA_TURNO_DEBUG", "JourneyControlCard status=$status openJourney=${openJourney?.id}")
+    RodaNorteCard(modifier = Modifier.testTag("home_journey_card")) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -116,9 +118,6 @@ internal fun JourneyControlCard(
             val liveGpsKm = maxOf(openJourney.gpsDistanceKm, liveGpsTelemetry.sessionGpsKm)
             val livePoints = maxOf(openJourney.gpsPointsCount, liveGpsTelemetry.pointsCount)
             val manualKm = openJourney.distanceKm
-            val elapsedHours = activeElapsedMillis / 3_600_000.0
-            val shiftDistanceKm = maxOf(liveGpsKm, manualKm)
-            val shiftAvgSpeed = if (activeElapsedMillis >= 60_000L && shiftDistanceKm > 0.1) shiftDistanceKm / elapsedHours else null
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -137,9 +136,6 @@ internal fun JourneyControlCard(
                         Icon(Icons.Filled.Schedule, contentDescription = null, tint = if (status == JourneyStatus.ACTIVE) ProfitGreen else AlertAmber, modifier = Modifier.size(16.dp))
                         Column {
                             Text("Início às ${RodaFormatters.timeOnly(openJourney.startedAtMillis)}", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = TextSecondary)
-                            if (shiftAvgSpeed != null) {
-                                Text("Média: ${"%.1f".format(Locale("pt", "BR"), shiftAvgSpeed)} km/h", style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                            }
                         }
                     }
                     Text(
@@ -217,87 +213,26 @@ internal fun JourneyControlCard(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        AnimatedContent(
-            targetState = status,
-            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(130)) },
-            label = "journey_buttons_transition"
-        ) { targetStatus ->
-            when (targetStatus) {
-                JourneyStatus.IDLE, JourneyStatus.FINISHED -> {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = onStartClick,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("journey_start_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = RodaYellow, contentColor = MidnightBg)
-                        ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Abrir Turno", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold))
-                        }
-                        HistorySquareButton(onClick = onHistoryClick)
+        // Botões de turno no card: só mostra quando IDLE/FINISHED (Abrir Turno).
+        // Quando ACTIVE/PAUSED os botões ficam na barra fixa no rodapé (JourneyBottomBar).
+        when (status) {
+            JourneyStatus.IDLE, JourneyStatus.FINISHED -> {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onStartClick,
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("journey_start_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = RodaYellow, contentColor = MidnightBg)
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Abrir Turno", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold))
                     }
+                    HistorySquareButton(onClick = onHistoryClick)
                 }
-                JourneyStatus.ACTIVE -> {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onPauseClick,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("journey_pause_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                            border = BorderStroke(1.2.dp, AlertAmber),
-                            colors = ButtonDefaults.outlinedButtonColors(containerColor = AlertAmberContainer.copy(alpha = 0.35f), contentColor = AlertAmber)
-                        ) {
-                            Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                "Pausar",
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        Button(
-                            onClick = onFinishClick,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("journey_finish_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = TextPrimary)
-                        ) {
-                            Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                "Encerrar",
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        HistorySquareButton(onClick = onHistoryClick)
-                    }
-                }
-                JourneyStatus.PAUSED -> {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = onResumeClick,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("journey_resume_button"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ProfitGreen, contentColor = MidnightBg)
-                        ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Retomar", fontWeight = FontWeight.ExtraBold)
-                        }
-                        OutlinedButton(
-                            onClick = {},
-                            enabled = false,
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("journey_finish_disabled_button"),
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Text("Encerrar", color = TextMuted)
-                        }
-                    }
-                }
+            }
+            JourneyStatus.ACTIVE, JourneyStatus.PAUSED -> {
+                // Botões ficam na JourneyBottomBar fixa no rodapé
             }
         }
     }
@@ -312,6 +247,31 @@ private fun HistorySquareButton(onClick: () -> Unit) {
     ) {
         IconButton(onClick = onClick, modifier = Modifier.size(48.dp).testTag("journey_history_button")) {
             Icon(Icons.Filled.History, contentDescription = "Histórico de turnos", tint = RodaPurple)
+        }
+    }
+}
+
+/** Botão de histórico com largura total para uso dentro de Column de botões. */
+@Composable
+private fun HistorySquareButtonFullWidth(onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MidnightBg,
+        border = BorderStroke(1.dp, RodaPurpleBorder.copy(alpha = 0.6f))
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("journey_history_button_full")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Filled.History, contentDescription = "Histórico de turnos", tint = RodaPurple, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Histórico de turnos", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+            }
         }
     }
 }

@@ -11,6 +11,7 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import com.example.domain.rides.EvaluationDataQuality
 import com.example.domain.rides.ParsedRideOffer
 import com.example.domain.rides.RideEvaluationConfig
+import com.example.domain.rides.RobotConfig
 import com.example.domain.rides.RideEvaluationEngine
 import com.example.domain.rides.SemaphoreGrade
 import org.junit.Assert.assertEquals
@@ -191,9 +192,17 @@ class RideEvaluationClassificationTest {
     fun `filtros proprios do robo podem ser mais rigidos que a central`() {
         val base = RideEvaluationConfig(
             autoAcceptEnabled = true,
-            robotMinAcceptGrade = SemaphoreGrade.BOA,
-            robotBlockUnknownNeighborhood = false,
-            robotRequireCompleteOfferData = false
+            robots = listOf(
+                RobotConfig(
+                    id = "robot_short",
+                    name = "Robô 1 - Corridas Curtas",
+                    enabled = true,
+                    minPassengerRating = 4.50,
+                    blockUnknownNeighborhood = false,
+                    requireCompleteOfferData = false
+                ),
+                RobotConfig.longRidesDefault().copy(enabled = false)
+            )
         )
         val central = evaluate(offerAt(3.50), config = base)
         assertTrue(central.autoAcceptApproved)
@@ -201,8 +210,10 @@ class RideEvaluationClassificationTest {
         val strict = evaluate(
             offerAt(3.50),
             config = base.copy(
-                robotUseCustomFilters = true,
-                robotAcceptMinProfitBrl = 100.0
+                robots = base.robots.map { it.copy(
+                    useCustomFilters = true,
+                    customMinProfitBrl = 100.0
+                )}
             )
         )
         assertFalse(strict.autoAcceptApproved)
@@ -213,9 +224,17 @@ class RideEvaluationClassificationTest {
     fun `regra por plataforma sobrescreve apenas o aceite daquela plataforma`() {
         val base = RideEvaluationConfig(
             autoAcceptEnabled = true,
-            robotMinAcceptGrade = SemaphoreGrade.BOA,
-            robotBlockUnknownNeighborhood = false,
-            robotRequireCompleteOfferData = false
+            robots = listOf(
+                RobotConfig(
+                    id = "robot_short",
+                    name = "Robô 1 - Corridas Curtas",
+                    enabled = true,
+                    minPassengerRating = 4.50,
+                    blockUnknownNeighborhood = false,
+                    requireCompleteOfferData = false
+                ),
+                RobotConfig.longRidesDefault().copy(enabled = false)
+            )
         )
         val uberStrict = evaluate(
             offerAt(3.50),
@@ -242,6 +261,45 @@ class RideEvaluationClassificationTest {
             )
         )
         assertTrue(rapidocar.autoAcceptApproved)
+    }
+
+    @Test
+    fun `embarque nao lido nao recusa corrida boa (card carregando devagar)`() {
+        // Simula o card que aparece antes de ler o deslocamento: embarque 0,0 km,
+        // viagem 1,8 km, R$ 6,11/km, lucro alto. Antes da correção, o robô recusava
+        // com "não foi possível ler o deslocamento até o passageiro."
+        val offer = ParsedRideOffer(
+            platform = RidePlatform.UBER,
+            fareBrl = 10.99,
+            pickupDistanceKm = 0.0,
+            tripDistanceKm = 1.8,
+            durationMinutes = 4,
+            originText = "R. Calama, 1188 - Jotão",
+            destinationText = "AmorSaúde Ji-Paraná"
+        )
+        val config = RideEvaluationConfig(
+            autoAcceptEnabled = true,
+            minProfitPerRideBrl = 5.0,
+            targetPerKmBrl = 2.20,
+            goodPerKmBrl = 2.50,
+            greatPerKmBrl = 3.00,
+            targetPerHourBrl = 40.0,
+            robots = listOf(
+                RobotConfig(
+                    id = "robot_short",
+                    name = "Robô 1 - Corridas Curtas",
+                    enabled = true,
+                    minPassengerRating = 4.50,
+                    blockUnknownNeighborhood = false,
+                    requireCompleteOfferData = false
+                ),
+                RobotConfig.longRidesDefault().copy(enabled = false)
+            )
+        )
+        val result = evaluate(offer, config = config)
+        assertTrue(result.autoAcceptApproved)
+        assertFalse(result.autoAcceptReason.contains("deslocamento", ignoreCase = true))
+        assertFalse(result.autoAcceptReason.contains("embarque", ignoreCase = true))
     }
 
     @Test

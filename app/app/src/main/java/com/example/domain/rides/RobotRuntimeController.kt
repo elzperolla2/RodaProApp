@@ -15,7 +15,9 @@ data class RobotCaptureEvent(
     val durationMinutes: Int,
     val etaEstimated: Boolean,
     val action: String,
-    val reason: String
+    val reason: String,
+    /** ID do robô que processou esta ação (robot_short, robot_long, etc). Útil para debug com múltiplos robôs. */
+    val robotId: String? = null
 )
 
 data class RobotRuntimeState(
@@ -209,6 +211,7 @@ object RobotRuntimeController {
         etaEstimated: Boolean,
         action: String,
         reason: String,
+        robotId: String? = null,
         nowMillis: Long = System.currentTimeMillis()
     ) {
         _state.update { curr ->
@@ -221,7 +224,8 @@ object RobotRuntimeController {
                 durationMinutes = durationMinutes,
                 etaEstimated = etaEstimated,
                 action = action,
-                reason = reason
+                reason = reason,
+                robotId = robotId
             )
             curr.copy(
                 totalOffersSeenToday = curr.totalOffersSeenToday + if (action == "BLOQUEADA_GATE") 0 else 1,
@@ -232,5 +236,5 @@ object RobotRuntimeController {
         }
     }
 
-    const val MAX_RING_EVENTS = 50
+    const val MAX_RING_EVENTS = 200
 }

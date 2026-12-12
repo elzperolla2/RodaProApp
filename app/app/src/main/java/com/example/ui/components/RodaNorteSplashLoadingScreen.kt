@@ -194,7 +194,7 @@ fun RodaNorteSplashLoadingScreen(
         }
 
         Text(
-            text = "Três Caixas d'Água • Ji-Paraná",
+            text = "Três Caixas d'Água • Porto Velho",
             style = MaterialTheme.typography.labelSmall,
             color = TextMuted.copy(alpha = 0.72f),
             modifier = Modifier
@@ -206,7 +206,7 @@ fun RodaNorteSplashLoadingScreen(
 }
 
 /**
- * Animated loading graphic built directly around the three Ji-Paraná water towers ("caixas d'água").
+ * Animated loading graphic built directly around the three water towers of Porto Velho ("caixas d'água").
  * Water fills each tank sequentially with animated wave crests while spire beacons and the golden highway pulse.
  */
 @Composable

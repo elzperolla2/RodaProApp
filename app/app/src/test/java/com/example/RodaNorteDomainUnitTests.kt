@@ -50,6 +50,7 @@ import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.NotificationQuietHours
 import com.example.domain.rides.OfferWindowPolicy
 import com.example.domain.rides.RideEvaluationConfig
+import com.example.domain.rides.RobotConfig
 import com.example.domain.rides.RideEvaluationEngine
 import com.example.domain.rides.SmartRideAdvisor
 import com.example.domain.rides.RideTextAndRouteParser
@@ -780,11 +781,19 @@ class RodaNorteDomainUnitTests {
 
         val config = RideEvaluationConfig(
             autoAcceptEnabled = true,
-            robotMinPerKmBrl = 2.0,
-            robotMinPerHourBrl = 45.0,
-            robotMinFareBrl = 10.0,
-            robotMaxPickupKm = 3.0,
-            robotBlockBadNeighborhood = true
+            robots = listOf(
+                RobotConfig(
+                    id = "robot_short",
+                    name = "Robô 1 - Corridas Curtas",
+                    enabled = true,
+                    minPerKmBrl = 2.0,
+                    minPerHourBrl = 45.0,
+                    minFareBrl = 10.0,
+                    maxPickupKm = 3.0,
+                    blockBadNeighborhood = true
+                ),
+                RobotConfig.longRidesDefault().copy(enabled = false)
+            )
         )
 
         // Great pay per km/hr, but destination is "Sao Pedro" (without accent) -> blocked!
@@ -1234,7 +1243,18 @@ class RodaNorteDomainUnitTests {
                 riskLevel = NeighborhoodRisk.RUIM.name
             )
         )
-        val config = RideEvaluationConfig(autoAcceptEnabled = true, robotBlockBadNeighborhood = true)
+        val config = RideEvaluationConfig(
+            autoAcceptEnabled = true,
+            robots = listOf(
+                RobotConfig(
+                    id = "robot_short",
+                    name = "Robô 1",
+                    enabled = true,
+                    blockBadNeighborhood = true
+                ),
+                RobotConfig.longRidesDefault().copy(enabled = false)
+            )
+        )
 
         val greatOffer = com.example.domain.rides.ParsedRideOffer(
             platform = RidePlatform.UBER,
@@ -2174,8 +2194,8 @@ class RodaNorteDomainUnitTests {
         assertTrue(unlocked)
         assertFalse(controller.isBlockedByHardLock())
 
-        // Ring buffer caps at 50 entries
-        repeat(60) { i ->
+        // Ring buffer caps at MAX_RING_EVENTS (200) entries
+        repeat(com.example.domain.rides.RobotRuntimeController.MAX_RING_EVENTS + 20) { i ->
             controller.recordCapture("Uber", 15.0 + i, 5.0, 10, false, "MANUAL_DETECTADA", "Teste $i", nowMillis = 3_000L + i)
         }
         assertEquals(com.example.domain.rides.RobotRuntimeController.MAX_RING_EVENTS, controller.state.value.captureEvents.size)
@@ -2258,10 +2278,18 @@ class RodaNorteDomainUnitTests {
 
         val config = RideEvaluationConfig(
             autoAcceptEnabled = true,
-            robotMinPerKmBrl = 2.0,
-            robotMinPerHourBrl = 45.0,
-            robotMinFareBrl = 10.0,
-            robotMaxPickupKm = 3.0
+            robots = listOf(
+                RobotConfig(
+                    id = "robot_short",
+                    name = "Robô 1",
+                    enabled = true,
+                    minPerKmBrl = 2.0,
+                    minPerHourBrl = 45.0,
+                    minFareBrl = 10.0,
+                    maxPickupKm = 3.0
+                ),
+                RobotConfig.longRidesDefault().copy(enabled = false)
+            )
         )
         val evaluation = engine.evaluateOffer(
             offer = offer,
@@ -2323,14 +2351,23 @@ class RodaNorteDomainUnitTests {
         assertEquals(3.9, offer!!.pickupDistanceKm, 0.01)
         assertEquals(3.3, offer.tripDistanceKm, 0.01)
 
-        // Mesmo com limite de embarque alto (5 km), a viagem menor que o
-        // deslocamento precisa ser recusada.
+        // Com a remoção da "regra de ouro", a oferta é aprovada se o embarque
+        // estiver dentro do limite configurado (5 km), mesmo que a viagem
+        // seja menor que o deslocamento. O que importa é o R$/km configurado.
         val config = RideEvaluationConfig(
             autoAcceptEnabled = true,
-            robotMinPerKmBrl = 1.5,
-            robotMinPerHourBrl = 20.0,
-            robotMinFareBrl = 8.0,
-            robotMaxPickupKm = 5.0
+            robots = listOf(
+                RobotConfig(
+                    id = "robot_short",
+                    name = "Robô 1",
+                    enabled = true,
+                    minPerKmBrl = 1.5,
+                    minPerHourBrl = 20.0,
+                    minFareBrl = 8.0,
+                    maxPickupKm = 5.0
+                ),
+                RobotConfig.longRidesDefault().copy(enabled = false)
+            )
         )
         val evaluation = engine.evaluateOffer(
             offer = offer,
@@ -2340,8 +2377,11 @@ class RodaNorteDomainUnitTests {
             dailyFixedCostPerRideBrl = 0.0,
             neighborhoodRules = emptyList()
         )
-        assertFalse(evaluation.autoAcceptApproved)
-        assertTrue(evaluation.autoAcceptReason.contains("deslocamento", ignoreCase = true))
+        // Sem a "regra de ouro", a oferta é aprovada pois:
+        // - R$/km = 2.10 >= 1.5 (mínimo do robô)
+        // - Embarque 3.9 km <= 5.0 km (limite do robô)
+        assertTrue(evaluation.autoAcceptApproved)
+        assertTrue(evaluation.autoAcceptReason.contains("Aprovada", ignoreCase = true))
     }
 
     @Test
@@ -2398,10 +2438,18 @@ class RodaNorteDomainUnitTests {
         )
         val config = RideEvaluationConfig(
             autoAcceptEnabled = true,
-            robotMinPerKmBrl = 1.5,
-            robotMinPerHourBrl = 20.0,
-            robotMinFareBrl = 8.0,
-            robotMaxPickupKm = 10.0
+            robots = listOf(
+                RobotConfig(
+                    id = "robot_short",
+                    name = "Robô 1",
+                    enabled = true,
+                    minPerKmBrl = 1.5,
+                    minPerHourBrl = 20.0,
+                    minFareBrl = 8.0,
+                    maxPickupKm = 10.0
+                ),
+                RobotConfig.longRidesDefault().copy(enabled = false)
+            )
         )
         val evaluation = engine.evaluateOffer(offer, config, 0.0, 0.0, 0.0, emptyList())
         assertFalse(evaluation.autoAcceptApproved)
@@ -2425,8 +2473,16 @@ class RodaNorteDomainUnitTests {
             autoAcceptEnabled = true,
             robotMinPerKmBrl = 1.5,
             robotMinPerHourBrl = 20.0,
-            robotMinFareBrl = 8.0,
-            robotMaxPickupKm = 5.0,
+            robots = listOf(
+                RobotConfig(
+                    id = "robot_short",
+                    name = "Robô 1",
+                    enabled = true,
+                    minFareBrl = 8.0,
+                    maxPickupKm = 5.0
+                ),
+                RobotConfig.longRidesDefault().copy(enabled = false)
+            ),
             robotBlockBadNeighborhood = false
         )
         val evaluation = engine.evaluateOffer(offer, config, 0.0, 0.0, 0.0, emptyList())
@@ -2735,10 +2791,18 @@ class RodaNorteDomainUnitTests {
 
         val config = RideEvaluationConfig(
             autoAcceptEnabled = true,
-            robotMinPerKmBrl = 1.0,
-            robotMinPerHourBrl = 10.0,
-            robotMinFareBrl = 5.0,
-            robotMaxPickupKm = 3.0
+            robots = listOf(
+                RobotConfig(
+                    id = "robot_short",
+                    name = "Robô 1",
+                    enabled = true,
+                    minPerKmBrl = 1.0,
+                    minPerHourBrl = 10.0,
+                    minFareBrl = 5.0,
+                    maxPickupKm = 3.0
+                ),
+                RobotConfig.longRidesDefault().copy(enabled = false)
+            )
         )
         val evaluation = engine.evaluateOffer(
             offer = offer!!,
@@ -2867,7 +2931,15 @@ class RodaNorteDomainUnitTests {
         val config = RideEvaluationConfig(
             evaluationCriterion = EvaluationCriterion.AUTOMATIC,
             autoAcceptEnabled = true,
-            robotMaxPickupKm = 2.0,
+            robots = listOf(
+                RobotConfig(
+                    id = "robot_short",
+                    name = "Robô 1",
+                    enabled = true,
+                    maxPickupKm = 2.0
+                ),
+                RobotConfig.longRidesDefault().copy(enabled = false)
+            ),
             includeFuelCost = false,
             includeMaintenanceCost = false
         )
@@ -2902,7 +2974,15 @@ class RodaNorteDomainUnitTests {
     fun `nota da lista acompanha o card e rebaixa por embarque acima do limite`() {
         val config = RideEvaluationConfig(
             evaluationCriterion = EvaluationCriterion.AUTOMATIC,
-            robotMaxPickupKm = 2.0
+            robots = listOf(
+                RobotConfig(
+                    id = "robot_short",
+                    name = "Robô 1",
+                    enabled = true,
+                    maxPickupKm = 2.0
+                ),
+                RobotConfig.longRidesDefault().copy(enabled = false)
+            )
         )
         val ride = RideEntity(
             id = 1,
@@ -3123,8 +3203,16 @@ class RodaNorteDomainUnitTests {
             ),
             config = RideEvaluationConfig(
                 monitoredPlatforms = setOf("uber", "rapidocar"),
-                robotUseCustomFilters = true,
-                robotAcceptMinPerKmBrl = 2.80
+                robots = listOf(
+                    RobotConfig(
+                        id = "robot_short",
+                        name = "Robô 1",
+                        enabled = true,
+                        useCustomFilters = true,
+                        customMinPerKmBrl = 2.80
+                    ),
+                    RobotConfig.longRidesDefault().copy(enabled = false)
+                )
             )
         )
 
@@ -3133,8 +3221,8 @@ class RodaNorteDomainUnitTests {
         assertEquals("Óleo do motor", back.maintenanceItems.first().title)
         assertEquals(1, back.maintenanceLogs.size)
         assertEquals(setOf("uber", "rapidocar"), back.config?.monitoredPlatforms)
-        assertTrue(back.config?.robotUseCustomFilters == true)
-        assertEquals(2.80, back.config?.robotAcceptMinPerKmBrl ?: 0.0, 0.001)
+        assertTrue(back.config?.robots?.firstOrNull()?.useCustomFilters == true)
+        assertEquals(2.80, back.config?.robots?.firstOrNull()?.customMinPerKmBrl ?: 0.0, 0.001)
 
         // Snapshot antigo, sem os campos novos, continua desserializando.
         val legacy = adapter.fromJson("""{"schemaVersion":1,"journeys":[],"rides":[]}""")!!

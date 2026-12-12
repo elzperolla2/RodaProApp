@@ -265,6 +265,40 @@ class RideTextAndRouteParser {
         )
     }
 
+    /**
+     * Parser leniente: não exige valor (R$) na tela, mas exige estrutura forte
+     * de oferta (âncora de aceite + 2+ endereços). Usado quando o parser
+     * rigoroso falha, ex. Waze que nem sempre expõe o preço como texto
+     * acessível.
+     */
+    private fun parseLenientOffer(
+        nodes: List<String>,
+        joinedRawText: String,
+        platform: RidePlatform
+    ): ParsedRideOffer? {
+        // Sem âncora de aceite não é oferta.
+        if (!hasAcceptAnchors(nodes)) return null
+        val (pickupKm, tripKm, totalMin) = extractGenericDistancesAndTime(nodes)
+        val (origin, destination) = extractOriginAndDestination(nodes)
+        // Precisa de ao menos origem e destino preenchidos.
+        if (origin.isBlank() || destination.isBlank()) return null
+        // Pelo menos uma métrica de distância ou tempo.
+        if (pickupKm <= 0.0 && tripKm <= 0.0 && totalMin <= 0) return null
+        return ParsedRideOffer(
+            platform = platform,
+            fareBrl = 0.0,
+            pickupDistanceKm = pickupKm,
+            tripDistanceKm = tripKm,
+            durationMinutes = totalMin,
+            originText = origin,
+            destinationText = destination,
+            rawText = joinedRawText,
+            displayedRatePerKm = null,
+            etaEstimated = false,
+            pickupDurationMinutes = 0
+        )
+    }
+
     private fun extractPassengerRating(nodes: List<String>): Double? {
         for (node in nodes) {
             if (node.contains("R$", ignoreCase = true) ||
@@ -310,6 +344,11 @@ class RideTextAndRouteParser {
         }
 
         val parsed = parseNodes(cleanNodes, sourcePackage)
+            ?: parseLenientOffer(
+                cleanNodes,
+                cleanNodes.joinToString("\n"),
+                detectPlatform(sourcePackage, cleanNodes.joinToString("\n"))
+            )
             ?: return OfferGateResult.Rejected("Sem valor ou estrutura mínima de oferta")
 
         if (!isOfferScreen(cleanNodes, parsed)) {
@@ -347,7 +386,7 @@ class RideTextAndRouteParser {
     }
 
     fun isOfferScreen(nodes: List<String>, parsed: ParsedRideOffer): Boolean {
-        if (parsed.fareBrl < MIN_VALID_FARE_BRL) return false
+        if (parsed.fareBrl > 0.0 && parsed.fareBrl < MIN_VALID_FARE_BRL) return false
         val hasMetrics = parsed.pickupDistanceKm > 0.0 ||
             parsed.tripDistanceKm > 0.0 ||
             parsed.durationMinutes > 0
