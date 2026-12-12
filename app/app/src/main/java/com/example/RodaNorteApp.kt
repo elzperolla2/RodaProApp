@@ -68,7 +68,8 @@ class AppContainer(application: Application) {
         networkMonitor = networkMonitor,
         httpsClientFactory = httpsClientFactory,
         attemptLimiter = AuthAttemptLimiter(),
-        deviceHwidProvider = { DeviceIdentity.hwid(application) }
+        deviceHwidProvider = { DeviceIdentity.hwid(application) },
+        overlayRobotConfigStore = overlayRobotConfigStore
     )
 
     val driverRepository = DriverOperationsRepository(

@@ -4610,6 +4610,10 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
        VALUES (?, ?, ?, ?, ?, 0, ?)`
     ).run(crypto.randomUUID(), driver.id, sha256Hex(refreshRaw), hwidHash, refreshExp, nowIso);
 
+    const captureFlag = db
+      .prepare('SELECT diagnostic_on FROM device_flags WHERE hwid_hash = ?')
+      .get(hwidHash) as { diagnostic_on: number } | undefined;
+
     res.json({
       accessToken,
       refreshToken: refreshRaw,
@@ -4623,6 +4627,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         subscriptionPlan: driver.subscription_plan,
         subscriptionStatus: driver.subscription_status,
         robotEnabled: licenseRobotEnabled,
+        screenCaptureAuthorized: Boolean(captureFlag?.diagnostic_on),
       },
       license: licensePrefix
         ? {
@@ -5537,6 +5542,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       blockMessage: access.blocked ? access.message : null,
       platforms,
       robotEnabled,
+      screenCaptureAuthorized: Boolean(flags?.diagnostic_on),
       flags: {
         diagnostic: Boolean(flags?.diagnostic_on),
         robotAutoAccept: flags ? Boolean(flags.robot_auto_accept) : true,

@@ -189,7 +189,10 @@ class OverlayRobotConfigStore(private val context: Context) {
             targetProfitMarginPercent = p[Keys.TARGET_PROFIT_MARGIN_PCT] ?: 30.0,
             robots = robots,
             floatingBotBubbleEnabled = p[Keys.FLOATING_BOT_BUBBLE_ENABLED] ?: false,
-            adminScreenCaptureAuthorized = p[Keys.ADMIN_SCREEN_CAPTURE_AUTHORIZED] ?: false,
+            // Prod: so o painel autoriza (login/heartbeat). Dev: sempre liberado local
+            // (ferramenta offline do desenvolvedor; o gate BLOQ.ADM travava o robo sempre,
+            // e builds antigas ja gravaram false — por isso forca na leitura, nao so default).
+            adminScreenCaptureAuthorized = if (com.example.BuildConfig.DEV_BUILD) true else (p[Keys.ADMIN_SCREEN_CAPTURE_AUTHORIZED] ?: false),
             platformModeOverrides = PlatformCatalog.parseOverrides(p[Keys.PLATFORM_MODE_OVERRIDES]),
             platformRobotFilters = p[Keys.PLATFORM_ROBOT_FILTERS]
                 ?.let { text -> runCatching { platformFilterAdapter.fromJson(text) }.getOrNull() }
@@ -201,6 +204,13 @@ class OverlayRobotConfigStore(private val context: Context) {
                 ?.toSet()
                 ?: emptySet()
         )
+    }
+
+    /** Politica de captura vinda do painel (login/heartbeat): grava o gate local do robo. */
+    suspend fun setAdminScreenCaptureAuthorized(authorized: Boolean) {
+        context.overlayRobotConfigStore.edit { prefs ->
+            prefs[Keys.ADMIN_SCREEN_CAPTURE_AUTHORIZED] = authorized
+        }
     }
 
     /** Migra configuração legada (campos individuais do robô) para lista de robôs. */

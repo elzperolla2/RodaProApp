@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -38,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -511,5 +514,139 @@ internal fun RobotLogCard(events: List<RobotCaptureEvent>) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Editor de UMA regra de robô (Robô 1 curtas / Robô 2 longas). Antes só existia
+ * o editor legado de "primeiro robô" — o Robô 2 nunca podia ser ligado nem
+ * configurado. Cada campo avisa o pai na hora; o Salvar grava a lista inteira.
+ */
+@Composable
+internal fun RobotRuleEditor(
+    title: String,
+    initial: RobotConfig,
+    onRobotChange: (RobotConfig) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var enabled by remember(initial.id) { mutableStateOf(initial.enabled) }
+    var minPerKm by remember(initial.id) { mutableStateOf("%.2f".format(initial.minPerKmBrl).replace('.', ',')) }
+    var minPerHour by remember(initial.id) { mutableStateOf("%.0f".format(initial.minPerHourBrl)) }
+    var minProfit by remember(initial.id) { mutableStateOf("%.2f".format(initial.minProfitBrl).replace('.', ',')) }
+    var minFare by remember(initial.id) { mutableStateOf("%.2f".format(initial.minFareBrl).replace('.', ',')) }
+    var maxPickupKm by remember(initial.id) { mutableStateOf("%.1f".format(initial.maxPickupKm).replace('.', ',')) }
+    var maxPickupMin by remember(initial.id) { mutableStateOf(initial.maxPickupMinutes.toString()) }
+    var rating by remember(initial.id) { mutableStateOf("%.2f".format(initial.minPassengerRating).replace('.', ',')) }
+    var blockBad by remember(initial.id) { mutableStateOf(initial.blockBadNeighborhood) }
+    var blockUnknown by remember(initial.id) { mutableStateOf(initial.blockUnknownNeighborhood) }
+    var requireComplete by remember(initial.id) { mutableStateOf(initial.requireCompleteOfferData) }
+
+    fun emit() {
+        onRobotChange(
+            initial.copy(
+                enabled = enabled,
+                minPerKmBrl = minPerKm.replace(',', '.').toDoubleOrNull() ?: initial.minPerKmBrl,
+                minPerHourBrl = minPerHour.replace(',', '.').toDoubleOrNull() ?: initial.minPerHourBrl,
+                minProfitBrl = minProfit.replace(',', '.').toDoubleOrNull() ?: initial.minProfitBrl,
+                minFareBrl = minFare.replace(',', '.').toDoubleOrNull() ?: initial.minFareBrl,
+                maxPickupKm = maxPickupKm.replace(',', '.').toDoubleOrNull() ?: initial.maxPickupKm,
+                maxPickupMinutes = maxPickupMin.toIntOrNull() ?: initial.maxPickupMinutes,
+                minPassengerRating = rating.replace(',', '.').toDoubleOrNull() ?: initial.minPassengerRating,
+                blockBadNeighborhood = blockBad,
+                blockUnknownNeighborhood = blockUnknown,
+                requireCompleteOfferData = requireComplete
+            )
+        )
+    }
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = TextPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            Switch(
+                checked = enabled,
+                onCheckedChange = { enabled = it; emit() },
+                colors = SwitchDefaults.colors(checkedThumbColor = MidnightBg, checkedTrackColor = ProfitGreen),
+                modifier = Modifier.testTag("robot_rule_${initial.id}_enabled")
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = minPerKm, onValueChange = { minPerKm = it; emit() },
+                label = { Text("R$/km mínimo") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f).testTag("robot_rule_${initial.id}_per_km"),
+                colors = semaforoFieldColors()
+            )
+            OutlinedTextField(
+                value = minPerHour, onValueChange = { minPerHour = it; emit() },
+                label = { Text("Lucro/h mínimo") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f).testTag("robot_rule_${initial.id}_per_hour"),
+                colors = semaforoFieldColors()
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = minProfit, onValueChange = { minProfit = it; emit() },
+                label = { Text("Lucro mínimo/corrida") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f).testTag("robot_rule_${initial.id}_min_profit"),
+                colors = semaforoFieldColors()
+            )
+            OutlinedTextField(
+                value = minFare, onValueChange = { minFare = it; emit() },
+                label = { Text("Tarifa mínima (R$)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f).testTag("robot_rule_${initial.id}_min_fare"),
+                colors = semaforoFieldColors()
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = maxPickupKm, onValueChange = { maxPickupKm = it; emit() },
+                label = { Text("Embarque máx. (km)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.weight(1f).testTag("robot_rule_${initial.id}_max_pickup_km"),
+                colors = semaforoFieldColors()
+            )
+            OutlinedTextField(
+                value = maxPickupMin, onValueChange = { maxPickupMin = it.filter { ch -> ch.isDigit() }.take(2); emit() },
+                label = { Text("Embarque máx. (min)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f).testTag("robot_rule_${initial.id}_max_pickup_min"),
+                colors = semaforoFieldColors()
+            )
+        }
+        OutlinedTextField(
+            value = rating, onValueChange = { rating = it; emit() },
+            label = { Text("Nota mínima do passageiro") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth().testTag("robot_rule_${initial.id}_rating"),
+            colors = semaforoFieldColors()
+        )
+        CostToggleRow(
+            title = "Bloquear bairros RUIM",
+            checked = blockBad,
+            onCheckedChange = { blockBad = it; emit() }
+        )
+        CostToggleRow(
+            title = "Bloquear bairro não mapeado",
+            checked = blockUnknown,
+            onCheckedChange = { blockUnknown = it; emit() }
+        )
+        CostToggleRow(
+            title = "Exigir distância e tempo completos",
+            checked = requireComplete,
+            onCheckedChange = { requireComplete = it; emit() }
+        )
     }
 }

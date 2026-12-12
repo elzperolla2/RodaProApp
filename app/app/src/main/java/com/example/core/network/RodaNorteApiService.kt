@@ -41,7 +41,9 @@ data class ReportResponseDto(
     @Json(name = "blockCode") val blockCode: String? = null,
     @Json(name = "blockMessage") val blockMessage: String? = null,
     @Json(name = "forceUpdate") val forceUpdate: Boolean = false,
-    @Json(name = "robotEnabled") val robotEnabled: Boolean? = null
+    @Json(name = "robotEnabled") val robotEnabled: Boolean? = null,
+    /** Politica de captura do ADM (device_flags.diagnostic_on no painel). */
+    @Json(name = "screenCaptureAuthorized") val screenCaptureAuthorized: Boolean? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -68,7 +70,8 @@ data class DriverProfileDto(
     @Json(name = "subscriptionStatus") val subscriptionStatus: String? = null,
     @Json(name = "accountOrigin") val accountOrigin: String? = null,
     @Json(name = "role") val role: String? = "DRIVER",
-    @Json(name = "robotEnabled") val robotEnabled: Boolean? = true
+    @Json(name = "robotEnabled") val robotEnabled: Boolean? = true,
+    @Json(name = "screenCaptureAuthorized") val screenCaptureAuthorized: Boolean? = null
 )
 
 @JsonClass(generateAdapter = true)

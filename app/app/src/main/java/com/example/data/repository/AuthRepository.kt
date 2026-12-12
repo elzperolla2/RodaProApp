@@ -92,7 +92,8 @@ class AuthRepository(
     private val networkMonitor: NetworkMonitor,
     private val httpsClientFactory: HttpsClientFactory,
     private val attemptLimiter: AuthAttemptLimiter = AuthAttemptLimiter(),
-    private val deviceHwidProvider: () -> String = { "" }
+    private val deviceHwidProvider: () -> String = { "" },
+    private val overlayRobotConfigStore: com.example.data.local.OverlayRobotConfigStore? = null
 ) {
     val activeSessionFlow: Flow<AuthenticatedSession?> = sessionStore.activeSessionFlow
     val attemptStateFlow: Flow<AttemptLimitState> = sessionStore.attemptStateFlow
@@ -108,6 +109,17 @@ class AuthRepository(
 
     fun clearAccessBlock() {
         _accessBlockFlow.value = null
+    }
+
+    /**
+     * Aplica a politica de captura do ADM (painel: device_flags.diagnostic_on).
+     * Sem isto o gate local nascia false e so a tela ADM (endpoint inexistente)
+     * o ligava — robo travado para sempre. No dev a captura e sempre liberada.
+     */
+    private suspend fun applyCapturePolicy(authorized: Boolean?) {
+        val value = authorized ?: return
+        if (BuildConfig.DEV_BUILD) return
+        runCatching { overlayRobotConfigStore?.setAdminScreenCaptureAuthorized(value) }
     }
 
     /**
@@ -413,6 +425,7 @@ class AuthRepository(
             driver = profile
         )
         sessionStore.saveAuthenticatedSession(session)
+        applyCapturePolicy(body.driver.screenCaptureAuthorized)
         sessionStore.updateAttemptState(attemptLimiter.reset())
         clearAccessBlock()
         return AuthResult.Success(session)
@@ -829,6 +842,7 @@ class AuthRepository(
                 body?.robotEnabled?.let { enabled ->
                     runCatching { sessionStore.updateRobotEnabled(enabled) }
                 }
+                applyCapturePolicy(body?.screenCaptureAuthorized)
 
                 val rotated = body?.token
                 if (block == null && !rotated.isNullOrBlank()) {

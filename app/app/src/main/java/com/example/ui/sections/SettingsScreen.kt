@@ -227,6 +227,14 @@ fun SettingsScreen(
     var robotMinProfitDraft by remember(config.robotAcceptMinProfitBrl) {
         mutableStateOf("%.2f".format(config.robotAcceptMinProfitBrl).replace('.', ','))
     }
+    // Duas regras editaveis (Robo 1 curtas / Robo 2 longas): antes so o editor
+    // legado de uma regra existia e o Robo 2 nao podia ser ligado nem configurado.
+    var robotsDraft by remember(config.robots) {
+        val defaults = listOf(com.example.domain.rides.RobotConfig.shortRidesDefault(), com.example.domain.rides.RobotConfig.longRidesDefault())
+        mutableStateOf(defaults.mapIndexed { idx, def ->
+            config.robots.firstOrNull { it.id == def.id } ?: config.robots.getOrNull(idx) ?: def
+        })
+    }
     var selectedPlatformId by rememberSaveable {
         mutableStateOf(PlatformCatalog.allSpecs.firstOrNull()?.id.orEmpty())
     }
@@ -615,6 +623,35 @@ fun SettingsScreen(
 
             if (robotTab == 1) {
                 item {
+                    RodaNorteCard(modifier = Modifier.testTag("settings_two_robots_card")) {
+                        Text(
+                            "ROBÔS — 2 REGRAS",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = TextSecondary
+                        )
+                        Text(
+                            "Cada robô tem seus limites. Se qualquer robô habilitado aprovar a corrida, o aceite automático acontece. Salve no botão abaixo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        robotsDraft.forEachIndexed { idx, robot ->
+                            RobotRuleEditor(
+                                title = if (idx == 0) "Robô 1 — Corridas curtas" else "Robô 2 — Corridas longas",
+                                initial = robot,
+                                onRobotChange = { updated ->
+                                    robotsDraft = robotsDraft.map { if (it.id == updated.id) updated else it }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (idx == 0) Spacer(modifier = Modifier.height(16.dp))
+                        }
+                    }
+                }
+            }
+
+            if (robotTab == 1) {
+                item {
                     RodaNorteCard(modifier = Modifier.testTag("settings_robot_rules_card")) {
                         Text(
                             "FILTRO DE ACEITE DO ROBÔ",
@@ -867,6 +904,7 @@ fun SettingsScreen(
                         onClick = {
                                     onUpdateOverlayConfig { curr ->
                                         curr.copy(
+                                            robots = robotsDraft,
                                             robotBlockBadNeighborhood = blockBadNeighborhoodDraft,
                                             robotBlockUnknownNeighborhood = blockUnknownNeighborhoodDraft,
                                             robotRequireCompleteOfferData = requireCompleteDataDraft,

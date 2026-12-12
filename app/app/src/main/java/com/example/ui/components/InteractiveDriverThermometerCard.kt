@@ -336,11 +336,10 @@ fun InteractiveDriverThermometerCard(
                             text = mode.shortTitle,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                fontSize = 11.sp
+                                fontSize = 10.sp
                             ),
                             color = if (active) mode.accent else TextSecondary,
                             textAlign = TextAlign.Center,
-                            maxLines = 1,
                             modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp)
                         )
                     }

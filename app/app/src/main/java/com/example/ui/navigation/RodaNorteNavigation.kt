@@ -273,12 +273,13 @@ val rodaNorteTopLevelDestinations = listOf(
     )
 )
 
-// Barra inferior no celular (4 abas principais): Início, Corridas, Robô, Ajustes.
-// Métricas, Financeiro, Radar, Manutenção, Mural e Perfil ficam no menu da Home (rail no tablet).
+// Barra inferior no celular (5 abas): Início, Corridas, Robô, Métricas, Ajustes.
+// Financeiro, Radar, Manutenção, Mural e Perfil ficam no menu da Home (rail no tablet).
 val rodaNorteBottomBarDestinations = listOf(
     rodaNorteTopLevelDestinations[0], // Início
     rodaNorteTopLevelDestinations[1], // Corridas
     rodaNorteTopLevelDestinations[2], // Robô
+    rodaNorteTopLevelDestinations[4], // Métricas
     rodaNorteTopLevelDestinations[3]  // Ajustes
 )
 
@@ -737,7 +738,8 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onNavigateToPlatforms = { navigateToTopLevel(RodaNorteDestination.Settings) },
                                 onNavigateToRules = { navigateToTopLevel(RodaNorteDestination.Settings) },
                                 onNavigateToLog = { navigateToTopLevel(RodaNorteDestination.Settings) },
-                                onClearFeedback = sectionsViewModel::clearFeedback
+                                onClearFeedback = sectionsViewModel::clearFeedback,
+                                onBack = { navController.popBackStack() }
                             )
                         }
 
