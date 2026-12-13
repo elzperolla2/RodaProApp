@@ -137,6 +137,23 @@ class RideEvaluationClassificationTest {
     }
 
     @Test
+    fun `embarque nao lido nao rebaixa corrida excelente para media`() {
+        // Caso real: Rapidocar R$ 50,02, 16,4 km, embarque 0,0 km (não lido),
+        // score 94 e margem 74% aparecia MÉDIA só pela trava de dado incompleto.
+        val offer = ParsedRideOffer(
+            platform = RidePlatform.RAPIDOC,
+            fareBrl = 50.02,
+            pickupDistanceKm = 0.0,
+            tripDistanceKm = 16.4,
+            durationMinutes = 20,
+            originText = "Rua A",
+            destinationText = "Rua B"
+        )
+        val result = evaluate(offer)
+        assertTrue(result.semaphoreGrade >= SemaphoreGrade.OTIMA)
+    }
+
+    @Test
     fun `dados incompletos sao identificados e nao recebem nota alta`() {
         val offer = ParsedRideOffer(
             platform = RidePlatform.UBER,

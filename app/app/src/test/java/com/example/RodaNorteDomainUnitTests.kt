@@ -2091,7 +2091,7 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
-    fun `stored ride with zero pickup is incomplete and capped like the live offer`() {
+    fun `stored ride with zero pickup is not capped when trip distance exists`() {
         val engine = RideEvaluationEngine()
         val ride = com.example.data.local.RideEntity(
             driverId = "driver",
@@ -2107,9 +2107,11 @@ class RodaNorteDomainUnitTests {
             timestampMillis = 0L
         )
         val result = engine.classifyStoredRide(ride, RideEvaluationConfig())
+        // Embarque não lido (0) com viagem conhecida não rebaixa mais: era o
+        // caso da Rapidocar de R$ 50,02/3,05km marcada MÉDIA com score 94.
         assertTrue(
-            "Embarque 0 deve ser no máximo MÉDIA, igual à avaliação ao vivo",
-            result.grade.ordinal <= SemaphoreGrade.MEDIA.ordinal
+            "Embarque 0 com viagem conhecida não deve travar em MÉDIA",
+            result.grade.ordinal >= SemaphoreGrade.BOA.ordinal
         )
     }
 

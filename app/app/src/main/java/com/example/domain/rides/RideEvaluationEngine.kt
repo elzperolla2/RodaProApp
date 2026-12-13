@@ -915,8 +915,13 @@ class RideEvaluationEngine {
         // embarque estimado continua marcado, mas não impede uma oferta
         // excelente quando distância e tempo total são confiáveis.
         when (dataQuality) {
+            // INCOMPLETA só trava a nota quando falta a perna da VIAGEM ou o
+            // tempo. Embarque não lido (0,0 km — comum na Rapidocar) não rebaixa:
+            // a corrida de R$ 50,02 a R$ 3,05/km aparecia MÉDIA com score 94.
             EvaluationDataQuality.INCOMPLETA ->
-                finalGrade = worseGrade(finalGrade, SemaphoreGrade.MEDIA)
+                if ((safeKm - pickupKm) <= 0.0 || safeMinutes <= 0) {
+                    finalGrade = worseGrade(finalGrade, SemaphoreGrade.MEDIA)
+                }
             EvaluationDataQuality.ESTIMADA,
             EvaluationDataQuality.COMPLETA -> Unit
         }
