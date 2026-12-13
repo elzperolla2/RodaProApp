@@ -413,6 +413,9 @@ interface RodaNorteApiService {
     @GET("api/v1/app/latest")
     suspend fun getLatestRelease(): Response<AppReleaseDto>
 
+    @GET("api/v1/app/latest-dev")
+    suspend fun getLatestDevRelease(): Response<AppReleaseDto>
+
     @POST("api/v1/auth/password-recovery")
     suspend fun requestPasswordRecovery(
         @Body request: PasswordRecoveryRequestDto

@@ -236,5 +236,40 @@ object RobotRuntimeController {
         }
     }
 
+    /** Restaura o log salvo (DataStore) na abertura do app, se ainda vazio. */
+    fun restoreEvents(events: List<RobotCaptureEvent>) {
+        if (events.isEmpty()) return
+        val maxId = events.maxOf { it.id }
+        var cur = eventIdSeq.get()
+        while (maxId + 1 > cur && !eventIdSeq.compareAndSet(cur, maxId + 1)) {
+            cur = eventIdSeq.get()
+        }
+        _state.update { curr ->
+            if (curr.captureEvents.isNotEmpty()) {
+                curr
+            } else {
+                val restored = events.take(MAX_RING_EVENTS)
+                curr.copy(
+                    captureEvents = restored,
+                    totalOffersSeenToday = restored.count { it.action != "BLOQUEADA_GATE" },
+                    totalAutoAcceptedToday = restored.count { it.action == "AUTO_ACEITA" },
+                    totalBlockedByGatesToday = restored.count { it.action == "BLOQUEADA_GATE" }
+                )
+            }
+        }
+    }
+
+    /** Limpa o log visível (o histórico salvo é limpo pelo ViewModel). */
+    fun clearEvents() {
+        _state.update {
+            it.copy(
+                captureEvents = emptyList(),
+                totalOffersSeenToday = 0,
+                totalAutoAcceptedToday = 0,
+                totalBlockedByGatesToday = 0
+            )
+        }
+    }
+
     const val MAX_RING_EVENTS = 200
 }

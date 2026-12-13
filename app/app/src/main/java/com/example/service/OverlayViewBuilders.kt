@@ -108,7 +108,7 @@ internal object OverlayViewBuilders {
             SemaphoreGrade.MEDIA -> Color.parseColor("#FFB300")
             SemaphoreGrade.RUIM -> Color.parseColor("#FF5252")
         }
-        val bgColor = applyOpacity(Color.parseColor("#0D0F29"), spec.opacityPercent)
+        val bgColor = Color.parseColor("#0D0F29")
         val profitStr = if (spec.profitMode == ProfitDisplayMode.PERCENTAGE) {
             "${if (spec.marginPct >= 0) "+" else ""}${"%.0f".format(spec.marginPct)}%"
         } else {
@@ -348,7 +348,7 @@ internal object OverlayViewBuilders {
     ): BuiltOverlayViews {
         val goldAccent = Color.parseColor("#FFC800")
         val borderTint = if (spec.grade == SemaphoreGrade.RUIM || spec.grade == SemaphoreGrade.CATASTROFE) accentColor else goldAccent
-        val darkHudBg = applyOpacity(Color.parseColor("#0A0D22"), spec.opacityPercent)
+        val darkHudBg = Color.parseColor("#0A0D22")
         // Card um pouco mais compacto que o anterior, mantendo todos os
         // elementos do preview (selo, barras de retorno, rodapé e progresso).
         val root = createContainer(ctx, darkHudBg, borderTint, cornerDp = 20, padH = 12, padV = 10)

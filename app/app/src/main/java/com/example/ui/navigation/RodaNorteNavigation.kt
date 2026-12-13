@@ -739,7 +739,8 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onNavigateToRules = { navigateToTopLevel(RodaNorteDestination.Settings) },
                                 onNavigateToLog = { navigateToTopLevel(RodaNorteDestination.Settings) },
                                 onClearFeedback = sectionsViewModel::clearFeedback,
-                                onBack = { navController.popBackStack() }
+                                onBack = { navController.popBackStack() },
+                                onClearRobotLog = { sectionsViewModel.clearRobotLog() }
                             )
                         }
 

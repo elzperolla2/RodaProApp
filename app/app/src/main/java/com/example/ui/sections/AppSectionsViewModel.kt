@@ -64,7 +64,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -143,6 +145,21 @@ class AppSectionsViewModel(
     init {
         // Logos das plataformas: busca ao abrir a tela para refletir o painel.
         viewModelScope.launch { operationsRepository.refreshPlatformLogos() }
+        // Log avançado do robô persistente: restaura o salvo e grava cada mudança.
+        viewModelScope.launch {
+            runCatching { _robotRuntimeController.restoreEvents(operationsRepository.loadRobotLog()) }
+        }
+        viewModelScope.launch {
+            _robotRuntimeController.state
+                .map { it.captureEvents }
+                .distinctUntilChangedBy { events -> events.map { it.id } }
+                .collect { events -> runCatching { operationsRepository.saveRobotLog(events) } }
+        }
+    }
+
+    fun clearRobotLog() {
+        _robotRuntimeController.clearEvents()
+        viewModelScope.launch { runCatching { operationsRepository.saveRobotLog(emptyList()) } }
     }
 
     private val _selectedPeriod = MutableStateFlow(MetricsPeriod.DAILY)

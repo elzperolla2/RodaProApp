@@ -103,6 +103,8 @@ class OverlayRobotConfigStore(private val context: Context) {
         val MONITORED_PLATFORMS = stringPreferencesKey("monitored_platforms")
         /** Robôs configurados (JSON). Versão 3+. */
         val ROBOTS_JSON = stringPreferencesKey("robots_json")
+        /** Log avançado do robô (JSON, últimos 200 eventos). */
+        val ROBOT_LOG_JSON = stringPreferencesKey("robot_log_json")
     }
 
     private val backupMoshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
@@ -117,6 +119,11 @@ class OverlayRobotConfigStore(private val context: Context) {
         RobotConfig::class.java
     )
     private val robotConfigAdapter = backupMoshi.adapter<List<RobotConfig>>(robotConfigType)
+    private val robotLogType = Types.newParameterizedType(
+        List::class.java,
+        com.example.domain.rides.RobotCaptureEvent::class.java
+    )
+    private val robotLogAdapter = backupMoshi.adapter<List<com.example.domain.rides.RobotCaptureEvent>>(robotLogType)
 
     val configFlow: Flow<RideEvaluationConfig> = context.overlayRobotConfigStore.data.map { p ->
         val rawTargetKm = p[Keys.TARGET_PER_KM] ?: 2.20
@@ -204,6 +211,17 @@ class OverlayRobotConfigStore(private val context: Context) {
                 ?.toSet()
                 ?: emptySet()
         )
+    }
+
+    suspend fun loadRobotLog(): List<com.example.domain.rides.RobotCaptureEvent> =
+        context.overlayRobotConfigStore.data.first()[Keys.ROBOT_LOG_JSON]
+            ?.let { runCatching { robotLogAdapter.fromJson(it) }.getOrNull() }
+            ?: emptyList()
+
+    suspend fun saveRobotLog(events: List<com.example.domain.rides.RobotCaptureEvent>) {
+        context.overlayRobotConfigStore.edit { prefs ->
+            prefs[Keys.ROBOT_LOG_JSON] = robotLogAdapter.toJson(events.take(200))
+        }
     }
 
     /** Politica de captura vinda do painel (login/heartbeat): grava o gate local do robo. */

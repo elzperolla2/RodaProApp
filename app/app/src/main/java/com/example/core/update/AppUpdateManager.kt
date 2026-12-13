@@ -61,8 +61,8 @@ class AppUpdateManager(
     fun installedVersionName(): String = BuildConfig.VERSION_NAME
 
     suspend fun checkForUpdate(): AppUpdateStatus = withContext(Dispatchers.IO) {
-        // Build dev nao recebe OTA dos motoristas (applicationId diferente).
-        if (BuildConfig.DEV_BUILD) return@withContext AppUpdateStatus.UpToDate
+        // Dev consulta o canal DEV do painel; prod, o canal dos motoristas.
+        // (Builds dev antigas, antes do canal dev, nao se atualizam sozinhas.)
         val baseUrl = sessionStore.getConfiguredHttpsBaseUrl().trim()
         if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) {
             return@withContext AppUpdateStatus.Error(
@@ -71,7 +71,8 @@ class AppUpdateManager(
         }
 
         try {
-            val response = httpsClientFactory.createService(baseUrl).getLatestRelease()
+            val api = httpsClientFactory.createService(baseUrl)
+            val response = if (BuildConfig.DEV_BUILD) api.getLatestDevRelease() else api.getLatestRelease()
             if (!response.isSuccessful) {
                 return@withContext AppUpdateStatus.Error(
                     if (response.code() == 404) {

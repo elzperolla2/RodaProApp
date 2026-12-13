@@ -377,6 +377,18 @@ export function createDatabase(dbPath?: string): RodaDb {
       published_at TEXT NOT NULL
     );
 
+    -- Canal DEV (build do desenvolvedor): version é a mesma do prod, por isso
+    -- tabela separada (na mesma tabela o INSERT OR REPLACE apagaria a linha prod).
+    CREATE TABLE IF NOT EXISTS app_releases_dev (
+      version      INTEGER PRIMARY KEY,
+      file_name    TEXT NOT NULL,
+      size_bytes   INTEGER,
+      sha256       TEXT,
+      changelog    TEXT,
+      mandatory    INTEGER DEFAULT 0,
+      published_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS refresh_tokens (
       id         TEXT PRIMARY KEY,
       driver_id  TEXT NOT NULL REFERENCES drivers(id) ON DELETE CASCADE,

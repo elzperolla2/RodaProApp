@@ -205,6 +205,12 @@ class DriverOperationsRepository(
     fun observeOverlayRobotConfig(): Flow<RideEvaluationConfig> =
         overlayRobotConfigStore.configFlow
 
+    suspend fun loadRobotLog(): List<com.example.domain.rides.RobotCaptureEvent> =
+        overlayRobotConfigStore.loadRobotLog()
+
+    suspend fun saveRobotLog(events: List<com.example.domain.rides.RobotCaptureEvent>) =
+        overlayRobotConfigStore.saveRobotLog(events)
+
     fun observeVehicleProfile(driverId: String): Flow<VehicleProfileEntity?> =
         vehicleProfileDao.observeVehicleProfile(driverId)
 

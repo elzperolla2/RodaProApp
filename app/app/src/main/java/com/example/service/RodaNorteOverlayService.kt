@@ -701,7 +701,9 @@ class RodaNorteOverlayService : Service() {
         root.scaleX = 0.94f
         root.scaleY = 0.94f
         root.animate()
-            .alpha(1f)
+            // Opacidade do slider vale de verdade (antes sempre 1f): o fundo
+            // dos builders agora é sólido e quem manda é o alpha da janela.
+            .alpha(spec.opacityPercent.coerceIn(65, 100) / 100f)
             .translationY(0f)
             .scaleX(1f)
             .scaleY(1f)

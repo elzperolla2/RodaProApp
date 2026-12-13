@@ -49,7 +49,8 @@ APK: `app\app\build\outputs\apk\debug\app-debug.apk`.
   `master@rodanorte.dev` na aba Motorista, senha `RodaNorte@2026`), sessão sem expiração;
   quando o túnel volta, o master troca a sessão local pelo token real e sincroniza as
   pendências sozinho. Release em `...\dev\release\app-dev-release.apk` — **nunca publicar no
-  canal dos motoristas** (`app_releases`).
+  canal dos motoristas**: o dev tem canal próprio (`/api/v1/app/latest-dev`, tabela
+  `app_releases_dev`, arquivos `RodaNorte-DEV-*.apk`) e o `latest`/`latest.apk` ignora esses arquivos.
 
 ### Emulador de referência
 

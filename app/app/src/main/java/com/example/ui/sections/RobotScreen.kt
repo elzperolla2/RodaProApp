@@ -38,6 +38,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import android.content.Intent
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -131,7 +132,8 @@ fun RobotScreen(
     onNavigateToRules: () -> Unit,
     onNavigateToLog: () -> Unit,
     onClearFeedback: () -> Unit,
-    onBack: () -> Unit = {}
+    onBack: () -> Unit = {},
+    onClearRobotLog: () -> Unit = {}
 ) {
     val context = LocalContext.current
 
@@ -291,7 +293,8 @@ fun RobotScreen(
                     item {
                         LogTabContent(
                             runtime = runtime,
-                            onNavigateToLog = onNavigateToLog
+                            onNavigateToLog = onNavigateToLog,
+                            onClearLog = onClearRobotLog
                         )
                     }
                 }
@@ -672,10 +675,25 @@ private fun RulesTabContent(
 @Composable
 private fun LogTabContent(
     runtime: RobotRuntimeState,
-    onNavigateToLog: () -> Unit
+    onNavigateToLog: () -> Unit,
+    onClearLog: () -> Unit
 ) {
+    val context = LocalContext.current
+    var filter by remember { mutableStateOf(0) }
+    val events = runtime.captureEvents
+    val filtered = when (filter) {
+        1 -> events.filter { it.action == "AUTO_ACEITA" || it.action == "ACEITE_CONFIRMADO" }
+        2 -> events.filter {
+            !it.action.startsWith("BLOQUEADA") && it.action != "AUTO_ACEITA" && it.action != "ACEITE_CONFIRMADO"
+        }
+        3 -> events.filter {
+            it.action.startsWith("BLOQUEADA") || it.action.startsWith("FALHA") || it.action == "PERDIDA"
+        }
+        else -> events
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (runtime.captureEvents.isEmpty()) {
+        if (events.isEmpty()) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = CardNavy,
@@ -694,7 +712,7 @@ private fun LogTabContent(
                         color = TextPrimary
                     )
                     Text(
-                        text = "É assim que a tela fica antes da primeira oferta do dia. Nada de tela em branco sem explicação.",
+                        text = "? assim que a tela fica antes da primeira oferta do dia. O log fica salvo e continua aqui ao reabrir o app.",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextMuted,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center
@@ -702,70 +720,70 @@ private fun LogTabContent(
                 }
             }
         } else {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = CardNavy,
-                border = BorderStroke(1.dp, BorderNavy),
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                    runtime.captureEvents.take(10).forEachIndexed { index, ev ->
-                        val evColor = when (ev.action) {
-                            "AUTO_ACEITA" -> ProfitGreen
-                            "BLOQUEADA_GATE", "BLOQUEADA_HARDLOCK", "BLOQUEADA_ADMIN" -> AlertRed
-                            else -> RodaYellow
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (index > 0) {
-                                androidx.compose.material3.Divider(
-                                    color = BorderNavy.copy(alpha = 0.5f),
-                                    thickness = 1.dp
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Column {
-                                    Text(
-                                        text = ev.action,
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = evColor
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = ev.reason,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondary,
-                                        maxLines = 2
-                                    )
-                                }
-                                Text(
-                                    text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ev.timestampMillis)),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextMuted
-                                )
-                            }
-                        }
-                    }
+                val labels = listOf(
+                    "Todas (${events.size})",
+                    "Auto-aceites (${events.count { it.action == "AUTO_ACEITA" }})",
+                    "Rejeitadas",
+                    "Bloqueadas"
+                )
+                labels.forEachIndexed { idx, label ->
+                    FilterChip(
+                        selected = filter == idx,
+                        onClick = { filter = idx },
+                        label = { Text(label, maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = RodaYellow,
+                            selectedLabelColor = MidnightBg,
+                            containerColor = CardNavy,
+                            labelColor = TextSecondary
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
-        }
 
-        if (runtime.captureEvents.isEmpty()) {
+            RobotLogCard(filtered)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val text = filtered.take(100).joinToString("\n") { ev ->
+                            "${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(ev.timestampMillis))} " +
+                                "[${ev.platformName}] ${ev.action}: ${ev.reason}"
+                        }
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "RodaNorte ? log do rob?")
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        context.startActivity(Intent.createChooser(send, "Compartilhar log"))
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, BorderNavy),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Compartilhar", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = RodaYellow, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onClearLog,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, BorderNavy),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Limpar log", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = AlertRed, maxLines = 1)
+                }
+            }
+
             OutlinedButton(
                 onClick = onNavigateToLog,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .padding(top = 16.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, BorderNavy)
             ) {

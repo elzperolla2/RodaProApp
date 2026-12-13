@@ -1318,7 +1318,12 @@ class RideEvaluationEngine {
         if (effMinProfit > 0.0 && netProfit < effMinProfit) {
             return Triple(false, "[$ruleLabel] Recusada: lucro estimado (${"%.2f".format(netProfit)}) abaixo do mínimo por corrida (${"%.2f".format(effMinProfit)}).", robot.id)
         }
-        return Triple(true, "[$ruleLabel] Aprovada: ${grade.label}, R$/km ${"%.2f".format(grossPerKm)} (mín ${"%.2f".format(effMinPerKm)}), lucro/h ${"%.0f".format(netPerHour)} (mín ${"%.0f".format(effMinPerHour)}).", robot.id)
+        val pickupInfo = if (offer.pickupDistanceKm > 0.0) {
+            ", deslocamento ${"%.1f".format(offer.pickupDistanceKm)} km (máx ${"%.1f".format(effMaxPickupKm)})"
+        } else {
+            ""
+        }
+        return Triple(true, "[$ruleLabel] Aprovada: ${grade.label}, R$/km ${"%.2f".format(grossPerKm)} (mín ${"%.2f".format(effMinPerKm)}), lucro/h ${"%.0f".format(netPerHour)} (mín ${"%.0f".format(effMinPerHour)}), lucro R$ ${"%.2f".format(netProfit)} (mín ${"%.2f".format(effMinProfit)})$pickupInfo.", robot.id)
     }
 
     private fun evaluateAutoAccept(

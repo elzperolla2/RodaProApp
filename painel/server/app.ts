@@ -6644,7 +6644,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
 
   app.get('/api/v1/app/latest', v1Limiter, (_req, res) => {
     const latest = db
-      .prepare('SELECT * FROM app_releases ORDER BY version DESC LIMIT 1')
+      .prepare("SELECT * FROM app_releases WHERE file_name NOT LIKE 'RodaNorte-DEV-%' ORDER BY version DESC LIMIT 1")
       .get() as
       | {
           version: number;
@@ -6679,7 +6679,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
 
   app.get('/api/v1/app/latest.apk', v1Limiter, asyncHandler(async (_req, res) => {
     const latest = db
-      .prepare('SELECT file_name FROM app_releases ORDER BY version DESC LIMIT 1')
+      .prepare("SELECT file_name FROM app_releases WHERE file_name NOT LIKE 'RodaNorte-DEV-%' ORDER BY version DESC LIMIT 1")
       .get() as { file_name: string } | undefined;
     if (!latest) return res.status(404).json({ error: 'APK não encontrado.' });
 
@@ -6732,6 +6732,57 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       return res.status(500).json({ error: 'Falha ao obter o APK.' });
     }
   }));
+
+  // Canal DEV (build do desenvolvedor): releases com file_name RodaNorte-DEV-*.
+  // Separado do /latest dos motoristas — app dev nunca recebe APK prod e vice-versa.
+  app.get('/api/v1/app/latest-dev', v1Limiter, (_req, res) => {
+    const latest = db
+      .prepare('SELECT * FROM app_releases_dev ORDER BY version DESC LIMIT 1')
+      .get() as
+      | {
+          version: number;
+          file_name: string;
+          size_bytes: number;
+          sha256: string;
+          changelog: string;
+          mandatory: number;
+          published_at: string;
+        }
+      | undefined;
+
+    if (!latest) return res.status(404).json({ error: 'Nenhuma release DEV publicada.' });
+    res.json({
+      version: latest.version,
+      versionName:
+        inferVersionNameFromChangelog(latest.changelog) ??
+        formatAppVersion(latest.version),
+      fileName: latest.file_name,
+      sizeBytes: latest.size_bytes,
+      sha256: latest.sha256,
+      changelog: latest.changelog,
+      forceUpdate: Boolean(latest.mandatory),
+      downloadUrl: '/api/v1/app/latest-dev.apk',
+      publishedAt: latest.published_at,
+    });
+  });
+
+  app.get('/api/v1/app/latest-dev.apk', v1Limiter, (_req, res) => {
+    const latest = db
+      .prepare('SELECT file_name FROM app_releases_dev ORDER BY version DESC LIMIT 1')
+      .get() as { file_name: string } | undefined;
+    if (!latest) return res.status(404).json({ error: 'APK DEV não encontrado.' });
+
+    const resolved = path.resolve(UPLOADS_RELEASES_DIR, latest.file_name);
+    if (!resolved.startsWith(UPLOADS_RELEASES_DIR + path.sep) || !fs.existsSync(resolved)) {
+      return res.status(404).json({ error: 'Arquivo APK DEV não enviado para esta release.' });
+    }
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', `attachment; filename="${latest.file_name}"`);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    return res.sendFile(resolved);
+  });
 
   // =========================================================================
   // Error handler genérico (ultimo recurso): nunca vaza stack traces internos
