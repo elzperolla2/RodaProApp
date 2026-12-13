@@ -6784,6 +6784,10 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     return res.sendFile(resolved);
   });
 
+  // Atalhos fáceis de compartilhar/atualizar pelo navegador (WhatsApp etc.).
+  app.get('/atualizar', (_req, res) => res.redirect(302, '/api/v1/app/latest.apk'));
+  app.get('/atualizar-dev', (_req, res) => res.redirect(302, '/api/v1/app/latest-dev.apk'));
+
   // =========================================================================
   // Error handler genérico (ultimo recurso): nunca vaza stack traces internos
   // nem detalhes do banco para o cliente.
