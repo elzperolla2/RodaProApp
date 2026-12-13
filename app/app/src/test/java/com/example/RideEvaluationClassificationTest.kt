@@ -118,6 +118,25 @@ class RideEvaluationClassificationTest {
     }
 
     @Test
+    fun `embarque muito distante nao derruba corrida excelente para ruim`() {
+        // Caso real: R$ 54,30 a R$ 5,43/km com embarque longo aparecia RUIM 91.
+        // Embarque distante rebaixa no máximo para MÉDIA; quem barra é a regra do robô.
+        val result = evaluate(offerAt(3.50, totalKm = 10.0, pickupKm = 6.0))
+        assertEquals(SemaphoreGrade.MEDIA, result.semaphoreGrade)
+    }
+
+    @Test
+    fun `corrida curta com lucro abaixo do minimo mas por hora alto nao vira media`() {
+        // Caso real: R$ 11,70 a R$ 4,45/km (lucro ~R$ 10) aparecia MÉDIA só pelo
+        // lucro absoluto abaixo do mínimo, mesmo com ganho/hora altíssimo.
+        val result = evaluate(
+            offerAt(4.45, totalKm = 2.63, pickupKm = 0.9),
+            config = RideEvaluationConfig(minProfitPerRideBrl = 15.0)
+        )
+        assertTrue(result.semaphoreGrade >= SemaphoreGrade.BOA)
+    }
+
+    @Test
     fun `dados incompletos sao identificados e nao recebem nota alta`() {
         val offer = ParsedRideOffer(
             platform = RidePlatform.UBER,

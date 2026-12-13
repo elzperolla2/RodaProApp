@@ -876,9 +876,11 @@ class RideEvaluationEngine {
         var finalGrade = worseGrade(scoreGrade, grossCap)
 
         // Trava 2 (não desativável): prejuízo nunca pode ser BOA/ÓTIMA.
+        // Lucro absoluto abaixo do mínimo só rebaixa se o ganho/hora também
+        // estiver abaixo da meta — corrida curta com R$/h alto é boa.
         val profitCap = when {
             netProfitBrl <= 0.0 -> SemaphoreGrade.RUIM
-            netProfitBrl < config.minProfitPerRideBrl -> SemaphoreGrade.MEDIA
+            netProfitBrl < config.minProfitPerRideBrl && netPerHour < targetHour -> SemaphoreGrade.MEDIA
             else -> SemaphoreGrade.EXTRAORDINARIA
         }
         finalGrade = worseGrade(finalGrade, profitCap)
@@ -891,12 +893,13 @@ class RideEvaluationEngine {
         }
         finalGrade = worseGrade(finalGrade, hourCap)
 
-        // Trava 4: embarque distante rebaixa, mesmo que o R$/km seja bom.
+        // Trava 4: embarque distante rebaixa para no máximo MÉDIA (nunca RUIM
+        // só pelo deslocamento — quem barra pelo limite é a regra do robô; a
+        // nota reflete se a corrida paga bem). Antes, pickup >1,5x o limite
+        // derrubava até corrida de R$ 5,43/km para RUIM.
         if (config.enforcePickupLimits) {
             val pickupCap = when {
-                maxPickupKm > 0.0 && pickupKm > maxPickupKm * 1.5 -> SemaphoreGrade.RUIM
                 maxPickupKm > 0.0 && pickupKm > maxPickupKm -> SemaphoreGrade.MEDIA
-                maxPickupMin > 0 && pickupMinutes > maxPickupMin * 1.5 -> SemaphoreGrade.RUIM
                 maxPickupMin > 0 && pickupMinutes > maxPickupMin -> SemaphoreGrade.MEDIA
                 else -> SemaphoreGrade.EXTRAORDINARIA
             }
@@ -1123,7 +1126,7 @@ class RideEvaluationEngine {
         }
         val profitCap = when {
             netProfit <= 0.0 -> SemaphoreGrade.RUIM
-            netProfit < config.minProfitPerRideBrl -> SemaphoreGrade.MEDIA
+            netProfit < config.minProfitPerRideBrl && perHour < config.targetPerHourBrl -> SemaphoreGrade.MEDIA
             else -> SemaphoreGrade.EXTRAORDINARIA
         }
         return worseGrade(worseGrade(base, grossCap), profitCap)

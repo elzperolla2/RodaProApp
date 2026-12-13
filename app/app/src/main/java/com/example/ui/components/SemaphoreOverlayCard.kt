@@ -380,16 +380,16 @@ private fun CompactAnimatedOverlay(
                             text = RodaFormatters.brl(fareBrl),
                             style = MaterialTheme.typography.headlineMedium.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 27.sp
+                                fontSize = 23.sp
                             ),
                             color = accent,
                             maxLines = 1
                         )
                         Text(
                             text = "R$ ${"%.2f".format(evaluation.earningsPerKm).replace('.', ',')}/km • R$ ${"%.0f".format(evaluation.earningsPerHour)}/h",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = TextPrimary,
-                            maxLines = 1
+                            maxLines = 2
                         )
                     }
 
@@ -398,8 +398,9 @@ private fun CompactAnimatedOverlay(
                             Text("Lucro", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                             Text(
                                 text = profitText,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                color = if (evaluation.estimatedNetProfitBrl >= 0.0) ProfitGreen else AlertRed
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                color = if (evaluation.estimatedNetProfitBrl >= 0.0) ProfitGreen else AlertRed,
+                                maxLines = 1
                             )
                         }
                         if (onDismiss != null) {

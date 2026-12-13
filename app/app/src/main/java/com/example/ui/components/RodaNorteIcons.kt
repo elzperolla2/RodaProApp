@@ -211,9 +211,11 @@ fun CompactOrbBeacon(
                 text = gradeLabel,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 11.sp
+                    fontSize = if (gradeLabel.length > 6) 9.sp else 11.sp
                 ),
                 color = accent,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.padding(top = 2.dp)
             )
         }

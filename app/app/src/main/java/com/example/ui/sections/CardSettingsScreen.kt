@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -357,16 +358,17 @@ private fun StickyPreviewSection(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Seletor Recusar / Atenção / Aceitar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Ver prévia como:",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = TextSecondary
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                 PreviewGrade.entries.forEach { pg ->
                     val selected = previewGrade == pg
                     val color = gradeColors[pg]!!
@@ -394,6 +396,7 @@ private fun StickyPreviewSection(
                             .height(36.dp)
                             .testTag("card_preview_grade_${pg.name.lowercase()}")
                     )
+                }
                 }
             }
 
@@ -490,27 +493,25 @@ private fun TabRowSection(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .height(52.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .clickable { onTabChange(tab) }
                         .testTag("card_tab_${tab.name.lowercase()}"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
                             imageVector = tab.icon,
                             contentDescription = null,
                             tint = tint,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = tab.label,
-                            style = MaterialTheme.typography.labelMedium.copy(
+                            style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
                             ),
                             color = tint,
@@ -703,7 +704,7 @@ private fun CardModelSelector(
                         border = BorderStroke(1.5.dp, if (selected) CardAccent else CardCardBorder),
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable { onUpdate { it.copy(overlayStyle = style) } }
                             .testTag("card_model_${style.name.lowercase()}")
@@ -729,7 +730,7 @@ private fun CardModelSelector(
                                     text = style.subtitle,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (selected) CardAccent.copy(alpha = 0.8f) else TextMuted,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     textAlign = TextAlign.Center
                                 )
@@ -758,37 +759,33 @@ private fun CardSlider(
     testTag: String
 ) {
     val displayValue = "$value$unit"
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextPrimary,
-            modifier = Modifier.weight(1f)
-        )
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextPrimary,
+                modifier = Modifier.weight(1f)
+            )
             if (showValue) {
                 Text(
                     text = displayValue,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = CardAccent,
-                    modifier = Modifier.width(56.dp).padding(end = 8.dp)
+                    color = CardAccent
                 )
             }
-            Slider(
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag(testTag)
-                    .fillMaxWidth(),
+        }
+        Slider(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(testTag),
                 value = (value - min).toFloat(),
                 onValueChange = { f ->
-                    val stepped = min + (Math.round(f / step) * step).coerceIn(min, max)
+                    val stepped = (min + Math.round(f / step) * step).coerceIn(min, max)
                     onValueChange(stepped)
                 },
                 valueRange = 0f..(max - min).toFloat(),
@@ -798,8 +795,7 @@ private fun CardSlider(
                     activeTrackColor = CardAccent,
                     inactiveTrackColor = CardCardBorder.copy(alpha = 0.5f)
                 )
-            )
-        }
+        )
     }
 }
 
