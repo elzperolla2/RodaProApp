@@ -154,7 +154,7 @@ class OverlayRobotConfigStore(private val context: Context) {
             overlayOpacityPercent = (p[Keys.OVERLAY_OPACITY_PERCENT] ?: 94).coerceIn(65, 100),
             overlayPositionXPercent = (p[Keys.OVERLAY_POS_X] ?: 50).coerceIn(0, 100),
             overlayPositionYPercent = (p[Keys.OVERLAY_POS_Y] ?: 14).coerceIn(0, 100),
-            overlayScalePercent = (p[Keys.OVERLAY_SCALE_PERCENT] ?: 100).coerceIn(60, 110),
+            overlayScalePercent = (p[Keys.OVERLAY_SCALE_PERCENT] ?: 100).coerceIn(40, 110),
             overlayShowPerKm = p[Keys.OVERLAY_SHOW_PER_KM] ?: true,
             overlayShowPerHour = p[Keys.OVERLAY_SHOW_PER_HOUR] ?: true,
             overlayShowProfit = p[Keys.OVERLAY_SHOW_PROFIT] ?: true,
@@ -220,7 +220,9 @@ class OverlayRobotConfigStore(private val context: Context) {
 
     suspend fun saveRobotLog(events: List<com.example.domain.rides.RobotCaptureEvent>) {
         context.overlayRobotConfigStore.edit { prefs ->
-            prefs[Keys.ROBOT_LOG_JSON] = robotLogAdapter.toJson(events.take(200))
+            prefs[Keys.ROBOT_LOG_JSON] = robotLogAdapter.toJson(
+                events.take(com.example.domain.rides.RobotRuntimeController.MAX_RING_EVENTS)
+            )
         }
     }
 
@@ -299,7 +301,7 @@ class OverlayRobotConfigStore(private val context: Context) {
             p[Keys.OVERLAY_OPACITY_PERCENT] = next.overlayOpacityPercent.coerceIn(65, 100)
             p[Keys.OVERLAY_POS_X] = next.overlayPositionXPercent.coerceIn(0, 100)
             p[Keys.OVERLAY_POS_Y] = next.overlayPositionYPercent.coerceIn(0, 100)
-            p[Keys.OVERLAY_SCALE_PERCENT] = next.overlayScalePercent.coerceIn(60, 110)
+            p[Keys.OVERLAY_SCALE_PERCENT] = next.overlayScalePercent.coerceIn(40, 110)
             p[Keys.OVERLAY_SHOW_PER_KM] = next.overlayShowPerKm
             p[Keys.OVERLAY_SHOW_PER_HOUR] = next.overlayShowPerHour
             p[Keys.OVERLAY_SHOW_PROFIT] = next.overlayShowProfit

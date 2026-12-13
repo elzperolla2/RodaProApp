@@ -588,7 +588,7 @@ class RodaNorteOverlayService : Service() {
         // elementos cabem) e o ajuste de tamanho reduz o card inteiro de forma
         // proporcional, como um zoom. Assim nenhum texto é reflowado, cortado
         // ou escondido: letras e elementos continuam presentes em qualquer %.
-        val requestedScale = spec.scalePercent.coerceIn(60, 110) / 100f
+        val requestedScale = spec.scalePercent.coerceIn(40, 110) / 100f
         val naturalWidthPx = dp(built.widthDp)
             .coerceAtMost((dm.widthPixels - dp(4)).coerceAtLeast(dp(160)))
         val maxScale = (dm.widthPixels - dp(4)).toFloat() / naturalWidthPx.toFloat()

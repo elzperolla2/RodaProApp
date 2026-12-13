@@ -271,5 +271,5 @@ object RobotRuntimeController {
         }
     }
 
-    const val MAX_RING_EVENTS = 200
+    const val MAX_RING_EVENTS = 250
 }

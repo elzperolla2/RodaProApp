@@ -78,6 +78,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -355,7 +356,7 @@ private fun StickyPreviewSection(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Seletor Recusar / Atenção / Aceitar
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -545,7 +546,7 @@ private fun AparenciaTabContent(
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .background(CardScreenBg),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Modelo do cartão
         item { CardSectionTitle("MODELO DO CARTÃO") }
@@ -580,7 +581,7 @@ private fun AparenciaTabContent(
             CardSlider(
                 label = "Tamanho",
                 value = config.overlayScalePercent,
-                min = 60,
+                min = 40,
                 max = 110,
                 step = 5,
                 unit = "%",
@@ -882,7 +883,7 @@ private fun PosicaoTabContent(
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .background(CardScreenBg),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Presets rápidos
         item { CardSectionTitle("PRESETS RÁPIDOS") }
@@ -996,11 +997,20 @@ private fun CardDragArea(
     }
 
     var dragSize by remember { mutableStateOf(IntSize.Zero) }
+    // Arrasto por DELTA a partir da posição atual (sem o pulo de centralizar
+    // no dedo, que tornava o controle impossível).
+    val currentXState by rememberUpdatedState(currentX)
+    val currentYState by rememberUpdatedState(currentY)
+    var dragStartX by remember { mutableStateOf(0) }
+    var dragStartY by remember { mutableStateOf(0) }
+    var dragAccX by remember { mutableStateOf(0f) }
+    var dragAccY by remember { mutableStateOf(0f) }
+    val scaleFactor = config.overlayScalePercent.coerceIn(40, 110) / 100f
 
     fun updateFromOffset(offsetX: Float, offsetY: Float, widthPx: Int, heightPx: Int) {
         if (widthPx <= 0 || heightPx <= 0) return
-        val boxW = widthPx * overlayFractionW
-        val boxH = heightPx * overlayFractionH
+        val boxW = widthPx * overlayFractionW * scaleFactor
+        val boxH = heightPx * overlayFractionH * scaleFactor
         val availW = (widthPx - boxW).coerceAtLeast(1f)
         val availH = (heightPx - boxH).coerceAtLeast(1f)
         val xPct = (((offsetX - boxW / 2f) / availW) * 100f).roundToInt().coerceIn(0, 100)
@@ -1030,17 +1040,32 @@ private fun CardDragArea(
                     detectTapGestures { tap -> updateFromOffset(tap.x, tap.y, dragSize.width, dragSize.height) }
                 }
                 .pointerInput(config.overlayStyle) {
-                    detectDragGestures { change, _ ->
-                        change.consume()
-                        updateFromOffset(change.position.x, change.position.y, dragSize.width, dragSize.height)
-                    }
+                    detectDragGestures(
+                        onDragStart = {
+                            dragStartX = currentXState
+                            dragStartY = currentYState
+                            dragAccX = 0f
+                            dragAccY = 0f
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            if (dragSize.width <= 0 || dragSize.height <= 0) return@detectDragGestures
+                            dragAccX += dragAmount.x
+                            dragAccY += dragAmount.y
+                            val availW = (dragSize.width * (1f - overlayFractionW * scaleFactor)).coerceAtLeast(1f)
+                            val availH = (dragSize.height * (1f - overlayFractionH * scaleFactor)).coerceAtLeast(1f)
+                            val nx = (dragStartX + dragAccX / availW * 100f).roundToInt().coerceIn(0, 100)
+                            val ny = (dragStartY + dragAccY / availH * 100f).roundToInt().coerceIn(0, 100)
+                            onPositionChange(nx, ny)
+                        }
+                    )
                 }
                 .testTag("card_drag_area")
         ) {
             val padW = constraints.maxWidth.toFloat()
             val padH = constraints.maxHeight.toFloat()
-            val markerWPx = padW * overlayFractionW
-            val markerHPx = padH * overlayFractionH
+            val markerWPx = padW * overlayFractionW * scaleFactor
+            val markerHPx = padH * overlayFractionH * scaleFactor
             val availWPx = (padW - markerWPx).coerceAtLeast(0f)
             val availHPx = (padH - markerHPx).coerceAtLeast(0f)
             val xPx = ((currentX / 100f) * availWPx).roundToInt()
@@ -1229,7 +1254,7 @@ private fun ComportamentoTabContent(
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .background(CardScreenBg),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Duração do cartão
         item { CardSectionTitle("DURAÇÃO DO CARTÃO") }

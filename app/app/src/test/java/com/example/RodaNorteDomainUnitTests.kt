@@ -2194,7 +2194,7 @@ class RodaNorteDomainUnitTests {
         assertTrue(unlocked)
         assertFalse(controller.isBlockedByHardLock())
 
-        // Ring buffer caps at MAX_RING_EVENTS (200) entries
+        // Ring buffer caps at MAX_RING_EVENTS (250) entries
         repeat(com.example.domain.rides.RobotRuntimeController.MAX_RING_EVENTS + 20) { i ->
             controller.recordCapture("Uber", 15.0 + i, 5.0, 10, false, "MANUAL_DETECTADA", "Teste $i", nowMillis = 3_000L + i)
         }
