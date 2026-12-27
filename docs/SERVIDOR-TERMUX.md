@@ -44,5 +44,8 @@ Foram trazidos do servidor para o repositório, preservando o frontend
 
 O deploy envia só o runtime (`server.ts`, `server/`, `shared/`, `dist/`),
 sem tocar em `.env`, `data/`, `node_modules` nem no `package.json`
-mínimo do celular. O endereço do túnel fica em `servidor/.env.local`
-(fora do Git); hoje é um túnel Pinggy temporário. Meta: Tailscale.
+mínimo do celular. O caminho padrão é permanente via **Tailscale**
+(rede privada do Eliezer, J5 Pro pelo nome na tailnet, SSH na porta
+8022) — sem túnel temporário. Fallback, se o Tailscale cair:
+`RODANORTE_SSH_VIA=pinggy` com host/porta do túnel Pinggy em
+`servidor/.env.local` (fora do Git).
