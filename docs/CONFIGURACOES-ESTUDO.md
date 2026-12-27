@@ -7,6 +7,10 @@
 > combinado (implementar → testar → commit/PR/merge → deploy com backup →
 > publicar DEV → Eliezer testa → só com autorização publicar a final).
 >
+> **Especificação técnica detalhada** (estado atual medido componente a
+> componente + nova tela para programar):
+> [`CONFIGURACOES-ESPECIFICACAO-TECNICA.md`](CONFIGURACOES-ESPECIFICACAO-TECNICA.md).
+>
 > Base: código da `main` na versão 455 (3.7.31). Evidências citadas como
 > `arquivo:linha`, caminhos relativos a `app/app/src/main/java/com/example/`
 > salvo indicação contrária.
