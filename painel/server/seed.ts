@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import { calculateProfitability } from '../shared/rodapro.ts';
 import { generateLicenseKey } from './crypto.ts';
-import { RodaDb, saveOfferImageFile } from './db.ts';
+import { type RodaDb, saveOfferImageFile } from './db.ts';
+import { ensureCalibrationConfig } from './calibration.ts';
 
 function buildOfferSvgPrint(params: {
   platformName: string;
@@ -80,6 +81,10 @@ export function seedDatabaseIfEmpty(db: RodaDb, options?: { skipMediaFiles?: boo
       insertCfg.run(k, JSON.stringify(v), nowIso);
     }
   }
+
+  // Configuração v4 entra depois do teste de "base nova" acima, para não
+  // impedir o seed de demonstração em instalações realmente vazias.
+  ensureCalibrationConfig(db);
 
   // 3. Afiliados e Motoristas operacionais de Ji-Paraná / RO
   const driverCount = (db.prepare('SELECT COUNT(*) as c FROM drivers').get() as { c: number }).c;

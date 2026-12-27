@@ -45,3 +45,7 @@ desktop.ini
 tools/rea/
 tools/rea-targets/
 *.xapk
+
+# Muse / servidor Termux (local)
+servidor/.env.local
+painel-servidor/
