@@ -3746,17 +3746,25 @@ function requirePrintsEnabled(req: AppRequest, res: Response, next: NextFunction
     requireAdminPermission((r) => canAccessSection(r, 'app-config')),
     (_req, res) => {
       const config = getAppConfigMap(db);
+      const mapRelease = (release: { version: number; changelog: string | null }) => ({
+        ...release,
+        version_name:
+          inferVersionNameFromChangelog(release.changelog) ?? formatAppVersion(release.version),
+      });
       const releases = (
         db.prepare('SELECT * FROM app_releases ORDER BY version DESC').all() as Array<{
           version: number;
           changelog: string | null;
         }>
-      ).map((release) => ({
-        ...release,
-        version_name:
-          inferVersionNameFromChangelog(release.changelog) ?? formatAppVersion(release.version),
-      }));
-      res.json({ config, releases });
+      ).map(mapRelease);
+      // Canal DEV ao lado do final: o admin enxerga os dois aplicativos.
+      const devReleases = (
+        db.prepare('SELECT * FROM app_releases_dev ORDER BY version DESC').all() as Array<{
+          version: number;
+          changelog: string | null;
+        }>
+      ).map(mapRelease);
+      res.json({ config, releases, devReleases });
     }
   );
 
@@ -7310,6 +7318,77 @@ function requirePrintsEnabled(req: AppRequest, res: Response, next: NextFunction
   // Atalhos fáceis de compartilhar/atualizar pelo navegador (WhatsApp etc.).
   app.get('/atualizar', (_req, res) => res.redirect(302, '/api/v1/app/latest.apk'));
   app.get('/atualizar-dev', (_req, res) => res.redirect(302, '/api/v1/app/latest-dev.apk'));
+
+  // Os dois aplicativos lado a lado: DEV (teste) e final (motoristas).
+  // Regra de publicação: lança primeiro no DEV; o final só com autorização.
+  app.get('/apps', (_req, res) => {
+    type ReleaseRow = {
+      version: number;
+      file_name: string;
+      size_bytes: number;
+      sha256: string;
+      changelog: string;
+      published_at: string;
+    };
+    const latestOf = (table: string) =>
+      db.prepare(`SELECT * FROM ${table} ORDER BY version DESC LIMIT 1`).get() as
+        | ReleaseRow
+        | undefined;
+    const esc = (s: unknown) =>
+      String(s ?? '').replace(/[&<>"']/g, (c) =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string
+      );
+    const card = (
+      titulo: string,
+      subtitulo: string,
+      release: ReleaseRow | undefined,
+      downloadUrl: string,
+      cor: string
+    ) => {
+      const versao = release
+        ? esc(
+            inferVersionNameFromChangelog(release.changelog) ??
+              formatAppVersion(release.version)
+          )
+        : '—';
+      const tamanho = release?.size_bytes
+        ? `${(release.size_bytes / 1048576).toFixed(1).replace('.', ',')} MB`
+        : '—';
+      const data = release?.published_at
+        ? new Date(release.published_at).toLocaleString('pt-BR', {
+            timeZone: 'America/Boa_Vista',
+          })
+        : '—';
+      const botao = release
+        ? `<a href="${downloadUrl}?v=${release.version}" style="display:inline-block;margin-top:14px;padding:10px 18px;border-radius:10px;background:${cor};color:#fff;text-decoration:none;font-weight:600">Baixar APK ${versao}</a>`
+        : '<p style="color:#8b93b0">Nenhuma versão publicada neste canal.</p>';
+      return `<section style="flex:1;min-width:260px;background:#171a26;border:1px solid #262b3d;border-top:4px solid ${cor};border-radius:14px;padding:20px">
+        <h2 style="margin:0 0 4px;font-size:20px">${titulo}</h2>
+        <p style="margin:0 0 16px;color:#8b93b0;font-size:13px">${subtitulo}</p>
+        <p style="margin:4px 0"><strong>Versão:</strong> ${versao}${release ? ` (${release.version})` : ''}</p>
+        <p style="margin:4px 0"><strong>Tamanho:</strong> ${tamanho}</p>
+        <p style="margin:4px 0"><strong>Publicado em:</strong> ${esc(data)}</p>
+        ${botao}
+      </section>`;
+    };
+    const dev = latestOf('app_releases_dev');
+    const final = latestOf('app_releases');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(`<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aplicativos RodaNorte</title></head>
+<body style="margin:0;background:#0d0f17;color:#e8eaf2;font-family:system-ui,sans-serif">
+<main style="max-width:900px;margin:0 auto;padding:28px 18px">
+  <h1 style="font-size:26px;margin:0 0 6px">Aplicativos RodaNorte</h1>
+  <p style="color:#8b93b0;margin:0 0 22px">Toda atualização lança primeiro no DEV. A versão final, dos motoristas, só é publicada com autorização.</p>
+  <div style="display:flex;gap:16px;flex-wrap:wrap">
+    ${card('RodaNorte DEV', 'Canal de teste do desenvolvedor (/api/v1/app/latest-dev)', dev, '/api/v1/app/latest-dev.apk', '#7c3aed')}
+    ${card('RodaNorte final', 'Versão dos motoristas (/api/v1/app/latest)', final, '/api/v1/app/latest.apk', '#0ea371')}
+  </div>
+</main></body></html>`);
+  });
 
   // =========================================================================
   // v4 — catálogo dinâmico, política do robô, telemetria e Console ADM do app

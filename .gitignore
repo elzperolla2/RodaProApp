@@ -49,3 +49,6 @@ tools/rea-targets/
 # Muse / servidor Termux (local)
 servidor/.env.local
 painel-servidor/
+
+# APKs compilados localmente (publicar pelo painel, nao versionar)
+releases/
