@@ -9,21 +9,36 @@ ENV_FILE="$ROOT/servidor/.env.local"
 # shellcheck disable=SC1090
 [ -f "$ENV_FILE" ] && set -a && . "$ENV_FILE" && set +a
 
-HOST="${RODANORTE_SSH_HOST:-}"
-PORT="${RODANORTE_SSH_PORT:-8022}"
+# Caminho padrão permanente: Tailscale (rede privada do Eliezer), direto no
+# J5 Pro pelo nome na tailnet — sem túnel temporário que expira.
+# Fallback: RODANORTE_SSH_VIA=pinggy + RODANORTE_SSH_HOST/PORT em
+# servidor/.env.local (túnel aberto no Termux:
+# ssh -p 443 -R0:localhost:8022 tcp@a.pinggy.io).
+VIA="${RODANORTE_SSH_VIA:-tailscale}"
 USER_SSH="${RODANORTE_SSH_USER:-u0_a167}"
 KEY="${RODANORTE_SSH_KEY:-$HOME/.ssh/id_ed25519}"
-
-if [ -z "$HOST" ]; then
-  echo "Falta RODANORTE_SSH_HOST em servidor/.env.local" >&2
-  echo "Abra o túnel no Termux: ssh -p 443 -R0:localhost:8022 tcp@a.pinggy.io" >&2
-  exit 1
+if [ "$VIA" = "pinggy" ]; then
+  HOST="${RODANORTE_SSH_HOST:-}"
+  PORT="${RODANORTE_SSH_PORT:-8022}"
+  if [ -z "$HOST" ]; then
+    echo "Falta RODANORTE_SSH_HOST em servidor/.env.local (fallback pinggy)" >&2
+    exit 1
+  fi
+else
+  HOST="galaxy-j5-pro"
+  PORT="8022"
 fi
+export RODANORTE_SSH_VIA="$VIA" RODANORTE_SSH_HOST="$HOST" RODANORTE_SSH_PORT="$PORT"
 
-# A VM do Muse sai pela internet via proxy HTTP; SSH precisa de CONNECT.
+# A VM do Muse sai via proxy HTTP; SSH precisa de CONNECT. No Tailscale, a
+# porta do proxy é trocada para 3130, que seleciona a tailnet.
 PROXY_CMD=()
 if [ -n "${HTTPS_PROXY:-${https_proxy:-}}" ]; then
-  PROXY_HOSTPORT="$(python3 -c "import os,urllib.parse; u=urllib.parse.urlparse(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')); print(f'{u.hostname}:{u.port}')")"
+  if [ "$VIA" = "pinggy" ]; then
+    PROXY_HOSTPORT="$(python3 -c "import os,urllib.parse; u=urllib.parse.urlparse(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')); print(f'{u.hostname}:{u.port}')")"
+  else
+    PROXY_HOSTPORT="$(python3 -c "import os,urllib.parse; u=urllib.parse.urlparse(os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')); print(f'{u.hostname}:3130')")"
+  fi
   PROXY_CMD=(-o "ProxyCommand=nc -X connect -x $PROXY_HOSTPORT %h %p")
 fi
 
