@@ -46,6 +46,7 @@ export function AppConfigPage({
   });
 
   const [releases, setReleases] = useState<ReleaseRow[]>([]);
+  const [devReleases, setDevReleases] = useState<ReleaseRow[]>([]);
   const [releaseForm, setReleaseForm] = useState({
     version: '205',
     fileName: 'RodaNorte-205.apk',
@@ -74,6 +75,7 @@ export function AppConfigPage({
       const res = await apiFetch<{
         config: Record<string, unknown>;
         releases: ReleaseRow[];
+        devReleases?: ReleaseRow[];
       }>('/api/admin/config');
       const c = res.config;
       setCfg({
@@ -91,6 +93,7 @@ export function AppConfigPage({
         default_rh_min: Number(c.default_rh_min ?? 25.0),
       });
       setReleases(res.releases);
+      setDevReleases(res.devReleases ?? []);
       // Preenche o formulario com a proxima versao para nao republicar a mesma.
       const latest = res.releases.reduce<ReleaseRow | null>(
         (acc, rel) => (!acc || rel.version > acc.version ? rel : acc),
@@ -498,6 +501,64 @@ export function AppConfigPage({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Os dois aplicativos lado a lado: DEV (teste) e final (motoristas).
+          Regra: lança primeiro no DEV; o final só com autorização. */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {[
+          {
+            titulo: 'RodaNorte DEV',
+            subtitulo: 'Canal de teste do desenvolvedor',
+            canal: '/api/v1/app/latest-dev',
+            download: '/api/v1/app/latest-dev.apk',
+            cor: '#a78bfa',
+            rel: devReleases[0],
+          },
+          {
+            titulo: 'RodaNorte final',
+            subtitulo: 'Versão dos motoristas',
+            canal: '/api/v1/app/latest',
+            download: '/api/v1/app/latest.apk',
+            cor: '#25D366',
+            rel: releases[0],
+          },
+        ].map((app) => (
+          <div
+            key={app.titulo}
+            className="bg-[#141a2a] border border-[#232b42] rounded-xl p-5 space-y-2"
+            style={{ borderTop: `4px solid ${app.cor}` }}
+          >
+            <h3 className="text-base font-semibold text-[#e6ebff]">{app.titulo}</h3>
+            <p className="text-xs text-[#8b93b0]">
+              {app.subtitulo} · <span className="font-mono">{app.canal}</span>
+            </p>
+            {app.rel ? (
+              <>
+                <p className="text-sm text-[#e6ebff]">
+                  Versão{' '}
+                  <strong>
+                    {app.rel.version_name ?? formatAppVersion(app.rel.version)} ({app.rel.version})
+                  </strong>
+                </p>
+                <p className="text-xs text-[#8b93b0]">
+                  {(app.rel.size_bytes / 1048576).toFixed(1).replace('.', ',')} MB · publicado em{' '}
+                  {formatDateTimeRO(app.rel.published_at)}
+                </p>
+                <a
+                  href={`${app.download}?v=${app.rel.version}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold"
+                  style={{ borderColor: app.cor, color: app.cor }}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Baixar APK
+                </a>
+              </>
+            ) : (
+              <p className="text-xs text-[#8b93b0]">Nenhuma versão publicada neste canal.</p>
+            )}
+          </div>
+        ))}
       </div>
 
       {/* Releases OTA */}
