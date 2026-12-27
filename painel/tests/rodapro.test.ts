@@ -1344,6 +1344,17 @@ test('Prints das ofertas chegam ao painel ADM (upload do app + listagem + imagem
     assert.equal(activate.status, 200);
     const token = ((await activate.json()) as { token: string }).token;
 
+    // Servidor atual exige prints habilitados por motorista (prints_enabled).
+    db.prepare(
+      `INSERT INTO drivers (id, full_name, username, email, password_hash, prints_enabled, created_at)
+       VALUES ('drv-prints', 'Print Test', 'printtest', 'print@test.local', 'x', 1, datetime('now'))`
+    ).run();
+    db.prepare("UPDATE licenses SET driver_id = 'drv-prints'").run();
+    db.prepare(
+      `INSERT OR REPLACE INTO device_flags (hwid_hash, diagnostic_on, updated_at)
+       SELECT hwid_hash, 1, datetime('now') FROM devices`
+    ).run();
+
     // JPEG 1x1 real em base64.
     const tinyJpeg =
       '/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0a' +

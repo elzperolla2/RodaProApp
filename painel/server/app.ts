@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import express, { NextFunction, Request, Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import {
-  AdminRole,
+  type AdminRole,
   LICENSE_PLANS,
   calculateProfitability,
   canAccessSection,
@@ -18,8 +18,8 @@ import {
   ownsPackage,
 } from '../shared/rodapro.ts';
 import {
-  AdminSessionPayload,
-  AppTokenPayload,
+  type AdminSessionPayload,
+  type AppTokenPayload,
   generateLicenseKey,
   getEd25519Keys,
   hashPassword,
@@ -31,7 +31,7 @@ import {
   verifyPassword,
 } from './crypto.ts';
 import {
-  RodaDb,
+  type RodaDb,
   UPLOADS_OFFERS_DIR,
   UPLOADS_RELEASES_DIR,
   deleteOfferImageFile,
@@ -50,6 +50,20 @@ import {
   searchAddressDetailed,
 } from './geo.ts';
 import { extractOfferWithAi, NVIDIA_MODEL } from './nvidiaAi.ts';
+import { registerV4Routes } from './v4Routes.ts';
+import { isAdminAppToken, resolveRobotPolicy } from './robotPolicy.ts';
+import { listCatalogForApp, syncLegacyToCatalog } from './platformCatalog.ts';
+import { bumpPlatformsCatalogVersion } from './systemConfig.ts';
+import { detectRideAnomaly } from './rideAnomalyDetector.ts';
+import {
+  approvePlatformCandidate,
+  ignorePlatformCandidate,
+  listIgnoredPlatforms,
+  listPlatformCandidates,
+  recordPlatformCandidate,
+  restoreIgnoredPlatform,
+  saveCandidatePrint,
+} from './platformCandidates.ts';
 import {
   logError,
   logInfo,
@@ -357,7 +371,10 @@ export const notFoundHandler = (_req: Request, res: Response) => {
   res.status(404).json({ error: 'NOT_FOUND', message: 'Rota não encontrada.' });
 };
 
-export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
+export function createApp(
+  db: RodaDb,
+  options: { notFound?: boolean; fetchImpl?: typeof fetch; now?: () => number } = {}
+) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -598,8 +615,29 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     if (!session) {
       return res.status(401).json({ error: 'Sessão administrativa expirada ou ausente.' });
     }
-    req.admin = session;
-    tagRequestActor(res, { id: session.sub, name: session.username, role: session.role });
+    if (session.sub === 'env-super') {
+      if (!(process.env.ADMIN_PASSCODE || '').trim()) {
+        return res.status(401).json({ error: 'Sessão administrativa de ambiente não está mais ativa.' });
+      }
+      req.admin = session;
+      tagRequestActor(res, { id: session.sub, name: session.username, role: session.role });
+      return next();
+    }
+    // Revalida a identidade e o papel no banco a cada requisição: desativar ou
+    // rebaixar um admin invalida imediatamente cookies já emitidos.
+    const current = db
+      .prepare('SELECT id, username, role, active FROM admins WHERE id = ?')
+      .get(session.sub) as { id: string; username: string; role: AdminRole; active: number } | undefined;
+    if (!current || !current.active) {
+      return res.status(401).json({ error: 'Sessão administrativa revogada.' });
+    }
+    const fresh: AdminSessionPayload = {
+      ...session,
+      username: current.username,
+      role: current.role,
+    };
+    req.admin = fresh;
+    tagRequestActor(res, { id: fresh.sub, name: fresh.username, role: fresh.role });
     return next();
   }
 
@@ -632,6 +670,60 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     });
     return next();
   }
+
+  function hasDiagnosticConsent(hwid: string | undefined | null): boolean {
+    if (!hwid) return false;
+    const flags = db
+      .prepare('SELECT diagnostic_on FROM device_flags WHERE hwid_hash = ?')
+      .get(hwid) as { diagnostic_on: number } | undefined;
+    return flags?.diagnostic_on === 1;
+  }
+
+  // Prints/texto de tela só entram com opt-in explícito do ADM para o aparelho.
+  // Antes, só /api/v1/offer checava diagnostic_on; capturas, candidatos e logs
+  // de árvore aceitavam conteúdo sensível sem o consentimento.
+function requireDiagnosticConsent(req: AppRequest, res: Response, next: NextFunction) {
+    if (!hasDiagnosticConsent(req.appUser?.hwid)) {
+      return res.status(403).json({
+        error: 'DIAGNOSTIC_DISABLED',
+        message: 'Captura e diagnóstico não autorizados para este dispositivo.',
+      });
+    }
+  return next();
+}
+
+function isDriverPrintsEnabled(db: RodaDb, driverId: string | null | undefined): boolean {
+  if (!driverId) return false;
+  const row = db.prepare('SELECT prints_enabled FROM drivers WHERE id = ?').get(driverId) as
+    | { prints_enabled: number }
+    | undefined;
+  return Number(row?.prints_enabled) === 1;
+}
+
+/** Token de motorista usa o próprio id; tokens legados de licença resolvem o motorista vinculado. */
+function printsDriverIdForAppUser(db: RodaDb, appUser: AppTokenPayload | undefined): string | null {
+  if (!appUser) return null;
+  if (appUser.portalType === 'LICENSE') {
+    const licenseDriver = db.prepare('SELECT driver_id FROM licenses WHERE id = ?').get(appUser.sub) as { driver_id: string | null } | undefined;
+    return licenseDriver?.driver_id ?? null;
+  }
+  if (appUser.portalType !== 'DRIVER') return null;
+  const direct = db.prepare('SELECT id FROM drivers WHERE id = ?').get(appUser.sub) as { id: string } | undefined;
+  if (direct) return direct.id;
+  const linked = db.prepare('SELECT driver_id FROM licenses WHERE id = ?').get(appUser.sub) as { driver_id: string | null } | undefined;
+  return linked?.driver_id ?? null;
+}
+
+/** Novo gate por motorista (default false). Independe do diagnostic_on do aparelho. */
+function requirePrintsEnabled(req: AppRequest, res: Response, next: NextFunction) {
+  if (!isDriverPrintsEnabled(db, printsDriverIdForAppUser(db, req.appUser))) {
+    return res.status(403).json({
+      error: 'PRINTS_DISABLED',
+      message: 'Captura de prints das corridas não está habilitada para este motorista.',
+    });
+  }
+  return next();
+}
 
   // -------------------------------------------------------------------------
   // KILL-SWITCH: resolve se o app pode operar, consultando o banco a cada
@@ -703,12 +795,30 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
 
     if (payload.portalType === 'DRIVER') {
       const driver = db
-        .prepare('SELECT id, active, subscription_status FROM drivers WHERE id = ?')
+        .prepare('SELECT id, active, subscription_status, role FROM drivers WHERE id = ?')
         .get(payload.sub) as
-        | { id: string; active: number; subscription_status: string }
+        | { id: string; active: number; subscription_status: string; role: string }
         | undefined;
       if (!driver) {
         return { blocked: true, code: 'DRIVER_NOT_FOUND', message: 'Conta não encontrada.' };
+      }
+
+      // Master do painel (linha-espelho role='MASTER'): entra em qualquer
+      // aparelho, sem licença/vínculo; o kill-switch é o admin 'super' seguir
+      // ativo (ou o passcode de ambiente). Ver login master em /auth/login.
+      if (driver.role === 'MASTER') {
+        const admOk =
+          payload.sub === 'env-super'
+            ? Boolean((process.env.ADMIN_PASSCODE || '').trim())
+            : Boolean(
+                db
+                  .prepare("SELECT id FROM admins WHERE id = ? AND role IN ('super','admin') AND active = 1")
+                  .get(payload.sub)
+              );
+        if (!admOk) {
+          return { blocked: true, code: 'ACCOUNT_DISABLED', message: 'Conta master desativada.' };
+        }
+        return { blocked: false };
       }
 
       // Se o login foi feito com chave de licença (usuário + senha + key),
@@ -1047,6 +1157,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
           password_hash: string;
           role: AdminRole;
           active: number;
+          photo_b64?: string | null;
         }
       | undefined;
 
@@ -1211,7 +1322,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
                   COALESCE(SUM(gross_amount), 0) as gross_brl,
                   COALESCE(SUM(net_amount), 0) as net_brl
            FROM rides
-           WHERE captured_at >= ? AND COALESCE(status, 'aceita') = 'aceita'
+           WHERE captured_at >= ? AND COALESCE(status, 'aceita') = 'aceita' AND COALESCE(is_duplicate, 0) = 0
            GROUP BY substr(captured_at, 1, 10)
            ORDER BY day ASC`
         )
@@ -1247,7 +1358,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
                   COALESCE(SUM(gross_amount), 0) as totalGross,
                   COALESCE(SUM(distance_km), 0) as totalKm
            FROM rides
-           WHERE COALESCE(status, 'aceita') = 'aceita'`
+           WHERE COALESCE(status, 'aceita') = 'aceita' AND COALESCE(is_duplicate, 0) = 0`
         )
         .get() as { totalRides: number; totalGross: number; totalKm: number };
 
@@ -1285,7 +1396,8 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       const pageSize = queryInt(req.query.pageSize, 25, 1, 100);
       const offset = (page - 1) * pageSize;
 
-      const where: string[] = ['1=1'];
+      // role='MASTER' é a linha-espelho do admin master no app — não é motorista.
+      const where: string[] = ["COALESCE(d.role, 'DRIVER') != 'MASTER'"];
       const params: Array<string | number> = [];
 
       if (req.query.status && req.query.status !== 'all') {
@@ -1320,8 +1432,8 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
                   d.active, d.last_seen_at, d.created_at,
                   (SELECT COUNT(*) FROM devices dev WHERE dev.driver_id = d.id) as device_count,
                   (SELECT MAX(dev.online) FROM devices dev WHERE dev.driver_id = d.id) as any_online,
-                  (SELECT COUNT(*) FROM rides r WHERE r.driver_id = d.id AND COALESCE(r.status, 'aceita') = 'aceita') as ride_count,
-                  (SELECT COALESCE(SUM(r.net_amount), 0) FROM rides r WHERE r.driver_id = d.id AND COALESCE(r.status, 'aceita') = 'aceita') as total_net_brl
+                  (SELECT COUNT(*) FROM rides r WHERE r.driver_id = d.id AND COALESCE(r.status, 'aceita') = 'aceita' AND COALESCE(r.is_duplicate,0) = 0) as ride_count,
+                  (SELECT COALESCE(SUM(r.net_amount), 0) FROM rides r WHERE r.driver_id = d.id AND COALESCE(r.status, 'aceita') = 'aceita' AND COALESCE(r.is_duplicate,0) = 0) as total_net_brl
            FROM drivers d
            WHERE ${whereSql}
            ORDER BY d.created_at DESC
@@ -1349,6 +1461,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         .prepare(
           `SELECT id, full_name, username
              FROM drivers
+            WHERE COALESCE(role, 'DRIVER') != 'MASTER'
             ORDER BY full_name COLLATE NOCASE ASC`
         )
         .all();
@@ -1362,11 +1475,12 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     requireAdminPermission((r) => canAccessSection(r, 'drivers')),
     (req, res) => {
       const driverId = req.params.id;
+      // role='MASTER' é a linha-espelho do admin master — administrado só em admins.
       const driver = db
         .prepare(
           `SELECT id, full_name, username, email, phone, city, role, subscription_plan,
                   subscription_status, plan_expires_at, active, last_seen_at, created_at
-           FROM drivers WHERE id = ?`
+           FROM drivers WHERE id = ? AND COALESCE(role, 'DRIVER') != 'MASTER'`
         )
         .get(driverId);
 
@@ -1466,7 +1580,9 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     requireAdminPermission((r) => canAccessSection(r, 'drivers')),
     (req, res) => {
       const driverId = req.params.id;
-      const driver = db.prepare('SELECT id FROM drivers WHERE id = ?').get(driverId);
+      const driver = db
+        .prepare("SELECT id FROM drivers WHERE id = ? AND COALESCE(role, 'DRIVER') != 'MASTER'")
+        .get(driverId);
       if (!driver) return res.status(404).json({ error: 'Motorista não encontrado.' });
 
       const hasLinks = db
@@ -1501,7 +1617,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     (req: AdminRequest, res) => {
       const driverId = req.params.id;
       const driver = db
-        .prepare('SELECT id, full_name, username FROM drivers WHERE id = ?')
+        .prepare("SELECT id, full_name, username FROM drivers WHERE id = ? AND COALESCE(role, 'DRIVER') != 'MASTER'")
         .get(driverId) as { id: string; full_name: string; username: string } | undefined;
       if (!driver) return res.status(404).json({ error: 'Motorista não encontrado.' });
 
@@ -1652,7 +1768,9 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     requireAdminPermission(canEditDrivers),
     (req: AdminRequest, res) => {
       const id = req.params.id;
-      const existing = db.prepare('SELECT id FROM drivers WHERE id = ?').get(id);
+      const existing = db
+        .prepare("SELECT id FROM drivers WHERE id = ? AND COALESCE(role, 'DRIVER') != 'MASTER'")
+        .get(id);
       if (!existing) return res.status(404).json({ error: 'Motorista não encontrado.' });
 
       const fullName = req.body?.fullName ? String(req.body.fullName).trim() : undefined;
@@ -1696,7 +1814,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       }
       const id = req.params.id;
       const driver = db
-        .prepare('SELECT id, username, full_name FROM drivers WHERE id = ?')
+        .prepare("SELECT id, username, full_name FROM drivers WHERE id = ? AND COALESCE(role, 'DRIVER') != 'MASTER'")
         .get(id) as { id: string; username: string; full_name: string } | undefined;
       if (!driver) return res.status(404).json({ error: 'Motorista não encontrado.' });
 
@@ -1731,7 +1849,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     (req: AdminRequest, res) => {
       const id = req.params.id;
       const row = db
-        .prepare('SELECT id, active, subscription_status FROM drivers WHERE id = ?')
+        .prepare("SELECT id, active, subscription_status FROM drivers WHERE id = ? AND COALESCE(role, 'DRIVER') != 'MASTER'")
         .get(id) as { id: string; active: number; subscription_status: string } | undefined;
       if (!row) return res.status(404).json({ error: 'Motorista não encontrado.' });
 
@@ -1767,7 +1885,9 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       if (newPassword.length < 6) {
         return res.status(400).json({ error: 'A nova senha deve ter ao menos 6 caracteres.' });
       }
-      const existing = db.prepare('SELECT id FROM drivers WHERE id = ?').get(id);
+      const existing = db
+        .prepare("SELECT id FROM drivers WHERE id = ? AND COALESCE(role, 'DRIVER') != 'MASTER'")
+        .get(id);
       if (!existing) return res.status(404).json({ error: 'Motorista não encontrado.' });
 
       db.prepare('UPDATE drivers SET password_hash = ? WHERE id = ?').run(
@@ -2110,6 +2230,53 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     }
   );
 
+  // Liga/desliga o robô de uma licença já existente. O app resolve
+  // robotEnabled pelo heartbeat e, ao receber false, some com a aba Robô,
+  // com o atalho das Configurações e com a bolha/auto-aceite locais.
+  app.post(
+    '/api/admin/licenses/:id/robot-enabled',
+    requireAdmin,
+    verifyCsrf,
+    requireAdminPermission(canManageLicenses),
+    (req: AdminRequest, res) => {
+      const id = req.params.id;
+      if (typeof req.body?.enabled !== 'boolean') {
+        return res.status(400).json({ error: 'enabled booleano obrigatório.' });
+      }
+      const row = db
+        .prepare('SELECT id, key_prefix, robot_enabled, driver_id FROM licenses WHERE id = ?')
+        .get(id) as
+        | { id: string; key_prefix: string; robot_enabled: number | null; driver_id: string | null }
+        | undefined;
+      if (!row) return res.status(404).json({ error: 'Licença não encontrada.' });
+
+      const enabled = req.body.enabled ? 1 : 0;
+      const nowIso = new Date().toISOString();
+      db.prepare(
+        'UPDATE licenses SET robot_enabled = ?, updated_at = ? WHERE id = ?'
+      ).run(enabled, nowIso, id);
+
+      logAuditEvent(db, {
+        actorId: req.admin!.sub,
+        actorName: req.admin!.username,
+        actorRole: req.admin!.role,
+        action: enabled ? 'license.robot_enable' : 'license.robot_disable',
+        meta: {
+          licenseId: id,
+          keyPrefix: row.key_prefix,
+          driverId: row.driver_id,
+          robotEnabled: Boolean(enabled),
+        },
+      });
+
+      res.json({
+        ok: true,
+        robotEnabled: Boolean(enabled),
+        updatedAt: nowIso,
+      });
+    }
+  );
+
   app.post(
     '/api/admin/licenses/:id/extend',
     requireAdmin,
@@ -2296,9 +2463,13 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
   app.post(
     '/api/admin/licenses/trial',
     requireAdmin,
+    verifyCsrf,
     requireAdminPermission(canManageLicenses),
     (req: AdminRequest, res) => {
       const plan = String(req.body?.plan || 'trial');
+      if (!LICENSE_PLANS.some((p) => p.id === plan)) {
+        return res.status(400).json({ error: 'INVALID_PLAN', message: 'Plano de licença desconhecido.' });
+      }
       const durationDays = Number(req.body?.durationDays || 7);
       if (!Number.isFinite(durationDays) || durationDays < 1 || durationDays > 365) {
         return res.status(400).json({
@@ -2329,7 +2500,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       ).run(
         id,
         keyHash,
-        keySealed ? 1 : 0,
+        keySealed,
         keyPrefix,
         plan,
         durationDays,
@@ -2403,91 +2574,41 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     requireAdmin,
     requireAdminPermission((r) => canAccessSection(r, 'platforms') || canAccessSection(r, 'offers')),
     (_req, res) => {
-      const platforms = db.prepare('SELECT * FROM platforms').all() as Array<{
-        id: string;
-        name: string;
-        package_name: string;
-        keywords: string | null;
-        mode: 'auto' | 'manual';
-        active: number;
-      }>;
-
-      const rows = db
-        .prepare(
-          `SELECT c.package_name,
-                  COUNT(*) as offers_count,
-                  MAX(c.captured_at) as last_captured_at,
-                  (SELECT c2.id FROM platform_candidates c2 WHERE c2.package_name = c.package_name ORDER BY c2.captured_at DESC LIMIT 1) as latest_offer_id,
-                  (SELECT c2.app_label FROM platform_candidates c2 WHERE c2.package_name = c.package_name ORDER BY c2.captured_at DESC LIMIT 1) as sample_app_label,
-                  (SELECT c2.raw_text FROM platform_candidates c2 WHERE c2.package_name = c.package_name ORDER BY c2.captured_at DESC LIMIT 1) as sample_raw_text,
-                  (SELECT CASE WHEN c2.image_b64 IS NOT NULL AND c2.image_b64 != '' THEN 1 ELSE 0 END
-                     FROM platform_candidates c2 WHERE c2.package_name = c.package_name
-                    ORDER BY c2.captured_at DESC LIMIT 1) as has_image
-             FROM platform_candidates c
-            WHERE TRIM(c.package_name) != ''
-            GROUP BY c.package_name
-            ORDER BY last_captured_at DESC`
-        )
-        .all() as Array<{
-        package_name: string;
-        offers_count: number;
-        last_captured_at: string;
-        latest_offer_id: string | null;
-        sample_app_label: string | null;
-        sample_raw_text: string | null;
-        has_image: number;
-      }>;
-
-      const items = rows.map((row) => {
-        const pkg = row.package_name.trim();
-        const matched = platforms.find(
-          (p) =>
-            ownsPackage(pkg, {
-              id: p.id,
-              name: p.name,
-              package_name: p.package_name,
-              keywords: p.keywords,
-              mode: p.mode,
-              active: Boolean(p.active),
-            }).matched
-        );
-
-        const parts = pkg
-          .split('.')
-          .map((s) => s.toLowerCase())
-          .filter((s) => !['com', 'br', 'app', 'driver', 'taxi', 'prestador', 'drivermachine', 'startup', 'devbase'].includes(s));
-        const rawSlug = (parts[parts.length - 1] || pkg.split('.').pop() || 'nova-plataforma')
-          .replace(/[^a-z0-9-_]/g, '');
-        const cleanSampleName = (row.sample_app_label || '')
-          .replace(/\(não cadastrada\)/gi, '')
-          .trim();
-        const suggestedName =
-          cleanSampleName ||
-          (rawSlug ? rawSlug.charAt(0).toUpperCase() + rawSlug.slice(1) : pkg);
-        const kwTokens = Array.from(
-          new Set(
-            [rawSlug, ...parts.filter((p) => p.length >= 3)]
-              .filter((k) => k.length >= 3)
-          )
-        );
-
+      // Compatibilidade: o endpoint legado agora espelha a fila v5 de candidatas.
+      const list = listPlatformCandidates(db, { status: 'all', limit: 200 });
+      const registeredCatalog = db
+        .prepare('SELECT slug, display_name, package_name, is_active FROM platforms_catalog')
+        .all() as Array<{ slug: string; display_name: string; package_name: string; is_active: number }>;
+      const items = list.items.map((item) => {
+        const sample = (item.samplePayloadSanitized || {}) as Record<string, unknown>;
+        const pkg = String(item.package_name || '');
+        const parts = pkg.split('.').map((x) => x.toLowerCase()).filter((x) => !['com','br','app','driver','taxi','prestador','drivermachine','startup','devbase'].includes(x));
+        const rawSlug = (parts[parts.length - 1] || pkg.split('.').pop() || 'nova-plataforma').replace(/[^a-z0-9-_]/g, '');
+        const suggestedName = String(sample.appLabel || item.detected_app_name || rawSlug || pkg);
+        const kwTokens = Array.from(new Set([rawSlug, ...parts.filter((x) => x.length >= 3)].filter((x) => x.length >= 3)));
+        const matchedPlatform = registeredCatalog.find((c) => c.package_name.trim().toLowerCase() === pkg.trim().toLowerCase());
         return {
+          id: item.id,
           package_name: pkg,
-          offers_count: row.offers_count,
-          last_captured_at: row.last_captured_at,
-          latest_offer_id: row.latest_offer_id,
-          sample_platform_name: row.sample_app_label,
-          sample_raw_text: row.sample_raw_text,
-          has_image: Boolean(row.has_image),
-          registered: Boolean(matched),
-          matched_platform: matched ? { id: matched.id, name: matched.name, active: Boolean(matched.active) } : null,
+          offers_count: Number(item.occurrences || 0),
+          last_captured_at: item.last_seen_at,
+          latest_offer_id: null,
+          sample_platform_name: sample.appLabel || item.detected_app_name,
+          sample_raw_text: sample.screenSample || '',
+          has_image: false,
+          registered: Boolean(matchedPlatform),
+          matched_platform: matchedPlatform ? { id: matchedPlatform.slug, name: matchedPlatform.display_name, active: Boolean(matchedPlatform.is_active) } : null,
+          status: item.status,
+          ai_analysis: item.aiAnalysis,
+          ai_confidence: item.aiConfidence,
+          suggested_config: item.suggestedConfig,
+          has_analysis: Boolean(item.aiAnalysis),
           suggested_id: rawSlug || 'plataforma',
           suggested_name: suggestedName,
           suggested_keywords: kwTokens.join('|'),
         };
       });
-
-      res.json({ items });
+      res.json({ items, counts: list.counts });
     }
   );
 
@@ -2497,15 +2618,9 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     requireAdminPermission(
       (r) => canAccessSection(r, 'platforms') || canAccessSection(r, 'offers')
     ),
-    (req, res) => {
-      const row = db
-        .prepare('SELECT image_b64 FROM platform_candidates WHERE id = ?')
-        .get(req.params.id) as { image_b64: string | null } | undefined;
-      if (!row?.image_b64) return res.status(404).json({ error: 'Imagem não encontrada.' });
-      const buffer = Buffer.from(row.image_b64, 'base64');
-      res.setHeader('Content-Type', 'image/jpeg');
-      res.setHeader('Cache-Control', 'private, max-age=300');
-      return res.send(buffer);
+    (_req, res) => {
+      // Candidatas v5 guardam apenas amostra textual sanitizada (sem prints).
+      return res.status(404).json({ error: 'Imagem não armazenada para candidatas; consulte sample_payload_sanitized.' });
     }
   );
 
@@ -2571,6 +2686,8 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         nowIso,
         req.admin!.sub !== 'env-super' ? req.admin!.sub : null
       );
+      syncLegacyToCatalog(db, id);
+      bumpPlatformsCatalogVersion(db);
 
       logAuditEvent(db, {
         actorId: req.admin!.sub,
@@ -2598,6 +2715,8 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       if (!existing) return res.status(404).json({ error: 'Plataforma não encontrada.' });
 
       db.prepare('DELETE FROM platforms WHERE id = ?').run(id);
+      db.prepare('UPDATE platforms_catalog SET is_active = 0, updated_at_ms = ? WHERE slug = ?').run(Date.now(), id);
+      bumpPlatformsCatalogVersion(db);
       logAuditEvent(db, {
         actorId: req.admin!.sub,
         actorName: req.admin!.username,
@@ -2638,6 +2757,10 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         new Date().toISOString(),
         id
       );
+      db.prepare('UPDATE platforms_catalog SET logo_b64 = ?, updated_at_ms = ? WHERE slug = ?').run(clean, Date.now(), id);
+      // A logo é parte do catálogo dinâmico: sem bump de versão o app não
+      // baixava a nova imagem porque /api/config/platforms respondia upToDate.
+      bumpPlatformsCatalogVersion(db);
       logAuditEvent(db, {
         actorId: req.admin!.sub,
         actorName: req.admin!.username,
@@ -3222,7 +3345,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
                       COUNT(*) as vistas,
                       SUM(CASE WHEN COALESCE(status, 'aceita') = 'aceita' THEN 1 ELSE 0 END) as aceites
                FROM rides
-               WHERE driver_id = ?
+               WHERE driver_id = ? AND COALESCE(is_duplicate, 0) = 0
                GROUP BY lower(platform)`
             )
             .all(driverId) as Array<{ plat_name: string; vistas: number; aceites: number }>)
@@ -3262,11 +3385,11 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
                 ? `SELECT COALESCE(SUM(gross_amount), 0) as amountBrl,
                           COUNT(*) as ridesCount,
                           COALESCE(SUM(distance_km), 0) as distanceKm
-                   FROM rides WHERE driver_id = ? AND COALESCE(status, 'aceita') = 'aceita' AND captured_at >= ?`
+                   FROM rides WHERE driver_id = ? AND COALESCE(status, 'aceita') = 'aceita' AND COALESCE(is_duplicate, 0) = 0 AND captured_at >= ?`
                 : `SELECT COALESCE(SUM(gross_amount), 0) as amountBrl,
                           COUNT(*) as ridesCount,
                           COALESCE(SUM(distance_km), 0) as distanceKm
-                   FROM rides WHERE driver_id = ? AND COALESCE(status, 'aceita') = 'aceita'`
+                   FROM rides WHERE driver_id = ? AND COALESCE(status, 'aceita') = 'aceita' AND COALESCE(is_duplicate, 0) = 0`
             )
             .get(...(sinceIso ? [driverId, sinceIso] : [driverId])) as {
             amountBrl: number;
@@ -3302,7 +3425,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
               `SELECT COUNT(*) as ridesCount, COALESCE(SUM(gross_amount), 0) as amountBrl
                FROM rides
                WHERE driver_id = ? AND captured_at >= ? AND (? IS NULL OR captured_at <= ?)
-                 AND COALESCE(status, 'aceita') = 'aceita'`
+                 AND COALESCE(status, 'aceita') = 'aceita' AND COALESCE(is_duplicate, 0) = 0`
             )
             .get(driverId, startedAtStr, endedAtStr, endedAtStr) as {
             ridesCount: number;
@@ -3326,7 +3449,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
                     origin_text, destination_text, origin_neighborhood, destination_neighborhood,
                     COALESCE(status, 'aceita') as status, auto_accepted, captured_at
              FROM rides
-             WHERE driver_id = ? AND COALESCE(status, 'aceita') = 'aceita'
+             WHERE driver_id = ? AND COALESCE(status, 'aceita') = 'aceita' AND COALESCE(is_duplicate, 0) = 0
              ORDER BY captured_at DESC
              LIMIT 30`
           )
@@ -4382,6 +4505,156 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       });
     }
 
+    // ---------------------------------------------------------------------
+    // Master do painel: admin 'super' (ou passcode de ambiente admin/super)
+    // entra no app em qualquer celular só com usuário/senha — sem chave
+    // RA-... e sem vínculo de aparelho. Reaproveita as FKs atuais criando/
+    // atualizando uma linha-espelho em drivers (role='MASTER', id=id do
+    // admin); nenhum registro em devices é criado para o master.
+    // ---------------------------------------------------------------------
+    {
+      const requestedPortal = String(req.body?.portalType || '').trim().toUpperCase();
+      const masterRow = db
+        .prepare(
+          `SELECT id, username, email, password_hash, role FROM admins
+           WHERE (lower(username) = ? OR lower(email) = ?) AND role IN ('super','admin') AND active = 1`
+        )
+        .get(identifier, identifier) as
+        | { id: string; username: string; email: string | null; password_hash: string; role: string }
+        | undefined;
+      const envPasscode = (process.env.ADMIN_PASSCODE || '').trim();
+      // Mesma precedência do /api/admin/login: passcode de ambiente vence
+      // qualquer super homônimo no banco quando usuário é admin/super.
+      const isEnvMaster =
+        envPasscode.length > 0 &&
+        (identifier === 'admin' || identifier === 'super') &&
+        crypto.timingSafeEqual(
+          crypto.createHash('sha256').update(password).digest(),
+          crypto.createHash('sha256').update(envPasscode).digest()
+        );
+
+      const master = isEnvMaster
+        ? { id: 'env-super', username: identifier, email: null, password_hash: '', role: 'super' }
+        : masterRow
+          ? verifyPassword(password, masterRow.password_hash)
+            ? masterRow
+            : null
+          : undefined;
+
+      if (master === null) {
+        // Credencial master conhecida mas senha errada: nunca cai p/ motorista.
+        const remaining = recordAuthFailure(lockKey);
+        console.warn(
+          `[security] falha de login master user=${identifier} ip=${clientIp(req)} restam=${remaining}`
+        );
+        logAuditEvent(db, {
+          actorId: 'anonymous',
+          actorName: identifier,
+          actorRole: 'anonymous',
+          action: 'master.login_failed',
+          flag: 'SECURITY',
+          meta: { ip: clientIp(req), remaining },
+        });
+        return res.status(401).json({ error: 'Credenciais de motorista inválidas.' });
+      }
+
+      if (master) {
+        clearAuthFailures(lockKey);
+        const nowIso = new Date().toISOString();
+        const masterEmail = master.email || `master-${master.id}@rodanorte.local`;
+        const masterName = `${master.username} (Master)`;
+        try {
+          // Username interno estável/único por identidade: masters homônimos
+          // (ex.: env-super e o admin 'super' do banco) nunca disputam o mesmo
+          // username — sem apagar espelho alheio nem logout em cascata. O nome
+          // de exibição/resposta continua o do master. Motoristas reais
+          // (colisão de username/email) continuam protegidos pelo 409 abaixo.
+          const mirrorUsername = `master-${master.id}`;
+          db.prepare(
+            `INSERT INTO drivers (id, full_name, username, email, password_hash, role, subscription_plan, subscription_status, active, last_seen_at, created_at)
+             VALUES (?, ?, ?, ?, ?, 'MASTER', 'Master', 'Ativo', 1, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+               full_name = excluded.full_name,
+               username = excluded.username,
+               email = excluded.email,
+               password_hash = excluded.password_hash,
+               role = 'MASTER',
+               subscription_plan = 'Master',
+               subscription_status = 'Ativo',
+               active = 1,
+               last_seen_at = excluded.last_seen_at`
+          ).run(master.id, masterName, mirrorUsername, masterEmail, master.password_hash, nowIso, nowIso);
+        } catch (err) {
+          // Colisão de username/email com motorista real de outro id: não sequestra a conta.
+          console.warn(`[security] espelho master falhou user=${identifier}: ${String(err)}`);
+          return res.status(409).json({ error: 'Credencial master em conflito com um motorista. Renomeie um dos dois no painel.' });
+        }
+        db.prepare(
+          `INSERT INTO device_flags (hwid_hash, diagnostic_on, robot_auto_accept, robot_hard_locked, updated_at)
+           VALUES (?, 0, 1, 0, ?) ON CONFLICT(hwid_hash) DO NOTHING`
+        ).run(hwidHash, nowIso);
+
+        const accessToken = signAppTokenEd25519({ sub: master.id, hwid: hwidHash, portalType: 'DRIVER' });
+        const refreshRaw = crypto.randomBytes(32).toString('hex');
+        db.prepare(
+          `INSERT INTO refresh_tokens (id, driver_id, token_hash, hwid_hash, expires_at, revoked, created_at)
+           VALUES (?, ?, ?, ?, ?, 0, ?)`
+        ).run(
+          crypto.randomUUID(),
+          master.id,
+          sha256Hex(refreshRaw),
+          hwidHash,
+          new Date(Date.now() + 30 * 86400 * 1000).toISOString(),
+          nowIso
+        );
+        const captureFlag = db
+          .prepare('SELECT diagnostic_on FROM device_flags WHERE hwid_hash = ?')
+          .get(hwidHash) as { diagnostic_on: number } | undefined;
+        logAuditEvent(db, {
+          actorId: master.id,
+          actorName: master.username,
+          actorRole: 'super',
+          action: 'master.login_app',
+          flag: 'SECURITY',
+          meta: { ip: clientIp(req), hwidHash: hwidHash.slice(0, 12) },
+        });
+        const masterRobotPolicy = resolveRobotPolicy(db, {
+          driverId: master.id,
+          hwid: hwidHash,
+          isAdmin: true,
+        });
+        const appRole = requestedPortal === 'DRIVER' ? 'DRIVER' : 'ADMIN';
+        return res.json({
+          accessToken,
+          refreshToken: refreshRaw,
+          tokenType: 'Bearer',
+          expiresIn: 3600,
+          driver: {
+            id: master.id,
+            fullName: masterName,
+            username: master.username,
+            email: masterEmail,
+            phone: null,
+            city: 'Ji-Paraná - RO',
+            subscriptionPlan: 'Master',
+            subscriptionStatus: 'Ativo',
+            role: appRole,
+            robotEnabled: true,
+            robotUnlocked: true,
+            effectiveRobotDelayMs: 0,
+            screenCaptureAuthorized: Boolean(captureFlag?.diagnostic_on),
+            printsEnabled: false,
+          },
+          role: appRole === 'ADMIN' ? 'admin' : 'driver',
+          robotPolicy: masterRobotPolicy,
+          robotUnlocked: true,
+          effectiveRobotDelayMs: 0,
+          license: null,
+          printsEnabled: false,
+        });
+      }
+    }
+
     const driver = db
       .prepare(
         `SELECT id, full_name, username, email, phone, city, password_hash, role, subscription_plan, subscription_status, active
@@ -4486,6 +4759,28 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     let licensePlan: string | null = null;
     let licenseExpiryTs: number | null = null;
     let licenseRobotEnabled = true;
+
+    // Compatibilidade: aparelho já vinculado pode entrar sem reenviar a chave.
+    // Nesse caso recuperamos a licença ativa da conta para o token continuar
+    // sujeito ao kill-switch (keyPrefix) depois de refresh/heartbeat.
+    if (!licenseKeyRaw && deviceOwner?.driver_id === driver.id) {
+      const linkedLic = db
+        .prepare(
+          `SELECT key_prefix, plan, expiry_ts, robot_enabled FROM licenses
+            WHERE driver_id = ? AND revoked = 0 AND status != 'revoked'
+              AND (expiry_ts IS NULL OR expiry_ts >= ?)
+            ORDER BY created_at DESC LIMIT 1`
+        )
+        .get(driver.id, nowSec) as
+        | { key_prefix: string; plan: string; expiry_ts: number | null; robot_enabled: number | null }
+        | undefined;
+      if (linkedLic) {
+        licensePrefix = linkedLic.key_prefix;
+        licensePlan = linkedLic.plan;
+        licenseExpiryTs = linkedLic.expiry_ts;
+        licenseRobotEnabled = linkedLic.robot_enabled !== 0;
+      }
+    }
 
     if (licenseKeyRaw) {
       const norm = normalizeAndValidateLicense(licenseKeyRaw);
@@ -4614,6 +4909,12 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       .prepare('SELECT diagnostic_on FROM device_flags WHERE hwid_hash = ?')
       .get(hwidHash) as { diagnostic_on: number } | undefined;
 
+    const driverRobotPolicy = resolveRobotPolicy(db, {
+      driverId: driver.id,
+      hwid: hwidHash,
+      isAdmin: false,
+    });
+
     res.json({
       accessToken,
       refreshToken: refreshRaw,
@@ -4624,11 +4925,22 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         fullName: driver.full_name,
         username: driver.username,
         email: driver.email,
+        phone: driver.phone,
+        city: driver.city,
         subscriptionPlan: driver.subscription_plan,
         subscriptionStatus: driver.subscription_status,
+        role: 'DRIVER',
         robotEnabled: licenseRobotEnabled,
+        robotUnlocked: driverRobotPolicy.unlocked,
+        effectiveRobotDelayMs: driverRobotPolicy.effectiveRobotDelayMs,
         screenCaptureAuthorized: Boolean(captureFlag?.diagnostic_on),
+        printsEnabled: isDriverPrintsEnabled(db, driver.id),
       },
+      role: 'driver',
+      robotPolicy: driverRobotPolicy,
+      robotUnlocked: driverRobotPolicy.unlocked,
+      effectiveRobotDelayMs: driverRobotPolicy.effectiveRobotDelayMs,
+      printsEnabled: isDriverPrintsEnabled(db, driver.id),
       license: licensePrefix
         ? {
             keyPrefix: licensePrefix,
@@ -4679,6 +4991,54 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       });
     }
 
+    // Master (role='MASTER'): sem vínculo de aparelho — não checa outro
+    // device nem cadastra este; só exige o admin 'super' seguir ativo.
+    // Validação vem ANTES da rotação: uma recusa não pode revogar o token
+    // antigo nem deixar um refresh token órfão que nunca chegou ao cliente.
+    const refreshRole = db
+      .prepare('SELECT role FROM drivers WHERE id = ?')
+      .get(row.driver_id) as { role: string } | undefined;
+    const isMasterRefresh = refreshRole?.role === 'MASTER';
+    if (isMasterRefresh) {
+      const admOk =
+        row.driver_id === 'env-super'
+          ? Boolean((process.env.ADMIN_PASSCODE || '').trim())
+          : Boolean(
+              db
+                .prepare("SELECT id FROM admins WHERE id = ? AND role IN ('super','admin') AND active = 1")
+                .get(row.driver_id)
+            );
+      if (!admOk) {
+        return res.status(401).json({ error: 'Conta master desativada.' });
+      }
+    }
+
+    let refreshLicensePrefix: string | undefined;
+    if (!isMasterRefresh) {
+      // Valida o aparelho ANTES de revogar o refresh antigo: uma recusa não
+      // pode deixar o cliente sem token nem substituto.
+      const otherDevice = db
+        .prepare(
+          `SELECT hwid_hash FROM devices WHERE driver_id = ? AND hwid_hash != ? LIMIT 1`
+        )
+        .get(row.driver_id, hwidHash) as { hwid_hash: string } | undefined;
+      if (otherDevice) {
+        return res.status(403).json({
+          error: 'DEVICE_MISMATCH',
+          message: 'Esta conta já está vinculada a outro aparelho.',
+        });
+      }
+      const linkedLic = db
+        .prepare(
+          `SELECT key_prefix FROM licenses
+            WHERE driver_id = ? AND revoked = 0 AND status != 'revoked'
+              AND (expiry_ts IS NULL OR expiry_ts >= ?)
+            ORDER BY created_at DESC LIMIT 1`
+        )
+        .get(row.driver_id, Math.floor(Date.now() / 1000)) as { key_prefix: string } | undefined;
+      refreshLicensePrefix = linkedLic?.key_prefix;
+    }
+
     db.prepare('UPDATE refresh_tokens SET revoked = 1 WHERE id = ?').run(row.id);
 
     const newRefresh = crypto.randomBytes(32).toString('hex');
@@ -4695,31 +5055,27 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       nowIso
     );
 
-    // Confirma que o aparelho segue vinculado à conta no cadastro de devices.
-    const otherDevice = db
-      .prepare(
-        `SELECT hwid_hash FROM devices WHERE driver_id = ? AND hwid_hash != ? LIMIT 1`
-      )
-      .get(row.driver_id, hwidHash) as { hwid_hash: string } | undefined;
-    if (otherDevice) {
-      return res.status(403).json({
-        error: 'DEVICE_MISMATCH',
-        message: 'Esta conta já está vinculada a outro aparelho.',
-      });
+    if (!isMasterRefresh) {
+      db.prepare(
+        `INSERT INTO devices (id, driver_id, hwid_hash, last_seen_at, online, created_at)
+         VALUES (?, ?, ?, ?, 1, ?)
+         ON CONFLICT(hwid_hash) DO UPDATE SET driver_id = excluded.driver_id, last_seen_at = excluded.last_seen_at, online = 1`
+      ).run(crypto.randomUUID(), row.driver_id, hwidHash, nowIso, nowIso);
     }
-    db.prepare(
-      `INSERT INTO devices (id, driver_id, hwid_hash, last_seen_at, online, created_at)
-       VALUES (?, ?, ?, ?, 1, ?)
-       ON CONFLICT(hwid_hash) DO UPDATE SET driver_id = excluded.driver_id, last_seen_at = excluded.last_seen_at, online = 1`
-    ).run(crypto.randomUUID(), row.driver_id, hwidHash, nowIso, nowIso);
 
     const accessToken = signAppTokenEd25519({
       sub: row.driver_id,
       hwid: hwidHash,
       portalType: 'DRIVER',
+      keyPrefix: refreshLicensePrefix,
     });
 
-    res.json({ accessToken, refreshToken: newRefresh, expiresIn: 3600 });
+    res.json({
+      accessToken,
+      refreshToken: newRefresh,
+      expiresIn: 3600,
+      printsEnabled: isDriverPrintsEnabled(db, row.driver_id),
+    });
   });
 
   app.post('/api/v1/auth/logout', v1Limiter, (req, res) => {
@@ -4747,18 +5103,69 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
   app.get('/api/v1/driver/me', v1Limiter, requireAppToken, (req: AppRequest, res) => {
     const driver = db
       .prepare(
-        `SELECT id, full_name, username, email, phone, city, subscription_plan, subscription_status, plan_expires_at, active
+        `SELECT id, full_name, username, email, phone, city, subscription_plan, subscription_status, plan_expires_at, active, photo_b64
          FROM drivers WHERE id = ?`
       )
-      .get(req.appUser!.sub);
+      .get(req.appUser!.sub) as
+      | {
+          id: string;
+          full_name: string;
+          username: string;
+          email: string;
+          phone: string | null;
+          city: string | null;
+          subscription_plan: string;
+          subscription_status: string;
+          plan_expires_at: string | null;
+          active: number;
+          photo_b64?: string | null;
+        }
+      | undefined;
     if (!driver) return res.status(404).json({ error: 'Motorista não encontrado.' });
     const access = resolveAppAccess(req.appUser!);
+    const adminApp = isAdminAppToken(db, req.appUser);
+    const robotPolicy = resolveRobotPolicy(db, {
+      driverId: req.appUser!.sub,
+      hwid: req.appUser!.hwid,
+      isAdmin: adminApp,
+    });
     res.json({
       ...driver,
+      fullName: driver.full_name,
+      subscriptionPlan: driver.subscription_plan,
+      subscriptionStatus: driver.subscription_status,
+      planExpiresAt: driver.plan_expires_at,
+      role: adminApp ? 'ADMIN' : 'DRIVER',
+      printsEnabled: isDriverPrintsEnabled(db, printsDriverIdForAppUser(db, req.appUser)),
+      photoBase64: driver.photo_b64 ?? null,
+      robotUnlocked: robotPolicy.unlocked,
+      effectiveRobotDelayMs: robotPolicy.effectiveRobotDelayMs,
+      robotPolicy,
       blocked: access.blocked,
       blockCode: access.blocked ? access.code : null,
       blockMessage: access.blocked ? access.message : null,
     });
+  });
+
+  // v5.4: sincronização opcional da foto de perfil escolhida em Ajustes.
+  app.put('/api/v1/driver/photo', v1Limiter, requireAppToken, (req: AppRequest, res) => {
+    const rawInput = req.body?.photoBase64 ?? req.body?.photo_b64;
+    if (rawInput === null || rawInput === undefined || String(rawInput).trim() === '') {
+      return res.status(400).json({ error: 'PHOTO_REQUIRED', message: 'Envie photoBase64.' });
+    }
+    const raw = String(rawInput).trim().replace(/^data:image\/(?:png|jpe?g|webp);base64,/i, '').replace(/\s/g, '');
+    if (raw.length > 2_800_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) {
+      return res.status(400).json({ error: 'PHOTO_INVALID', message: 'Foto inválida: envie PNG, JPEG ou WEBP de até 2 MB.' });
+    }
+    const bytes = Buffer.from(raw, 'base64');
+    const isJpeg = bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    const isPng = bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+    const isWebp = bytes.length > 12 && bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP';
+    if (bytes.length < 32 || bytes.length > 2_000_000 || !(isJpeg || isPng || isWebp)) {
+      return res.status(400).json({ error: 'PHOTO_INVALID', message: 'Foto inválida: envie PNG, JPEG ou WEBP de até 2 MB.' });
+    }
+    db.prepare('UPDATE drivers SET photo_b64 = ? WHERE id = ?').run(raw, req.appUser!.sub);
+    return res.json({ ok: true, photoBase64: raw });
   });
 
   // Ativação de licença RA-... + binding HWID
@@ -5192,6 +5599,12 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       subscription_status: string;
     };
 
+    const registerRobotPolicy = resolveRobotPolicy(db, {
+      driverId,
+      hwid: hwidHash,
+      isAdmin: false,
+    });
+
     res.status(201).json({
       accessToken,
       refreshToken: refreshRaw,
@@ -5205,8 +5618,17 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
         phone: driverRow.phone,
         subscriptionPlan: driverRow.subscription_plan,
         subscriptionStatus: driverRow.subscription_status,
+        role: 'DRIVER',
         robotEnabled: lic.robot_enabled !== 0,
+        robotUnlocked: registerRobotPolicy.unlocked,
+        effectiveRobotDelayMs: registerRobotPolicy.effectiveRobotDelayMs,
+        printsEnabled: false,
       },
+      role: 'driver',
+      robotPolicy: registerRobotPolicy,
+      robotUnlocked: registerRobotPolicy.unlocked,
+      effectiveRobotDelayMs: registerRobotPolicy.effectiveRobotDelayMs,
+      printsEnabled: false,
       license: {
         keyPrefix: lic.key_prefix,
         plan: lic.plan,
@@ -5234,6 +5656,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     v1Limiter,
     requireAppToken,
     denyIfBlocked,
+    requireDiagnosticConsent,
     (req: AppRequest, res) => {
       const body = req.body ?? {};
       const packageName = String(body.packageName || '').trim();
@@ -5244,52 +5667,65 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
           .json({ error: 'BAD_REQUEST', message: 'packageName e appLabel são obrigatórios.' });
       }
       const image = body.imageJpegBase64 ? String(body.imageJpegBase64) : '';
+      if (image && !isDriverPrintsEnabled(db, printsDriverIdForAppUser(db, req.appUser))) {
+        return res.status(403).json({
+          error: 'PRINTS_DISABLED',
+          message: 'Captura de prints das corridas não está habilitada para este motorista.',
+        });
+      }
       if (image) {
         const approxBytes = Math.floor((image.length * 3) / 4);
         if (approxBytes > 1_500_000) {
           return res.status(413).json({ error: 'TOO_LARGE', message: 'Print acima de 1,5 MB.' });
         }
       }
-      const capturedAtMs = Number(body.capturedAtMillis);
-      const capturedAt =
-        Number.isFinite(capturedAtMs) && capturedAtMs > 0
-          ? new Date(capturedAtMs).toISOString()
-          : new Date().toISOString();
-      const nowIso = new Date().toISOString();
-      const id = crypto.randomUUID();
-      db.prepare(
-        `INSERT INTO platform_candidates
-           (id, driver_id, hwid_hash, device_code, package_name, app_label, raw_text,
-            fare_brl, total_km, duration_min, image_b64, width, height, captured_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(
-        id,
-        req.appUser!.sub,
-        req.appUser!.hwid ?? null,
-        body.deviceCode ? String(body.deviceCode).slice(0, 120) : null,
-        packageName.slice(0, 200),
-        appLabel.slice(0, 120),
-        String(body.rawText || '').slice(0, 4_000),
-        Number(body.fareBrl || 0) || 0,
-        Number(body.totalKm || 0) || 0,
-        Math.trunc(Number(body.durationMinutes || 0)) || 0,
-        image || null,
-        Math.trunc(Number(body.width || 0)) || 0,
-        Math.trunc(Number(body.height || 0)) || 0,
-        capturedAt,
-        nowIso
-      );
-      // Mantém o volume controlado: 500 candidatos mais recentes.
-      db.prepare(
-        `DELETE FROM platform_candidates WHERE id NOT IN
-           (SELECT id FROM platform_candidates ORDER BY created_at DESC LIMIT 500)`
-      ).run();
-      return res.status(201).json({ ok: true, id });
+      let recorded;
+      try {
+        recorded = recordPlatformCandidate(db, {
+          packageName,
+          appLabel,
+          rawText: String(body.rawText || ''),
+          fareBrl: Number(body.fareBrl || 0) || 0,
+          totalKm: Number(body.totalKm || 0) || 0,
+          durationMinutes: Math.trunc(Number(body.durationMinutes || 0)) || 0,
+          capturedAtMillis: Number(body.capturedAtMillis) || undefined,
+          driverId: req.appUser!.portalType === 'DRIVER' ? req.appUser!.sub : null,
+          hwid: req.appUser!.hwid ?? null,
+          deviceCode: body.deviceCode ? String(body.deviceCode).slice(0, 120) : null,
+        });
+      } catch (err) {
+        return res.status(400).json({ error: 'BAD_PACKAGE', message: err instanceof Error ? err.message : 'Package inválido.' });
+      }
+      let printId: string | null = null;
+      if (image && recorded.candidateId && !recorded.ignored && !recorded.registered) {
+        const savedPrint = saveCandidatePrint(db, {
+          packageName,
+          appLabel,
+          driverId: printsDriverIdForAppUser(db, req.appUser),
+          imageB64: image,
+          width: Math.trunc(Number(body.width || 0)) || 0,
+          height: Math.trunc(Number(body.height || 0)) || 0,
+          fareBrl: Number(body.fareBrl || 0) || 0,
+          totalKm: Number(body.totalKm || 0) || 0,
+          durationMinutes: Math.trunc(Number(body.durationMinutes || 0)) || 0,
+          capturedAtMillis: Number(body.capturedAtMillis) || undefined,
+        });
+        if (savedPrint.ok) printId = savedPrint.captureId;
+      }
+      return res.status(recorded.candidateId ? 201 : 200).json({
+        ok: true,
+        id: recorded.candidateId ?? null,
+        ignored: Boolean(recorded.ignored),
+        registered: Boolean(recorded.registered),
+        occurrences: recorded.occurrences ?? null,
+        printId,
+        hasPrint: Boolean(printId),
+      });
     }
   );
 
   // Prints (screenshots) das ofertas detectadas no app do motorista.
-  app.post('/api/v1/captures', v1Limiter, requireAppToken, denyIfBlocked, (req: AppRequest, res) => {
+  app.post('/api/v1/captures', v1Limiter, requireAppToken, denyIfBlocked, requireDiagnosticConsent, requirePrintsEnabled, (req: AppRequest, res) => {
     const body = req.body ?? {};
     const image = String(body.imageJpegBase64 || '').trim();
     if (!image) {
@@ -5313,7 +5749,7 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
-      req.appUser?.sub ?? null,
+      printsDriverIdForAppUser(db, req.appUser) ?? req.appUser?.sub ?? null,
       String(body.platformName || 'Desconhecida').slice(0, 60),
       Number(body.fareBrl || 0) || 0,
       Number(body.totalKm || 0) || 0,
@@ -5391,6 +5827,90 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       res.setHeader('Content-Type', 'image/jpeg');
       res.setHeader('Cache-Control', 'private, max-age=300');
       return res.send(buffer);
+    }
+  );
+
+  // Log textual da detecção (nós crus + resultado do gate/parse) enviado pelo
+  // app do motorista. Alimenta a correção do parser contra o texto real de
+  // cada plataforma.
+  app.post(
+    '/api/v1/parse-diagnostics',
+    v1Limiter,
+    requireAppToken,
+    denyIfBlocked,
+    requireDiagnosticConsent,
+    (req: AppRequest, res) => {
+      const body = req.body ?? {};
+      const nodesText = String(body.nodesText || '').trim();
+      if (!nodesText) {
+        return res.status(400).json({ error: 'BAD_REQUEST', message: 'nodesText ausente.' });
+      }
+      const id = crypto.randomUUID();
+      const nowIso = new Date().toISOString();
+      const capturedAtMs = Number(body.capturedAtMillis);
+      const capturedAt = Number.isFinite(capturedAtMs) && capturedAtMs > 0
+        ? new Date(capturedAtMs).toISOString()
+        : nowIso;
+      db.prepare(
+        `INSERT INTO parse_diagnostics (id, driver_id, platform_name, package_name, nodes_text,
+                                         gate_result, parsed, captured_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        id,
+        req.appUser?.sub ?? null,
+        String(body.platformName || 'Desconhecida').slice(0, 60),
+        String(body.packageName || '').slice(0, 120),
+        nodesText.slice(0, 6_000),
+        String(body.gateResult || '').slice(0, 240),
+        String(body.parsed || '').slice(0, 600),
+        capturedAt,
+        nowIso
+      );
+      // Mantem o volume sob controle: guarda os 500 logs mais recentes.
+      db.prepare(
+        `DELETE FROM parse_diagnostics WHERE id NOT IN (SELECT id FROM parse_diagnostics ORDER BY created_at DESC LIMIT 500)`
+      ).run();
+      res.status(201).json({ ok: true, id });
+    }
+  );
+
+  app.get(
+    '/api/admin/parse-diagnostics',
+    requireAdmin,
+    requireAdminPermission((role) => canAccessSection(role, 'captures')),
+    (req: AdminRequest, res) => {
+      const page = queryInt(req.query.page, 1, 1, 1_000_000);
+      const pageSize = queryInt(req.query.pageSize, 50, 1, 300);
+      const offset = (page - 1) * pageSize;
+      const where: string[] = ['1=1'];
+      const params: Array<string | number> = [];
+      if (req.query.platform) {
+        where.push('p.platform_name = ?');
+        params.push(String(req.query.platform));
+      }
+      if (req.query.gate) {
+        where.push('p.gate_result LIKE ?');
+        params.push(`%${String(req.query.gate)}%`);
+      }
+      const whereSql = where.join(' AND ');
+      const total = (
+        db.prepare(`SELECT COUNT(*) as c FROM parse_diagnostics p WHERE ${whereSql}`).get(...params) as {
+          c: number;
+        }
+      ).c;
+      const items = db
+        .prepare(
+          `SELECT p.id, p.driver_id, p.platform_name, p.package_name, p.nodes_text,
+                  p.gate_result, p.parsed, p.captured_at, p.created_at,
+                  d.username as driver_username, d.full_name as driver_full_name
+             FROM parse_diagnostics p
+             LEFT JOIN drivers d ON d.id = p.driver_id
+             WHERE ${whereSql}
+             ORDER BY p.created_at DESC
+             LIMIT ? OFFSET ?`
+        )
+        .all(...params, pageSize, offset);
+      res.json({ total, page, pageSize, items });
     }
   );
 
@@ -5510,12 +6030,12 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       | undefined;
 
     const cfg = getAppConfigMap(db);
-    const platforms = db.prepare('SELECT * FROM platforms WHERE active = 1').all();
     const latest = db
       .prepare('SELECT * FROM app_releases ORDER BY version DESC LIMIT 1')
       .get() as { version: number; mandatory: number } | undefined;
 
     const access = resolveAppAccess(req.appUser!);
+    const adminApp = isAdminAppToken(db, req.appUser);
     const licenseFeature = db
       .prepare(
         `SELECT robot_enabled FROM licenses
@@ -5523,7 +6043,16 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
           ORDER BY created_at DESC LIMIT 1`
       )
       .get(req.appUser!.sub) as { robot_enabled: number } | undefined;
-    const robotEnabled = licenseFeature ? licenseFeature.robot_enabled !== 0 : true;
+    const robotEnabled = adminApp ? true : licenseFeature ? licenseFeature.robot_enabled !== 0 : true;
+    const robotPolicy = resolveRobotPolicy(db, {
+      driverId: req.appUser!.sub,
+      hwid,
+      isAdmin: adminApp,
+    });
+    const platforms = listCatalogForApp(db, {
+      driverId: req.appUser!.portalType === 'DRIVER' ? req.appUser!.sub : null,
+      isAdmin: adminApp,
+    });
 
     const rotatedToken = signAppTokenEd25519({
       sub: req.appUser!.sub,
@@ -5542,7 +6071,13 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       blockMessage: access.blocked ? access.message : null,
       platforms,
       robotEnabled,
+      role: adminApp ? 'admin' : 'driver',
+      robotUnlocked: robotPolicy.unlocked,
+      effectiveRobotDelayMs: robotPolicy.effectiveRobotDelayMs,
+      robotPolicy,
       screenCaptureAuthorized: Boolean(flags?.diagnostic_on),
+      printsEnabled: isDriverPrintsEnabled(db, printsDriverIdForAppUser(db, req.appUser)),
+      prints_enabled: isDriverPrintsEnabled(db, printsDriverIdForAppUser(db, req.appUser)),
       flags: {
         diagnostic: Boolean(flags?.diagnostic_on),
         robotAutoAccept: flags ? Boolean(flags.robot_auto_accept) : true,
@@ -5577,6 +6112,12 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
     }
     // Nunca aceitar driverId do corpo: o dono vem exclusivamente do token.
     const driverId = req.appUser!.sub;
+    if (req.body?.imageBase64 && !isDriverPrintsEnabled(db, driverId)) {
+      return res.status(403).json({
+        error: 'PRINTS_DISABLED',
+        message: 'Captura de prints das corridas não está habilitada para este motorista.',
+      });
+    }
 
     const cfg = getAppConfigMap(db);
     const fareCents = Number(req.body?.fareCents || 0);
@@ -5683,48 +6224,19 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
    */
   app.get('/api/v1/platforms', v1Limiter, (req: AppRequest, res) => {
     let driverId: string | null = null;
+    let isAdmin = false;
     const authHeader = req.headers.authorization;
     if (authHeader?.startsWith('Bearer ')) {
       const payload = verifyAppTokenEd25519(authHeader.slice(7).trim());
-      if (payload?.portalType === 'DRIVER') driverId = payload.sub;
+      if (payload?.portalType === 'DRIVER') {
+        driverId = payload.sub;
+        isAdmin = isAdminAppToken(db, payload);
+      }
     }
-
-    if (!driverId) {
-      const items = db
-        .prepare('SELECT * FROM platforms WHERE active = 1 ORDER BY name ASC')
-        .all();
-      return res.json({ items });
-    }
-
-    const hasLinks = db
-      .prepare(
-        `SELECT 1
-           FROM driver_platforms dp
-           JOIN platforms p ON p.id = dp.platform_id
-          WHERE dp.driver_id = ? AND p.active = 1
-          LIMIT 1`
-      )
-      .get(driverId);
-    if (!hasLinks) {
-      // Motorista antigo, criado antes do controle por motorista: mantém o
-      // catálogo inteiro até o ADM abrir a tela e salvar a seleção.
-      const items = db
-        .prepare('SELECT * FROM platforms WHERE active = 1 ORDER BY name ASC')
-        .all();
-      return res.json({ items });
-    }
-
-    const items = db
-      .prepare(
-        `SELECT p.*
-           FROM platforms p
-           JOIN driver_platforms dp
-             ON dp.platform_id = p.id AND dp.driver_id = ?
-          WHERE p.active = 1 AND dp.enabled = 1
-          ORDER BY p.name ASC`
-      )
-      .all(driverId);
-    return res.json({ items });
+    // Resolvedor único (catálogo dinâmico): o mesmo usado por /platforms/active
+    // e pelo heartbeat. Inclui campos legados para APKs antigos.
+    const items = listCatalogForApp(db, { driverId, isAdmin });
+    return res.json({ items, version: `v4-${items.length}`, source: 'platforms_catalog' });
   });
 
   // Sync idempotente de corridas, jornadas e abastecimentos (driver_id sempre vem do token!)
@@ -5805,7 +6317,18 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
       nowIso
     );
 
-    res.json({ ok: true, driverId, localId });
+    const savedRide = db
+      .prepare('SELECT id FROM rides WHERE driver_id = ? AND local_id = ?')
+      .get(driverId, localId) as { id: string } | undefined;
+    let anomaly: unknown = null;
+    if (savedRide) {
+      try {
+        anomaly = detectRideAnomaly(db, savedRide.id, { hwid: req.appUser?.hwid ?? null });
+      } catch {
+        anomaly = null;
+      }
+    }
+    res.json({ ok: true, driverId, localId, anomaly });
   });
 
   app.post('/api/v1/journeys/sync', v1Limiter, requireAppToken, denyIfBlocked, (req: AppRequest, res) => {
@@ -6787,6 +7310,21 @@ export function createApp(db: RodaDb, options: { notFound?: boolean } = {}) {
   // Atalhos fáceis de compartilhar/atualizar pelo navegador (WhatsApp etc.).
   app.get('/atualizar', (_req, res) => res.redirect(302, '/api/v1/app/latest.apk'));
   app.get('/atualizar-dev', (_req, res) => res.redirect(302, '/api/v1/app/latest-dev.apk'));
+
+  // =========================================================================
+  // v4 — catálogo dinâmico, política do robô, telemetria e Console ADM do app
+  // =========================================================================
+  registerV4Routes(app, {
+    db,
+    requireAdmin,
+    verifyCsrf,
+    requireAdminPermission,
+    requireAppToken,
+    denyIfBlocked,
+    asyncHandler,
+    fetchImpl: options.fetchImpl,
+    now: options.now,
+  });
 
   // =========================================================================
   // Error handler genérico (ultimo recurso): nunca vaza stack traces internos

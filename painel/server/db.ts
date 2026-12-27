@@ -2,6 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { seedPlatformCatalog } from './platformCatalog.ts';
+import { seedRobotPlans } from './robotPolicy.ts';
+import { backfillLegacyTelemetry } from './telemetryStore.ts';
+import { seedSystemConfig } from './systemConfig.ts';
 
 export type RodaDb = DatabaseSync;
 
@@ -71,6 +75,7 @@ export function createDatabase(dbPath?: string): RodaDb {
       subscription_status TEXT DEFAULT 'Ativo',
       plan_expires_at     TEXT,
       active              INTEGER DEFAULT 1,
+      prints_enabled      INTEGER NOT NULL DEFAULT 0,
       last_seen_at        TEXT,
       created_at          TEXT NOT NULL,
       created_by          TEXT REFERENCES admins(id)
@@ -171,25 +176,78 @@ export function createDatabase(dbPath?: string): RodaDb {
       PRIMARY KEY (driver_id, platform_id)
     );
 
+    -- Candidatas a novas plataformas: uma linha por package (UNIQUE).
+    -- A amostra é um JSON compacto sanitizado; nunca guardamos print/PII aqui.
     CREATE TABLE IF NOT EXISTS platform_candidates (
-      id            TEXT PRIMARY KEY,
-      driver_id     TEXT REFERENCES drivers(id) ON DELETE CASCADE,
-      hwid_hash     TEXT,
-      device_code   TEXT,
-      package_name  TEXT NOT NULL,
-      app_label     TEXT NOT NULL,
-      raw_text      TEXT,
-      fare_brl      REAL,
-      total_km      REAL,
-      duration_min  INTEGER,
-      image_b64     TEXT,
-      width         INTEGER,
-      height        INTEGER,
-      captured_at   TEXT NOT NULL,
-      created_at    TEXT NOT NULL
+      id                        TEXT PRIMARY KEY,
+      package_name              TEXT NOT NULL UNIQUE,
+      detected_app_name         TEXT,
+      occurrences               INTEGER NOT NULL DEFAULT 0,
+      drivers_count             INTEGER NOT NULL DEFAULT 0,
+      sample_payload_sanitized  TEXT NOT NULL DEFAULT '{}',
+      status                    TEXT NOT NULL DEFAULT 'pending',
+      ai_analysis_json          TEXT,
+      ai_confidence             REAL,
+      suggested_config_json     TEXT,
+      first_seen_at             TEXT NOT NULL,
+      last_seen_at              TEXT NOT NULL,
+      driver_ids_json           TEXT NOT NULL DEFAULT '[]',
+      created_at                TEXT NOT NULL,
+      updated_at                TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS idx_platform_candidates_pkg
-      ON platform_candidates(package_name, captured_at DESC);
+    CREATE TABLE IF NOT EXISTS platform_ignorelist (
+      package_name TEXT PRIMARY KEY,
+      reason       TEXT,
+      ignored_by   TEXT,
+      created_at   TEXT NOT NULL
+    );
+
+    -- Metadados do sistema (ex.: platforms_catalog_version incremental).
+    CREATE TABLE IF NOT EXISTS system_config (
+      key        TEXT PRIMARY KEY,
+      value      TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    -- Consumo de IA por ação (chave do provedor nunca é gravada aqui).
+    CREATE TABLE IF NOT EXISTS ai_usage_logs (
+      id                 TEXT PRIMARY KEY,
+      action_type        TEXT NOT NULL,
+      target_ref         TEXT,
+      model              TEXT,
+      prompt_tokens      INTEGER NOT NULL DEFAULT 0,
+      completion_tokens  INTEGER NOT NULL DEFAULT 0,
+      total_tokens       INTEGER NOT NULL DEFAULT 0,
+      estimated_cost     REAL NOT NULL DEFAULT 0,
+      status             TEXT NOT NULL DEFAULT 'success',
+      error_message      TEXT,
+      requested_by       TEXT,
+      created_at         TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_ai_usage_created_at ON ai_usage_logs(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_ai_usage_action ON ai_usage_logs(action_type, created_at DESC);
+
+    -- Incidentes agrupados do detector anti-loop / anomalias de captura.
+    CREATE TABLE IF NOT EXISTS ride_anomaly_groups (
+      id              TEXT PRIMARY KEY,
+      source          TEXT NOT NULL DEFAULT 'rides',
+      platform        TEXT,
+      driver_id       TEXT,
+      app_version     TEXT,
+      anomaly_type    TEXT NOT NULL,
+      status          TEXT NOT NULL DEFAULT 'quarantined',
+      occurrences     INTEGER NOT NULL DEFAULT 0,
+      window_ms       INTEGER NOT NULL DEFAULT 0,
+      first_seen_ms   INTEGER NOT NULL,
+      last_seen_ms    INTEGER NOT NULL,
+      samples_json    TEXT NOT NULL DEFAULT '[]',
+      created_at      TEXT NOT NULL,
+      updated_at      TEXT NOT NULL,
+      reviewed_by     TEXT,
+      reviewed_at     TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_ride_anomaly_groups_status
+      ON ride_anomaly_groups(status, last_seen_ms DESC);
 
     CREATE TABLE IF NOT EXISTS offers (
       id                TEXT PRIMARY KEY,
@@ -246,6 +304,10 @@ export function createDatabase(dbPath?: string): RodaDb {
       ride_state               TEXT,
       captured_at              TEXT,
       created_at               TEXT NOT NULL,
+      fingerprint              TEXT,
+      is_duplicate             INTEGER NOT NULL DEFAULT 0,
+      anomaly_type             TEXT,
+      anomaly_group_id         TEXT,
       UNIQUE(driver_id, local_id)
     );
     CREATE INDEX IF NOT EXISTS idx_rides_driver_captured ON rides(driver_id, captured_at DESC);
@@ -323,9 +385,26 @@ export function createDatabase(dbPath?: string): RodaDb {
       height           INTEGER NOT NULL DEFAULT 0,
       image_b64        TEXT NOT NULL,
       captured_at      TEXT NOT NULL,
-      created_at       TEXT NOT NULL
+      created_at       TEXT NOT NULL,
+      package_name     TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_captures_created_at ON captures(created_at);
+
+    -- Log textual da detecção: nós crus da árvore de acessibilidade + o
+    -- resultado do gate/parse. Evidência para corrigir o parser de cada
+    -- plataforma contra o texto REAL (o print visual não mostra isso).
+    CREATE TABLE IF NOT EXISTS parse_diagnostics (
+      id            TEXT PRIMARY KEY,
+      driver_id     TEXT,
+      platform_name TEXT NOT NULL,
+      package_name  TEXT NOT NULL DEFAULT '',
+      nodes_text    TEXT NOT NULL,
+      gate_result   TEXT NOT NULL DEFAULT '',
+      parsed        TEXT NOT NULL DEFAULT '',
+      captured_at   TEXT NOT NULL,
+      created_at    TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_parse_diag_created_at ON parse_diagnostics(created_at);
 
     -- Cache do servico de mapas proprio (enderecos e rotas).
     CREATE TABLE IF NOT EXISTS geo_cache (
@@ -426,6 +505,168 @@ export function createDatabase(dbPath?: string): RodaDb {
       ON driver_shift_closures(driver_id, closed_at DESC);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_shift_closures_driver_journey
       ON driver_shift_closures(driver_id, journey_local_id);
+
+    -- =====================================================================
+    -- RodaNorte v4: catálogo dinâmico, política do robô e telemetria.
+    -- =====================================================================
+
+    CREATE TABLE IF NOT EXISTS robot_plans (
+      id                        TEXT PRIMARY KEY,
+      display_name              TEXT NOT NULL,
+      priority_rank             INTEGER NOT NULL DEFAULT 100,
+      default_robot_delay_ms    INTEGER NOT NULL DEFAULT 600,
+      default_robot_jitter_ms   INTEGER NOT NULL DEFAULT 0,
+      default_robot_unlocked    INTEGER NOT NULL DEFAULT 0,
+      is_default                INTEGER NOT NULL DEFAULT 0,
+      is_system                 INTEGER NOT NULL DEFAULT 0,
+      active                    INTEGER NOT NULL DEFAULT 1,
+      created_at_ms             INTEGER NOT NULL,
+      updated_at_ms             INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS platforms_catalog (
+      slug                         TEXT PRIMARY KEY,
+      display_name                 TEXT NOT NULL,
+      short_code                   TEXT NOT NULL,
+      package_name                 TEXT NOT NULL,
+      brand_color_hex              TEXT NOT NULL DEFAULT '#F5B800',
+      icon_url                     TEXT,
+      preset_icon                  TEXT,
+      default_fee_pct              REAL NOT NULL DEFAULT 0,
+      notification_parser_profile  TEXT NOT NULL DEFAULT '{}',
+      supports_robot               INTEGER NOT NULL DEFAULT 0,
+      is_active                    INTEGER NOT NULL DEFAULT 1,
+      sort_order                   INTEGER NOT NULL DEFAULT 100,
+      keywords                     TEXT,
+      min_fare_brl                 REAL,
+      max_fare_brl                 REAL,
+      logo_b64                     TEXT,
+      created_at_ms                INTEGER NOT NULL,
+      updated_at_ms                INTEGER NOT NULL,
+      updated_by                   TEXT,
+      short_name                   TEXT,
+      accent_color                 TEXT,
+      parser_rules_json            TEXT,
+      card_variants_json           TEXT NOT NULL DEFAULT '[]',
+      active                       INTEGER NOT NULL DEFAULT 1,
+      is_dynamic                   INTEGER NOT NULL DEFAULT 0,
+      version                      INTEGER NOT NULL DEFAULT 1,
+      updated_at                   TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_platforms_catalog_active
+      ON platforms_catalog(is_active, sort_order);
+
+    CREATE TABLE IF NOT EXISTS offer_telemetry_events (
+      id                       TEXT PRIMARY KEY,
+      client_event_id          TEXT,
+      source                   TEXT NOT NULL DEFAULT 'app',
+      source_id                TEXT,
+      driver_id                TEXT,
+      driver_name              TEXT,
+      device_hwid              TEXT,
+      platform_slug            TEXT NOT NULL,
+      platform_name            TEXT,
+      package_name             TEXT,
+      city_key                 TEXT NOT NULL DEFAULT 'ji-parana-ro',
+      offer_id                 TEXT,
+      captured_at_ms           INTEGER NOT NULL,
+      decision_at_ms           INTEGER,
+      executed_at_ms           INTEGER,
+      offered_fare_brl         REAL NOT NULL DEFAULT 0,
+      offered_pickup_km        REAL NOT NULL DEFAULT 0,
+      offered_trip_km          REAL NOT NULL DEFAULT 0,
+      offered_total_km         REAL NOT NULL DEFAULT 0,
+      gps_actual_km            REAL,
+      gps_distortion_pct       REAL,
+      eta_min                  INTEGER,
+      duration_min             INTEGER,
+      origin_text              TEXT,
+      destination_text         TEXT,
+      origin_neighborhood      TEXT,
+      destination_neighborhood TEXT,
+      time_block               TEXT NOT NULL DEFAULT '00-05',
+      day_type                 TEXT NOT NULL DEFAULT 'weekday',
+      profile                  TEXT NOT NULL DEFAULT 'short',
+      outcome                  TEXT NOT NULL DEFAULT 'detected',
+      accepted                 INTEGER NOT NULL DEFAULT 0,
+      auto_accepted            INTEGER NOT NULL DEFAULT 0,
+      robot_id                 TEXT,
+      robot_decision           TEXT,
+      robot_reason             TEXT,
+      robot_delay_planned_ms   INTEGER,
+      robot_delay_applied_ms   INTEGER,
+      context_multiplier       REAL NOT NULL DEFAULT 1.0,
+      context_label            TEXT,
+      absolute_score           REAL,
+      contextual_score         REAL,
+      platform_fee_pct         REAL,
+      raw_json                 TEXT,
+      fingerprint              TEXT,
+      is_duplicate             INTEGER NOT NULL DEFAULT 0,
+      anomaly_type             TEXT,
+      anomaly_group_id         TEXT,
+      created_at_ms            INTEGER NOT NULL,
+      updated_at_ms            INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_telemetry_client_event
+      ON offer_telemetry_events(device_hwid, client_event_id)
+      WHERE client_event_id IS NOT NULL AND device_hwid IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_telemetry_legacy_source
+      ON offer_telemetry_events(source, source_id)
+      WHERE source_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_telemetry_captured_at
+      ON offer_telemetry_events(captured_at_ms DESC);
+    CREATE INDEX IF NOT EXISTS idx_telemetry_platform_time
+      ON offer_telemetry_events(platform_slug, captured_at_ms DESC);
+    CREATE INDEX IF NOT EXISTS idx_telemetry_driver_time
+      ON offer_telemetry_events(driver_id, captured_at_ms DESC);
+
+    CREATE TABLE IF NOT EXISTS calibration_run_logs (
+      id                  TEXT PRIMARY KEY,
+      date_key            TEXT NOT NULL,
+      city_key            TEXT NOT NULL DEFAULT 'ji-parana-ro',
+      mode                TEXT NOT NULL DEFAULT 'dev',
+      trigger_source      TEXT NOT NULL DEFAULT 'manual',
+      status              TEXT NOT NULL,
+      phase               INTEGER NOT NULL DEFAULT 0,
+      sample_size         INTEGER NOT NULL DEFAULT 0,
+      model               TEXT,
+      payload_json        TEXT,
+      response_json       TEXT,
+      prompt_tokens       INTEGER NOT NULL DEFAULT 0,
+      completion_tokens   INTEGER NOT NULL DEFAULT 0,
+      total_tokens        INTEGER NOT NULL DEFAULT 0,
+      estimated_cost_usd  REAL NOT NULL DEFAULT 0,
+      error               TEXT,
+      started_at_ms       INTEGER NOT NULL,
+      finished_at_ms      INTEGER,
+      duration_ms         INTEGER,
+      triggered_by        TEXT,
+      created_at          TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_calibration_runs_started
+      ON calibration_run_logs(started_at_ms DESC);
+    CREATE INDEX IF NOT EXISTS idx_calibration_runs_date
+      ON calibration_run_logs(date_key, city_key);
+
+    CREATE TABLE IF NOT EXISTS daily_calibration (
+      date_key           TEXT NOT NULL,
+      city_key           TEXT NOT NULL DEFAULT 'ji-parana-ro',
+      status             TEXT NOT NULL DEFAULT 'active',
+      phase              INTEGER NOT NULL DEFAULT 0,
+      model              TEXT,
+      source             TEXT NOT NULL DEFAULT 'fallback',
+      payload_json       TEXT NOT NULL,
+      sample_size        INTEGER NOT NULL DEFAULT 0,
+      run_id             TEXT,
+      prompt_tokens      INTEGER NOT NULL DEFAULT 0,
+      completion_tokens  INTEGER NOT NULL DEFAULT 0,
+      total_tokens       INTEGER NOT NULL DEFAULT 0,
+      estimated_cost_usd REAL NOT NULL DEFAULT 0,
+      created_at_ms      INTEGER NOT NULL,
+      updated_at_ms      INTEGER NOT NULL,
+      PRIMARY KEY (date_key, city_key)
+    );
   `);
 
   // Migração idempotente de colunas em bases já existentes
@@ -463,11 +704,196 @@ export function createDatabase(dbPath?: string): RodaDb {
   ensureColumn('platforms', 'logo_b64', 'TEXT');
   // Epoch ms do backup enviado pelo app (last-write-wins; reenvio antigo -> 409).
   ensureColumn('driver_snapshots', 'client_updated_at', 'INTEGER NOT NULL DEFAULT 0');
+  // v4: plano/overrides no motorista e bloqueio/override no dispositivo.
+  ensureColumn('drivers', 'robot_plan_id', 'TEXT');
+  ensureColumn('drivers', 'robot_delay_override_ms', 'INTEGER');
+  ensureColumn('drivers', 'robot_jitter_override_ms', 'INTEGER');
+  ensureColumn('devices', 'robot_unlocked', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('devices', 'robot_lock_reason', "TEXT NOT NULL DEFAULT 'Aguardando liberação do administrador'");
+  ensureColumn('devices', 'robot_delay_override_ms', 'INTEGER');
+  ensureColumn('devices', 'robot_jitter_override_ms', 'INTEGER');
+  ensureColumn('devices', 'robot_unlocked_at', 'TEXT');
+  ensureColumn('devices', 'robot_unlocked_by', 'TEXT');
+  ensureColumn('devices', 'last_robot_policy_sync_at', 'TEXT');
+  // v5: prints por motorista (default false; bloqueio 403 no backend).
+  ensureColumn('drivers', 'prints_enabled', 'INTEGER NOT NULL DEFAULT 0');
+  // v5.4: foto de perfil do motorista (base64 curto, selecionada em Ajustes).
+  ensureColumn('drivers', 'photo_b64', 'TEXT');
+  // v5: catálogo dinâmico com nomes de contrato versionado.
+  ensureColumn('platforms_catalog', 'short_name', 'TEXT');
+  ensureColumn('platforms_catalog', 'accent_color', 'TEXT');
+  ensureColumn('platforms_catalog', 'parser_rules_json', 'TEXT');
+  ensureColumn('platforms_catalog', 'active', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('platforms_catalog', 'is_dynamic', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('platforms_catalog', 'version', 'INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('platforms_catalog', 'updated_at', 'TEXT');
+  // v5.3: prints de candidatas vinculados ao package e variantes regionais de card.
+  ensureColumn('captures', 'package_name', 'TEXT');
+  ensureColumn('platforms_catalog', 'card_variants_json', "TEXT NOT NULL DEFAULT '[]'");
+  db.exec('CREATE INDEX IF NOT EXISTS idx_captures_package_name ON captures(package_name, created_at DESC)');
+  // v5: metadados de anomalia em corridas e eventos de telemetria.
+  ensureColumn('rides', 'fingerprint', 'TEXT');
+  ensureColumn('rides', 'is_duplicate', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('rides', 'anomaly_type', 'TEXT');
+  ensureColumn('rides', 'anomaly_group_id', 'TEXT');
+  ensureColumn('offer_telemetry_events', 'fingerprint', 'TEXT');
+  ensureColumn('offer_telemetry_events', 'is_duplicate', 'INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('offer_telemetry_events', 'anomaly_type', 'TEXT');
+  ensureColumn('offer_telemetry_events', 'anomaly_group_id', 'TEXT');
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_rides_anomaly_group ON rides(anomaly_group_id);
+    CREATE INDEX IF NOT EXISTS idx_telemetry_anomaly_group ON offer_telemetry_events(anomaly_group_id);
+    CREATE INDEX IF NOT EXISTS idx_telemetry_anomaly_clean ON offer_telemetry_events(is_duplicate, captured_at_ms DESC);
+    CREATE INDEX IF NOT EXISTS idx_rides_anomaly_clean ON rides(is_duplicate, captured_at DESC);
+  `);
+  db.exec(
+    `UPDATE devices
+        SET robot_lock_reason = 'Aguardando liberação do administrador'
+      WHERE robot_unlocked = 0
+        AND (robot_lock_reason IS NULL OR TRIM(robot_lock_reason) = '')`
+  );
 
   restoreDefaultPlatforms(db);
   deactivateDuplicatePlatforms(db);
+  seedPlatformCatalog(db);
+  migrateLegacyPlatformCandidates(db);
+  backfillPlatformAliasColumns(db);
+  seedSystemConfig(db);
+  seedRobotPlans(db);
+  backfillLegacyTelemetry(db);
 
   return db;
+}
+
+/**
+ * As candidatas legadas guardavam uma linha por print (app_label/raw_text).
+ * O contrato v5 é uma linha por package. Reconstrói a tabela de forma
+ * idempotente, agrupando por package e preservando a amostra mais recente
+ * sanitizada (sem imagem) como payload compacto.
+ */
+function migrateLegacyPlatformCandidates(db: RodaDb): void {
+  const cols = db.prepare('PRAGMA table_info(platform_candidates)').all() as Array<{ name: string }>;
+  if (cols.length === 0) return;
+  const isLegacy = cols.some((c) => c.name === 'app_label') || !cols.some((c) => c.name === 'detected_app_name');
+  if (isLegacy) {
+    const legacy = db.prepare('SELECT * FROM platform_candidates ORDER BY created_at ASC').all() as Array<Record<string, unknown>>;
+    const groups = new Map<string, {
+      packageName: string;
+      appName: string;
+      occurrences: number;
+      drivers: Set<string>;
+      first: string;
+      last: string;
+      sample: Record<string, unknown>;
+    }>();
+    for (const row of legacy) {
+      const pkg = String(row.package_name || '').trim().toLowerCase().slice(0, 200);
+      if (!pkg) continue;
+      const seen = String(row.captured_at || row.created_at || new Date().toISOString());
+      const raw = String(row.raw_text || '')
+        .replace(/\s+/g, ' ')
+        .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, '[email]')
+        .replace(/\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g, '[doc]')
+        .replace(/\+?\d{2}\s?\(?\d{2}\)?\s?\d{4,5}[-\s]?\d{4}/g, '[fone]')
+        .slice(0, 280);
+      const driverId = row.driver_id ? String(row.driver_id) : null;
+      const current = groups.get(pkg);
+      if (!current) {
+        groups.set(pkg, {
+          packageName: pkg,
+          appName: String(row.app_label || row.package_name || pkg).slice(0, 120),
+          occurrences: 1,
+          drivers: new Set(driverId ? [driverId] : []),
+          first: seen,
+          last: seen,
+          sample: {
+            appLabel: String(row.app_label || '').slice(0, 80),
+            packageName: pkg,
+            fareBrl: Number(row.fare_brl || 0) || 0,
+            totalKm: Number(row.total_km || 0) || 0,
+            durationMin: Math.trunc(Number(row.duration_min || 0)) || 0,
+            screenSample: raw,
+          },
+        });
+      } else {
+        current.occurrences += 1;
+        if (driverId) current.drivers.add(driverId);
+        if (seen < current.first) current.first = seen;
+        if (seen >= current.last) {
+          current.last = seen;
+          current.appName = String(row.app_label || current.appName).slice(0, 120);
+          current.sample = {
+            appLabel: String(row.app_label || '').slice(0, 80),
+            packageName: pkg,
+            fareBrl: Number(row.fare_brl || 0) || 0,
+            totalKm: Number(row.total_km || 0) || 0,
+            durationMin: Math.trunc(Number(row.duration_min || 0)) || 0,
+            screenSample: raw,
+          };
+        }
+      }
+    }
+    db.exec('ALTER TABLE platform_candidates RENAME TO platform_candidates_legacy_v5');
+    db.exec(`
+      CREATE TABLE platform_candidates (
+        id TEXT PRIMARY KEY,
+        package_name TEXT NOT NULL UNIQUE,
+        detected_app_name TEXT,
+        occurrences INTEGER NOT NULL DEFAULT 0,
+        drivers_count INTEGER NOT NULL DEFAULT 0,
+        sample_payload_sanitized TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'pending',
+        ai_analysis_json TEXT,
+        ai_confidence REAL,
+        suggested_config_json TEXT,
+        first_seen_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL,
+        driver_ids_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
+    const insert = db.prepare(
+      `INSERT INTO platform_candidates
+        (id, package_name, detected_app_name, occurrences, drivers_count, sample_payload_sanitized,
+         status, first_seen_at, last_seen_at, driver_ids_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)`
+    );
+    const nowIso = new Date().toISOString();
+    for (const g of groups.values()) {
+      insert.run(
+        crypto.randomUUID(),
+        g.packageName,
+        g.appName,
+        g.occurrences,
+        g.drivers.size,
+        JSON.stringify(g.sample),
+        g.first,
+        g.last,
+        JSON.stringify(Array.from(g.drivers)),
+        nowIso,
+        nowIso
+      );
+    }
+    db.exec('DROP TABLE platform_candidates_legacy_v5');
+  }
+  db.exec(
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_platform_candidates_package_unique ON platform_candidates(package_name);'
+  );
+}
+
+/** Mantém as colunas de contrato v5 espelhadas das canônicas já existentes. */
+function backfillPlatformAliasColumns(db: RodaDb): void {
+  db.prepare(
+    `UPDATE platforms_catalog
+        SET short_name = COALESCE(NULLIF(short_name, ''), short_code),
+            accent_color = COALESCE(NULLIF(accent_color, ''), brand_color_hex),
+            parser_rules_json = COALESCE(NULLIF(parser_rules_json, ''), notification_parser_profile),
+            active = is_active,
+            updated_at = COALESCE(NULLIF(updated_at, ''), strftime('%Y-%m-%dT%H:%M:%fZ', updated_at_ms / 1000.0, 'unixepoch')),
+            is_dynamic = COALESCE(is_dynamic, 0),
+            version = CASE WHEN version IS NULL OR version < 1 THEN 1 ELSE version END`
+  ).run();
 }
 
 /**

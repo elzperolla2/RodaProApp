@@ -7,6 +7,7 @@ import { restoreDatabaseIfNeeded, startAutoBackup } from './server/backup.ts';
 import { createDatabase, ensureServerSecrets, getDatabasePath } from './server/db.ts';
 import { logError, logInfo, logWarn, pruneOldLogs } from './server/logger.ts';
 import { seedDatabaseIfEmpty } from './server/seed.ts';
+import { startCalibrationScheduler } from './server/calibration.ts';
 
 // Falhas fora do ciclo de requisição (promessas soltas, exceções de runtime)
 // precisam aparecer no log do servidor antes de o processo morrer.
@@ -58,6 +59,7 @@ async function startServer() {
   const db = createDatabase(dbPath);
   ensureServerSecrets(db);
   seedDatabaseIfEmpty(db);
+  startCalibrationScheduler(db);
   startAutoBackup(
     () => db,
     dbPath,

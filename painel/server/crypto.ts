@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import {
-  AdminRole,
+  type AdminRole,
   CROCKFORD_ALPHABET,
   normalizeAndValidateLicense,
 } from '../shared/rodapro.ts';
