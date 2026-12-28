@@ -17,10 +17,10 @@ enum class RideDisplayGrade(
     /** Texto sobre a cor do badge, escolhido por contraste em cada cor. */
     val onColor: Color
 ) {
-    RUIM("RUIM", Color(0xFFE5484D), Color(0xFF140B0B)),
-    MEDIA("MÉDIA", Color(0xFFF5A623), Color(0xFF1A1200)),
-    BOA("BOA", Color(0xFF17C964), Color(0xFF04140A)),
-    TOP("TOP", Color(0xFF18A0FB), Color(0xFF03121F));
+    RUIM("RUIM", Color(0xFFF04452), Color(0xFF140B0B)),
+    MEDIA("MÉDIA", Color(0xFFFFB800), Color(0xFF1A1200)),
+    BOA("BOA", Color(0xFF00C982), Color(0xFF04140A)),
+    TOP("TOP", Color(0xFF16B9FF), Color(0xFF03121F));
 
     /** Texto do badge uniforme da linha, ex.: "MÉDIA 100". */
     fun badgeText(score: Int): String = if (score > 0) "$label $score" else label

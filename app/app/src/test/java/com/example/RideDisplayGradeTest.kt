@@ -26,13 +26,13 @@ class RideDisplayGradeTest {
     @Test
     fun `rotulos e cores exatos da especificacao`() {
         assertEquals("RUIM", RideDisplayGrade.RUIM.label)
-        assertEquals(Color(0xFFE5484D), RideDisplayGrade.RUIM.color)
+        assertEquals(Color(0xFFF04452), RideDisplayGrade.RUIM.color)
         assertEquals("MÉDIA", RideDisplayGrade.MEDIA.label)
-        assertEquals(Color(0xFFF5A623), RideDisplayGrade.MEDIA.color)
+        assertEquals(Color(0xFFFFB800), RideDisplayGrade.MEDIA.color)
         assertEquals("BOA", RideDisplayGrade.BOA.label)
-        assertEquals(Color(0xFF17C964), RideDisplayGrade.BOA.color)
+        assertEquals(Color(0xFF00C982), RideDisplayGrade.BOA.color)
         assertEquals("TOP", RideDisplayGrade.TOP.label)
-        assertEquals(Color(0xFF18A0FB), RideDisplayGrade.TOP.color)
+        assertEquals(Color(0xFF16B9FF), RideDisplayGrade.TOP.color)
     }
 
     @Test

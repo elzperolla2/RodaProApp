@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.domain.rides.RobotRuntimeState
 import com.example.ui.theme.AlertRed
 import com.example.ui.theme.AlertRedContainer
@@ -43,7 +45,9 @@ fun RobotHardLockBanner(
     modifier: Modifier = Modifier,
     containerColor: Color = AlertRedContainer.copy(alpha = 0.85f),
     borderColor: Color = AlertRed,
-    unlockButtonColor: Color = ProfitGreen
+    unlockButtonColor: Color = ProfitGreen,
+    /** Variante compacta (só a tela Corridas); false mantém o visual atual. */
+    compact: Boolean = false
 ) {
     if (!runtime.isHardLocked) return
 
@@ -58,26 +62,47 @@ fun RobotHardLockBanner(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .then(if (compact) Modifier.heightIn(min = 62.dp) else Modifier)
+                .padding(
+                    horizontal = if (compact) 12.dp else 14.dp,
+                    vertical = if (compact) 7.dp else 12.dp
+                ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp)
         ) {
             QuickActionIconBadge(
                 icon = Icons.Filled.Lock,
                 tint = AlertRed,
-                size = 40.dp
+                size = if (compact) 32.dp else 40.dp
             )
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Robô Travado (Hard-Lock)",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = TextPrimary
-                )
-                Text(
-                    text = "Corrida em andamento (${runtime.lockedPlatformName ?: "App"}). Toque para liberar novas leituras.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
+                if (compact) {
+                    Text(
+                        text = "Robô Travado: Corrida em andamento " +
+                            "(${runtime.lockedPlatformName ?: "App"})",
+                        // 13sp para caber em 2 linhas também com fonte ampliada.
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp,
+                            lineHeight = 16.sp
+                        ),
+                        color = TextPrimary,
+                        maxLines = 2
+                    )
+                } else {
+                    Text(
+                        text = "Robô Travado (Hard-Lock)",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = "Corrida em andamento (${runtime.lockedPlatformName ?: "App"}). Toque para liberar novas leituras.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
             }
             Button(
                 onClick = onUnlockClick,
@@ -86,9 +111,12 @@ fun RobotHardLockBanner(
                     contentColor = MidnightBg
                 ),
                 shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(
+                    horizontal = if (compact) 10.dp else 12.dp,
+                    vertical = if (compact) 6.dp else 8.dp
+                ),
                 modifier = Modifier
-                    .height(48.dp)
+                    .height(if (compact) 44.dp else 48.dp)
                     .testTag("robot_unlock_button")
             ) {
                 Icon(

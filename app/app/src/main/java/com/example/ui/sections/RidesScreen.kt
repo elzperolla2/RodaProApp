@@ -117,8 +117,8 @@ fun RidesScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("rides_screen"),
-            contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 112.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 88.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
                 RidesCompactHeader(
@@ -137,7 +137,8 @@ fun RidesScreen(
                         onUnlockClick = onUnlockRobot,
                         containerColor = RidesPalette.BannerBackground,
                         borderColor = RidesPalette.BannerBorder,
-                        unlockButtonColor = RidesPalette.Green
+                        unlockButtonColor = RidesPalette.Green,
+                        compact = true
                     )
                 }
             }
@@ -186,13 +187,13 @@ fun RidesScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = 16.dp)
-                .size(56.dp)
+                .size(48.dp)
                 .testTag("rides_fab")
         ) {
             Icon(
                 imageVector = Icons.Filled.Add,
                 contentDescription = "Registrar corrida manualmente",
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(24.dp)
             )
         }
     }

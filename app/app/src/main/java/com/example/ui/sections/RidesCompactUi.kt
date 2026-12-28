@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -122,58 +121,68 @@ internal fun RidesCompactHeader(
                 shape = RoundedCornerShape(14.dp),
                 color = RidesPalette.Yellow
             ) {
-                Box(modifier = Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Filled.DirectionsCar,
                         contentDescription = null,
                         tint = RidesPalette.OnYellow,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
-            Spacer(modifier = Modifier.width(11.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Corridas",
-                    fontSize = 21.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                     color = RidesPalette.TextPrimary,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "$totalDetected ofertas • $acceptedCount aceitas",
-                    fontSize = 12.5.sp,
-                    color = RidesPalette.TextMuted
+                    fontSize = 12.sp,
+                    color = RidesPalette.TextMuted,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = RodaFormatters.brl(totalGrossBrl),
-                fontSize = 19.sp,
+                text = brlNoBreak(totalGrossBrl),
+                fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = RidesPalette.GreenBright,
                 maxLines = 1,
                 softWrap = false
             )
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             // Botão de filtros/ajustes da especificação: mantém a função atual
             // (leitor de oferta / simulador), sem inventar filtro novo.
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = RidesPalette.Purple,
+            Box(
                 modifier = Modifier
                     .size(48.dp)
                     .clickable(onClick = onReaderClick)
                     .testTag("rides_reader_button")
-                    .semantics { contentDescription = "Ler oferta ou simular corrida" }
+                    .semantics { contentDescription = "Ler oferta ou simular corrida" },
+                contentAlignment = Alignment.Center
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Filled.Tune,
-                        contentDescription = null,
-                        tint = RidesPalette.TextPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
+                Surface(
+                    shape = RoundedCornerShape(13.dp),
+                    color = RidesPalette.Purple,
+                    modifier = Modifier.size(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.Tune,
+                            contentDescription = null,
+                            tint = RidesPalette.TextPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }
@@ -185,7 +194,10 @@ internal fun RidesCompactHeader(
                     "${brlPlain(baseline.avgPerHour)}/h",
                 fontSize = 11.5.sp,
                 color = RidesPalette.TextMuted,
-                modifier = Modifier.padding(start = 57.dp, top = 3.dp)
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 48.dp, top = 3.dp)
             )
         }
     }
@@ -199,50 +211,26 @@ internal fun RidesSegmentedControl(
     onAcceptedClick: () -> Unit,
     onTouchedClick: () -> Unit
 ) {
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .background(RidesPalette.Purple, RoundedCornerShape(50))
-                .padding(4.dp)
-        ) {
-            SegmentTab(
-                label = "Aceitas ($acceptedCount)",
-                selected = acceptedSelected,
-                onClick = onAcceptedClick,
-                modifier = Modifier.weight(1f).testTag("rides_tab_registradas")
-            )
-            SegmentTab(
-                label = "Tocadas ($touchedCount)",
-                selected = !acceptedSelected,
-                onClick = onTouchedClick,
-                modifier = Modifier.weight(1f).testTag("rides_tab_tocadas")
-            )
-        }
-        // Selo do robô sobrepondo a borda direita da aba Tocadas, sem cobrir
-        // o texto (o rótulo fica no centro da metade direita).
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .offset(x = 5.dp)
-                .size(31.dp)
-                .background(RidesPalette.Green, CircleShape)
-                .border(2.dp, RidesPalette.Background, CircleShape)
-                .clearAndSetSemantics {
-                    contentDescription = "Robô monitorando as ofertas tocadas"
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "BOT",
-                fontSize = 9.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = RidesPalette.OnYellow,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .background(RidesPalette.Purple, RoundedCornerShape(50))
+            .padding(4.dp)
+    ) {
+        SegmentTab(
+            label = "Aceitas ($acceptedCount)",
+            selected = acceptedSelected,
+            onClick = onAcceptedClick,
+            modifier = Modifier.weight(1f).testTag("rides_tab_registradas")
+        )
+        SegmentTab(
+            label = "Tocadas ($touchedCount)",
+            selected = !acceptedSelected,
+            onClick = onTouchedClick,
+            showBotChip = true,
+            modifier = Modifier.weight(1f).testTag("rides_tab_tocadas")
+        )
     }
 }
 
@@ -251,7 +239,8 @@ private fun SegmentTab(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showBotChip: Boolean = false
 ) {
     Box(
         modifier = modifier
@@ -264,15 +253,45 @@ private fun SegmentTab(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            fontSize = 13.5.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) RidesPalette.OnYellow else RidesPalette.TextPrimary,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            // O rótulo trunca antes do selo BOT, que fica dentro da aba.
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) RidesPalette.OnYellow else RidesPalette.TextPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (showBotChip) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .height(26.dp)
+                        .background(RidesPalette.Green, RoundedCornerShape(50))
+                        .padding(horizontal = 8.dp)
+                        .clearAndSetSemantics {
+                            contentDescription = "Robô monitorando as ofertas tocadas"
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "BOT",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = RidesPalette.OnYellow,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -304,7 +323,7 @@ internal fun RideCompactRow(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 68.dp)
+            .heightIn(min = 62.dp)
             .clickable(onClick = onClick)
             .testTag("ride_item_${ride.id}")
             .semantics(mergeDescendants = true) { contentDescription = description },
@@ -327,16 +346,16 @@ internal fun RideCompactRow(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 11.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+                    .padding(start = 10.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                PlatformLogoCircle(platform = platform, size = 44.dp)
+                PlatformLogoCircle(platform = platform, size = 38.dp)
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = RodaFormatters.brl(ride.grossAmount),
-                            fontSize = 17.sp,
+                            text = brlNoBreak(ride.grossAmount),
+                            fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = RidesPalette.TextPrimary,
                             maxLines = 1,
@@ -355,9 +374,12 @@ internal fun RideCompactRow(
                     Text(
                         text = "${perKmLabel(metrics.perKm.takeIf { it > 0.0 })} • " +
                             perHourLabel(metrics.perHour),
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = display.color
+                        color = display.color,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 RideGradeBadge(display = display, score = metrics.score)
@@ -366,7 +388,7 @@ internal fun RideCompactRow(
                     contentDescription = null,
                     tint = RidesPalette.TextMuted,
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(18.dp)
                         .graphicsLayer { rotationZ = arrowRotation }
                 )
             }
@@ -387,15 +409,15 @@ internal fun RideGradeBadge(
 ) {
     Box(
         modifier = modifier
-            .widthIn(min = 92.dp)
-            .heightIn(min = 30.dp)
+            .widthIn(min = 82.dp)
+            .heightIn(min = 26.dp)
             .background(display.color, RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = display.badgeText(score),
-            fontSize = 12.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.ExtraBold,
             color = display.onColor,
             textAlign = TextAlign.Center,
@@ -1053,7 +1075,11 @@ private fun perHourLabel(perHour: Double): String =
     if (perHour <= 0.0) "—/h" else "${brlPlain(perHour)}/h"
 
 private fun brlPlain(value: Double): String =
-    String.format(Locale("pt", "BR"), "R$ %.2f", value).replace('.', ',')
+    String.format(Locale("pt", "BR"), "R\$\u00A0%,.2f", value)
+
+/** Valor principal/total sem quebra entre "R$" e o número (espaço fixo). */
+private fun brlNoBreak(value: Double): String =
+    RodaFormatters.brl(value).replace("R$ ", "R\$\u00A0")
 
 private fun isDistanceOnlyAddress(value: String): Boolean {
     val text = value.trim()
