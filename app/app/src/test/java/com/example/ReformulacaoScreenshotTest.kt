@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -72,6 +73,8 @@ import com.example.domain.financial.FinanceDashboardAggregator
 import com.example.domain.financial.FinancePeriodFilter
 import com.example.domain.financial.HomeFinancialSummary
 import com.example.domain.financial.JourneyCoverageSnapshot
+import com.example.domain.financial.PeriodMetricsSummary
+import com.example.domain.financial.PlatformBreakdown
 import com.example.domain.rides.PlatformBotMode
 import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.PlatformSpec
@@ -84,7 +87,10 @@ import com.example.ui.home.HomeUiState
 import com.example.ui.navigation.RodaNorteDestination
 import com.example.ui.navigation.RodaNorteDestination as NavDest
 import com.example.ui.navigation.rodaNorteBottomBarDestinations
+import com.example.ui.components.HourlyEarningsPoint
+import com.example.ui.sections.DailyChartBar
 import com.example.ui.sections.FinanceCalendarScreen
+import com.example.ui.sections.MetricsScreen
 import com.example.ui.sections.RadarUiState
 import com.example.ui.sections.RidesScreen
 import com.example.ui.sections.RobotScreen
@@ -106,6 +112,54 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Escala real do S23 Ultra do Eliezer, medida no print de reprovação da
+ * DEV 461 (`1001876804_3_5n6h.jpg`, 955x2048 px) — fixture reutilizável
+ * para prints antes/depois de QUALQUER tela (não só a Início):
+ *
+ * - Largura 384dp: margem dos cards 12dp = 30px (30/955 = 12/384);
+ *   círculo amarelo da aba ativa 40dp x escala 1,12 = 44,8dp = 111px;
+ *   emblema do cabeçalho 40dp = ~100px; respiro da barra inferior
+ *   10dp = ~25px. Tudo fecha em 2,487px/dp (955/384), ou seja, o
+ *   aparelho NÃO está nos 411dp da fixture antiga: está em 384dp
+ *   (zoom de exibição/densidade do Samsung), e a altura proporcional
+ *   é 2048/2,487 = 824dp.
+ * - A tela real NÃO recebe 824dp: o Scaffold desconta a barra de
+ *   status (~25dp, centro do cabeçalho de 48dp em ~55dp com o
+ *   respiro de 6dp da coluna) e
+ *   a barra inferior inteira (~98dp: respiros 8+8 + superfície de
+ *   82dp medida no print, de 733dp a 815dp). Sobra ~701dp úteis para
+ *   a Início — abaixo dos 810dp que ligam o modo compacto e muito
+ *   abaixo dos 891dp livres da fixture antiga (que ainda renderizava
+ *   a Início solta, sem status nem barra inferior).
+ * - Fonte ampliada [FONT_SCALE] = 1,15, calibrada pelos candidatos
+ *   `antes-462-escala-*`: em 384dp com fonte 1,0 a tela cabe inteira
+ *   (sem sobreposição, "HOJE" visível, mini-cards iguais); com 1,3
+ *   ela quebra além do print real (saudação truncada, Meta em 2
+ *   linhas, Pausar/Encerrar somem). Em 360dp/fonte 1,15 também
+ *   quebra além do real e em 411dp/fonte 1,15 cabe — a largura fica
+ *   cercada em 384dp. Com 384x824 + fonte 1,15 + moldura, as
+ *   fronteiras das seções batem com o print real a 1-2dp (Cockpit
+ *   termina em 380dp nos dois, Turno 399-537dp, clima termina em
+ *   649dp, Pausar/Encerrar terminam em 719dp, barra 733/734-814/815dp)
+ *   e todos os defeitos reaparecem: "HOJE" cortado, "Média R$/km" em
+ *   2 linhas com mini-cards desiguais e Pausar/Encerrar espremidos
+ *   sobre Manutenção/Financeiro.
+ *
+ * Uso: `@Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)`,
+ * renderizar dentro de uma moldura com [STATUS_BAR_DP] no topo e a
+ * barra inferior real embaixo (ver `setHomeEscalaRealContent`), com
+ * `LocalDensity` em [FONT_SCALE]. Sem a moldura, o print volta a
+ * mentir sobre a altura útil.
+ */
+internal object EscalaRealS23 {
+    const val WIDTH_DP = 384
+    const val HEIGHT_DP = 824
+    const val STATUS_BAR_DP = 25
+    const val FONT_SCALE = 1.15f
+    const val QUALIFIERS = "w384dp-h824dp-xhdpi"
+}
 
 /**
  * Prints ANTES/DEPOIS da reformulação (Início, Robô, barra inferior,
@@ -147,6 +201,19 @@ class ReformulacaoScreenshotTest {
 
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    // fontScale realmente visto dentro da composicao (prova da fixture).
+    private var observedFontScale: Float = -1f
+
+    private fun assertFontScaleApplied(expected: Float) {
+        println(
+            "FIXTURE-FONTSCALE esperado=$expected observado=$observedFontScale"
+        )
+        check(kotlin.math.abs(observedFontScale - expected) < 0.001f) {
+            "fontScale da fixture nao aplicado: esperado=$expected " +
+                "observado=$observedFontScale"
+        }
+    }
 
     private val prefix: String =
         System.getenv("REFORMULACAO_PRINTS_PREFIX") ?: "antes-reformulacao"
@@ -284,6 +351,425 @@ class ReformulacaoScreenshotTest {
         capture("inicio-fonte-ampliada")
         scrollDown(2)
         capture("inicio-fonte-ampliada-rolado")
+    }
+
+    // ---------- 1b. Início na escala real do S23 (DEV 462) ----------
+    //
+    // Reprodução do print real que reprovou a 461: mesma moldura do
+    // aparelho (status ~30dp + barra inferior real ~98dp descontados
+    // da altura) e dados do print (R$ 37,69, 3 corridas, 22,4 km,
+    // gauge R$ 1,68/km, Ritmo médio, R$ 13,47/h, meta 18%, turno
+    // ativo há 2h47m55, clima 29°C, sem banner Hard-Lock).
+    // Candidatos variam largura (altura proporcional ao aspecto do
+    // aparelho, 824/384) e fontScale; o principal é o
+    // captureInicioEscalaRealS23, na escala de EscalaRealS23.
+
+    /**
+     * Moldura do aparelho real: barra de status (respiro de
+     * [EscalaRealS23.STATUS_BAR_DP]) + conteúdo com o peso restante +
+     * barra inferior real — o mesmo desconto que o Scaffold faz com
+     * `WindowInsets.statusBars` e o `bottomBar`. É esta altura útil
+     * (~701dp em 384x824), e não a altura total, que a Início recebe.
+     */
+    private fun setHomeEscalaRealContent(fontScale: Float, hardLocked: Boolean = false) {
+        val sections = SettingsTestFixtures.uiState()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            RodaNorteTheme {
+                val density = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density.density, fontScale)
+                ) {
+                    val appliedDensity = LocalDensity.current
+                    SideEffect { observedFontScale = appliedDensity.fontScale }
+                    Column(
+                        modifier = Modifier.fillMaxSize().background(MidnightBg)
+                    ) {
+                        Spacer(modifier = Modifier.height(EscalaRealS23.STATUS_BAR_DP.dp))
+                        val navController = rememberNavController()
+                        Box(modifier = Modifier.weight(1f)) {
+                            NavHost(
+                                navController = navController,
+                                startDestination = RodaNorteDestination.Home,
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                composable<RodaNorteDestination.Home> {
+                                    HomeScreen(
+                                        uiState = if (hardLocked) {
+                                            homeFixturePrintReal().copy(
+                                                robotRuntime = hardLockState()
+                                            )
+                                        } else {
+                                            homeFixturePrintReal()
+                                        },
+                                        snackbarHostState = remember { SnackbarHostState() },
+                                        onStartJourney = {},
+                                        onPauseJourney = {},
+                                        onResumeJourney = {},
+                                        onFinishJourney = {},
+                                        onRegisterFueling = { _, _, _, _, _, _, _ -> },
+                                        onMarkNotificationsRead = {},
+                                        onNavigateToSettings = {},
+                                        // Sem alerta no print real: sem selo
+                                        // no tile Manutenção.
+                                        maintenanceSummary = sections.maintenanceSummary
+                                            .copy(warningCount = 0, overdueCount = 0),
+                                        radarState = radarFixturePrintReal(),
+                                        onClearFeedback = {}
+                                    )
+                                }
+                            }
+                        }
+                        val backStackEntry by navController.currentBackStackEntryAsState()
+                        RealBottomBarOrShell(
+                            currentDestination = backStackEntry?.destination,
+                            startAtRides = false
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(500)
+        assertFontScaleApplied(fontScale)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureInicioEscalaRealS23() {
+        setHomeEscalaRealContent(fontScale = EscalaRealS23.FONT_SCALE)
+        capture("escala-real-s23-inicio")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w384dp-h824dp-xhdpi")
+    fun captureInicioEscala384Fonte100() {
+        setHomeEscalaRealContent(fontScale = 1.0f)
+        capture("escala-384dp-fonte100")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w384dp-h824dp-xhdpi")
+    fun captureInicioEscala384Fonte115() {
+        setHomeEscalaRealContent(fontScale = 1.15f)
+        capture("escala-384dp-fonte115")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w384dp-h824dp-xhdpi")
+    fun captureInicioEscala384Fonte130() {
+        setHomeEscalaRealContent(fontScale = 1.3f)
+        capture("escala-384dp-fonte130")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w360dp-h772dp-xhdpi")
+    fun captureInicioEscala360Fonte115() {
+        setHomeEscalaRealContent(fontScale = 1.15f)
+        capture("escala-360dp-fonte115")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w411dp-h882dp-xhdpi")
+    fun captureInicioEscala411Fonte115() {
+        setHomeEscalaRealContent(fontScale = 1.15f)
+        capture("escala-411dp-fonte115")
+    }
+
+
+    // ---------- 1c. DEPOIS 462 na escala real (moldura completa) ----------
+    //
+    // Rodar com REFORMULACAO_PRINTS_PREFIX=depois-462: os nomes saem
+    // depois-462-*.png. Todas as telas na moldura do aparelho real
+    // (status 25dp + barra inferior real, 384x824dp, fonte 1,15),
+    // salvo as variações de largura/fonte da Início. A bolha OFF é
+    // overlay de outro processo/janela: não aparece em print de
+    // Compose — o que o print prova é o cabeçalho sem a bolha por
+    // cima (sino e engrenagem inteiros e simétricos).
+
+    /** Moldura escala-real genérica para qualquer tela. */
+    private fun setEscalaRealContent(
+        destination: RodaNorteDestination,
+        fontScale: Float = EscalaRealS23.FONT_SCALE,
+        content: @Composable () -> Unit
+    ) {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            RodaNorteTheme {
+                val density = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density.density, fontScale)
+                ) {
+                    val appliedDensity = LocalDensity.current
+                    SideEffect { observedFontScale = appliedDensity.fontScale }
+                    Column(
+                        modifier = Modifier.fillMaxSize().background(MidnightBg)
+                    ) {
+                        Spacer(modifier = Modifier.height(EscalaRealS23.STATUS_BAR_DP.dp))
+                        val navController = rememberNavController()
+                        Box(modifier = Modifier.weight(1f)) {
+                            NavHost(
+                                navController = navController,
+                                startDestination = destination,
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                composable<RodaNorteDestination.Home> { content() }
+                                composable<RodaNorteDestination.Rides> { content() }
+                                composable<RodaNorteDestination.Robot> { content() }
+                                composable<RodaNorteDestination.Metrics> { content() }
+                                composable<RodaNorteDestination.FinanceCalendar> { content() }
+                                composable<RodaNorteDestination.Settings> { content() }
+                            }
+                        }
+                        val backStackEntry by navController.currentBackStackEntryAsState()
+                        RealBottomBarOrShell(
+                            currentDestination = backStackEntry?.destination,
+                            startAtRides = destination is RodaNorteDestination.Rides
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(500)
+        assertFontScaleApplied(fontScale)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureDepois462InicioTopoERolado() {
+        setHomeEscalaRealContent(fontScale = EscalaRealS23.FONT_SCALE)
+        capture("inicio-topo")
+        scrollDown(4)
+        capture("inicio-rolado-fim")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureDepois462InicioHardLock() {
+        setHomeEscalaRealContent(
+            fontScale = EscalaRealS23.FONT_SCALE, hardLocked = true
+        )
+        capture("inicio-hardlock")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w360dp-h772dp-xhdpi")
+    fun captureDepois462Inicio360dp() {
+        setHomeEscalaRealContent(fontScale = EscalaRealS23.FONT_SCALE)
+        capture("inicio-360dp")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureDepois462InicioFonte130() {
+        setHomeEscalaRealContent(fontScale = 1.3f)
+        // Prova medida: titulo de 19sp de linha SEM auto-shrink mede
+        // ~24,7dp de altura a 1,3x (seriam ~21,9dp a 1,15x e 19dp a
+        // 1,0x). xhdpi: 2px por dp. Textos com auto-shrink encolhem
+        // de proposito e nao servem de regua.
+        val bounds = composeRule.onNodeWithText("Turno & Odômetro")
+            .fetchSemanticsNode().boundsInRoot
+        val heightDp = bounds.height / 2f
+        println("FIXTURE-FONTSCALE tituloTurno alturaDp=$heightDp")
+        check(heightDp > 23f) {
+            "titulo nao cresceu com fontScale 1,3: alturaDp=$heightDp"
+        }
+        capture("inicio-fonte130")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w360dp-h772dp-xhdpi")
+    fun captureDepois462Inicio360Fonte130() {
+        setHomeEscalaRealContent(fontScale = 1.3f)
+        capture("inicio-360dp-fonte130")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureDepois462Corridas() {
+        PlatformLogoCache.clear()
+        seedPlatforms()
+        val now = System.currentTimeMillis()
+        val uiState = SettingsTestFixtures.uiState().copy(
+            touchedRides = dayRidesFixture(now).mapIndexed { index, ride ->
+                ride.copy(
+                    id = 500L + index,
+                    rideState = "TOCADA",
+                    timestampMillis = now - index * 17 * 60_000L
+                )
+            },
+            registeredRides = dayRidesFixture(now),
+            dayViewStartMillis = 0L,
+            overlayRobotConfig = robotConfig(),
+            robotRuntime = hardLockState()
+        )
+        seedPlatforms()
+        setEscalaRealContent(RodaNorteDestination.Rides) {
+            Box(Modifier.fillMaxSize().background(Color(0xFF0B0A14))) {
+                RidesScreen(
+                    uiState = uiState,
+                    snackbarHostState = remember { SnackbarHostState() },
+                    onRegisterRide = { _, _, _, _, _, _, _, _, _, _ -> },
+                    onAcceptTouchedRide = {},
+                    onDeleteRide = {},
+                    onSimulateOfferText = {},
+                    onSimulateOfferStructured = { _, _, _, _, _, _, _ -> },
+                    onDismissDetectedPreview = {},
+                    onClearFeedback = {},
+                    onUnlockRobot = {}
+                )
+            }
+        }
+        capture("corridas")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureDepois462RoboRegras() {
+        setEscalaRealContent(RodaNorteDestination.Robot) {
+            RobotScreen(
+                config = robotConfig(),
+                robotRuntimeController = RobotRuntimeController,
+                snackbarHostState = remember { SnackbarHostState() },
+                onUpdateOverlayConfig = {},
+                onToggleFloatingBubble = {},
+                onUnlockRobot = {},
+                onNavigateToPlatforms = {},
+                onNavigateToRules = {},
+                onNavigateToLog = {},
+                onClearFeedback = {}
+            )
+        }
+        composeRule.onNodeWithText("Regras").performClick()
+        composeRule.mainClock.advanceTimeBy(500)
+        capture("robo-regras")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureDepois462FinanceiroResumo() {
+        val uiState = financeFixture(FinancePeriodFilter.HOJE)
+        setEscalaRealContent(RodaNorteDestination.FinanceCalendar()) {
+            Box(Modifier.fillMaxSize().background(Color(0xFF0B1021))) {
+                FinanceCalendarScreen(
+                    uiState = uiState,
+                    snackbarHostState = remember { SnackbarHostState() },
+                    onSelectCalendarDay = {},
+                    onPreviousCalendarMonth = {},
+                    onNextCalendarMonth = {}
+                )
+            }
+        }
+        capture("financeiro-resumo")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureDepois462FinanceiroAgenda() {
+        val uiState = financeFixture(FinancePeriodFilter.HOJE)
+        setEscalaRealContent(RodaNorteDestination.FinanceCalendar()) {
+            Box(Modifier.fillMaxSize().background(Color(0xFF0B1021))) {
+                FinanceCalendarScreen(
+                    uiState = uiState,
+                    snackbarHostState = remember { SnackbarHostState() },
+                    onSelectCalendarDay = {},
+                    onPreviousCalendarMonth = {},
+                    onNextCalendarMonth = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("finance_subtab_agenda").performClick()
+        composeRule.mainClock.advanceTimeBy(500)
+        capture("financeiro-agenda")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureDepois462Metricas() {
+        val now = System.currentTimeMillis()
+        val uiState = SettingsTestFixtures.uiState().copy(
+            overlayRobotConfig = robotConfig(),
+            robotRuntime = hardLockState(),
+            registeredRides = dayRidesFixture(now),
+            rides = dayRidesFixture(now),
+            periodMetrics = PeriodMetricsSummary(
+                label = "Hoje",
+                grossRevenueBrl = 246.90,
+                netRideEarningsBrl = 212.60,
+                estimatedCostsBrl = 86.40,
+                realNetProfitBrl = 108.20,
+                ridesCount = 16,
+                totalDistanceKm = 104.3,
+                totalMinutes = 278,
+                earningsPerKmBrl = 2.04,
+                earningsPerHourBrl = 45.88,
+                profitMarginPercent = 43.8,
+                averageConsumptionKmPerL = 11.5,
+                emptyKm = 18.6,
+                journeyDistanceKm = 104.3,
+                platformBreakdowns = listOf(
+                    PlatformBreakdown("uber", "Uber", 7, 112.40, 96.60, 38.20, 52.40, 45.5),
+                    PlatformBreakdown("99", "99", 5, 78.30, 67.10, 29.60, 34.80, 31.6),
+                    PlatformBreakdown("indrive", "inDrive", 4, 56.20, 48.90, 18.60, 21.00, 22.9)
+                ),
+                extraExpensesBrl = 18.0
+            ),
+            dailyChartBars = listOf(
+                DailyChartBar("seg", 142.0, 58.0),
+                DailyChartBar("ter", 168.5, 64.0),
+                DailyChartBar("qua", 121.0, 49.0),
+                DailyChartBar("qui", 189.0, 71.0),
+                DailyChartBar("sex", 212.6, 86.4),
+                DailyChartBar("sáb", 196.0, 78.0),
+                DailyChartBar("dom", 88.0, 36.0)
+            ),
+            hourlyEarningsPoints = listOf(
+                HourlyEarningsPoint("06h", 18.0),
+                HourlyEarningsPoint("08h", 34.0),
+                HourlyEarningsPoint("10h", 27.0),
+                HourlyEarningsPoint("12h", 41.0),
+                HourlyEarningsPoint("14h", 30.0),
+                HourlyEarningsPoint("16h", 46.0),
+                HourlyEarningsPoint("18h", 52.0)
+            )
+        )
+        setEscalaRealContent(RodaNorteDestination.Metrics) {
+            MetricsScreen(
+                uiState = uiState,
+                onSelectPeriod = {},
+                onToggleRealMode = {},
+                onEditGoal = {},
+                onOpenFinanceCalendar = {}
+            )
+        }
+        capture("metricas")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureDepois462AjustesGrupo4() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val updateManager = SettingsTestFixtures.updateManager(context)
+        val uiState = SettingsTestFixtures.uiState()
+            .copy(robotRuntime = hardLockState(), overlayRobotConfig = robotConfig())
+        seedPlatforms()
+        setEscalaRealContent(RodaNorteDestination.Settings()) {
+            Box(Modifier.fillMaxSize().background(Color(0xFF0B1021))) {
+                SettingsScreen(
+                    uiState = uiState,
+                    snackbarHostState = remember { SnackbarHostState() },
+                    onUpdateOverlayConfig = {},
+                    onUpsertNeighborhoodRule = { _, _, _, _ -> },
+                    onDeleteNeighborhoodRule = {},
+                    onSaveVehicleProfile = { _, _, _, _, _, _ -> },
+                    onClearFeedback = {},
+                    appUpdateManager = updateManager,
+                    onNavigateToMaintenance = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag(SettingsGroup.ROBOT.testTag).performClick()
+        composeRule.mainClock.advanceTimeBy(500)
+        capture("ajustes-grupo4")
     }
 
     // ---------- 2. Robô ----------
@@ -1103,6 +1589,88 @@ class ReformulacaoScreenshotTest {
                 totalMonthDistanceKm = report.totalMonthDistanceKm + 104.3,
                 totalMonthGrossBrl = report.totalMonthGrossBrl + 246.90,
                 totalMonthRealNetBrl = report.totalMonthRealNetBrl + 108.20
+            )
+        )
+    }
+
+    /**
+     * Dados do print real da 461 no S23: bruto/líquido R$ 37,69,
+     * 3 corridas (R$ 12,56/corrida), 22,4 km GPS e 0,0 manual
+     * (R$ 1,68/km), turno ativo há 2h47m55 (R$ 13,47/h), custo/km
+     * R$ 0,00, meta R$ 200,00 em 18% (faltam R$ 162,31), sem gastos,
+     * sem último abastecimento (só Manutenção | Financeiro), sem
+     * banner Hard-Lock e sem selo no sino.
+     */
+    private fun homeFixturePrintReal(): HomeUiState {
+        val base = homeFixture(hardLocked = false)
+        val now = System.currentTimeMillis()
+        val workedMillis = (2 * 3600 + 47 * 60 + 55) * 1000L
+        val nets = listOf(11.20, 13.49, 13.00)
+        return base.copy(
+            driver = base.driver?.copy(fullName = "elzperolla (Master)"),
+            currentOpenJourney = base.currentOpenJourney?.copy(
+                startedAtMillis = now - workedMillis,
+                totalPausedMillis = 0L,
+                distanceKm = 0.0,
+                gpsDistanceKm = 22.4,
+                fixedDailyCostBrl = 0.0
+            ),
+            latestFueling = null,
+            liveGpsTelemetry = base.liveGpsTelemetry.copy(sessionGpsKm = 22.4),
+            todayExpenses = emptyList(),
+            goalConfig = robotConfig().copy(dailyGoalBrl = 200.0),
+            monthlyAnalytics = base.monthlyAnalytics?.copy(
+                adjustedDailyGoalTodayBrl = 200.0,
+                todayEarnedBrl = 37.69
+            ),
+            financialSummary = base.financialSummary.copy(
+                todayGrossRevenueBrl = 37.69,
+                todayNetRideEarningsBrl = 37.69,
+                todayRidesCount = 3,
+                todayDistanceKm = 22.4,
+                coverage = base.financialSummary.coverage.copy(
+                    accumulatedCostsBrl = 0.0,
+                    realNetProfitBrl = 37.69,
+                    hasCostBaseline = true
+                ),
+                todayExpensesBrl = 0.0
+            ),
+            unreadNotificationsCount = 0,
+            todayRideMinutes = 168,
+            dayRides = nets.mapIndexed { index, net ->
+                RideEntity(
+                    id = 700L + index,
+                    driverId = "driver-print",
+                    journeyId = 41,
+                    platform = RidePlatform.UBER.name,
+                    grossAmount = net,
+                    platformFeeAmount = 0.0,
+                    netPlatformAmount = net,
+                    distanceKm = 7.4,
+                    durationMinutes = 18 + index * 4,
+                    estimatedCostBrl = 0.0,
+                    estimatedNetProfitBrl = net,
+                    timestampMillis = now - (120L - index * 45L) * 60_000L,
+                    rideState = "REGISTRADA",
+                    pickupDistanceKm = 1.0,
+                    originText = "Centro",
+                    destinationText = "Ji-Paraná - RO",
+                    originNeighborhood = "Centro",
+                    destinationNeighborhood = "Centro",
+                    qualityRating = "MEDIA"
+                )
+            }
+        )
+    }
+
+    /** Clima do print real: 29°C em Ji-Paraná, chuva (gota, borda âmbar). */
+    private fun radarFixturePrintReal(): RadarUiState {
+        val base = radarFixture()
+        return base.copy(
+            weather = base.weather?.copy(
+                currentTempC = 29.0,
+                currentCondition = WeatherConditionType.RAIN,
+                currentDescription = "Chuva"
             )
         )
     }

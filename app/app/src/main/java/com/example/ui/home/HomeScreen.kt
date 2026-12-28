@@ -1,10 +1,16 @@
-﻿package com.example.ui.home
+package com.example.ui.home
 
 import android.Manifest
 import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,18 +25,19 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.EvStation
-import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.EvStation
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -38,23 +45,18 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.IconButton
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -64,18 +66,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -86,12 +89,12 @@ import com.example.data.local.ExpenseCategory
 import com.example.data.local.JourneyEntity
 import com.example.data.local.JourneyStatus
 import com.example.data.local.VehiclePropulsionType
+import com.example.domain.maintenance.MaintenanceSummary
 import com.example.service.RodaNorteLocationService
 import com.example.service.SystemPermissionsHelper
 import com.example.ui.components.AutoShrinkText
 import com.example.ui.components.RodaFormatters
 import com.example.ui.components.rememberReducedMotion
-import com.example.domain.maintenance.MaintenanceSummary
 import com.example.ui.sections.RadarUiState
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertAmberContainer
@@ -102,14 +105,14 @@ import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.NightNavy
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.ProfitGreenContainer
+import com.example.ui.theme.ProfitGreenContainer
 import com.example.ui.theme.RodaPurple
 import com.example.ui.theme.RodaPurpleBorder
 import com.example.ui.theme.RodaYellow
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.ProfitGreenContainer
-import kotlinx.coroutines.delay
 import java.util.Calendar
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -371,24 +374,20 @@ fun HomeScreen(
     )
 
     // ------------------------------------------------------------------
-    // Início SEM rolagem (regra dura): coluna fixa que cabe em 411x891 com
-    // e sem banner Hard-Lock. Orçamento com banner (~733dp): cabeçalho 48,
-    // banner 60, Cockpit ~248, Turno ~135, ações 48, clima 48,
-    // atalhos 66, clima 72, Pausar/Encerrar 48, respiros de 6dp. O espaço que sobra
-    // (sem banner / sem turno) vai para o espaçador flexível antes dos
-    // botões ancorados no rodapé, acima da navegação.
-    //
-    // Blocos condicionais sem empurrar a tela:
-    // - Primeiros passos: barra compacta de 48dp; checklist completo abre
-    //   em folha (HomeFirstStepsCard), X oculta de vez.
-    // - Pausa automática GPS: barra compacta de 48dp com Retomar.
-    // - Gastos do dia: fundidos no tile "+ Gasto" das ações rápidas.
-    // - Último abastecimento: terceiro tile na linha Manutenção/Financeiro.
-    // Degradação por prioridade (fonte ampliada, altura curta ou barras
-    // condicionais): somem períodos/subtítulos do clima, subtítulos dos
-    // atalhos e do Turno, temperatura do cabeçalho; gauge encolhe. Com
-    // primeiros passos + pausa GPS juntos, o clima sai (segue acessível
-    // pelo Radar na navegação). Valor nunca é cortado nem rola.
+    // Início em 3 zonas que NUNCA se sobrepõem (correção da DEV 461,
+    // reprovada no aparelho real: 384x824dp, fonte 1,15, altura útil
+    // ~701dp — a fixture antiga 411x891 fonte 1,0 mentia):
+    // 1) TOPO fixo: cabeçalho + banners (Hard-Lock, primeiros passos,
+    //    pausa GPS), sempre visíveis;
+    // 2) MEIO ROLÁVEL (LazyColumn): Cockpit → Turno → atalhos rápidos →
+    //    clima → Manutenção/Financeiro, nessa ordem; ao rolar até o fim,
+    //    o último bloco fica 100% inteiro com respiro até o rodapé;
+    // 3) RODAPÉ FIXO fora do scroll: Pausar/Encerrar (ou Abrir Turno)
+    //    sobre fundo sólido, acima da navegação inferior.
+    // Rolagem do meio é aceita; sobreposição e corte, nunca. Margem
+    // lateral única de 16dp e gaps uniformes entre blocos (12dp; 8dp no
+    // compacto: fonte 1,3 ou largura de 360dp). Nenhum bloco some por
+    // falta de altura — o clima não é mais escondido.
     // ------------------------------------------------------------------
     val showHardLockBanner = uiState.robotRuntime.isHardLocked &&
         uiState.driver?.robotEnabled != false
@@ -425,160 +424,212 @@ fun HomeScreen(
             .fillMaxSize()
             .background(MidnightBg)
     ) {
-        val compact = fontScale > 1.15f || maxHeight < 810.dp ||
-            (showHardLockBanner && (showFirstStepsBar || showGpsPauseBar)) ||
-            (showFirstStepsBar && showGpsPauseBar)
-        val hideWeather = showFirstStepsBar && showGpsPauseBar
+        // Escala real do S23 (384dp, fonte 1,15) é o caso NORMAL; o
+        // compacto entra só na fonte 1,3 ou na largura de 360dp.
+        val compact = fontScale > 1.15f || maxWidth < 370.dp
+        val blockGap = if (compact) 8.dp else 12.dp
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-                .testTag("home_column"),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .testTag("home_column")
         ) {
-            HomeHeader(
-                driverName = uiState.driver?.fullName ?: "Motorista",
-                cityLabel = buildString {
-                    append(
-                        uiState.driver?.city?.takeIf { it.isNotBlank() }
-                            ?: radarState.activeCity
-                    )
-                    if (!compact) {
-                        radarState.weather?.let { weather ->
-                            append(" • ")
-                            append(weather.currentTempC.toInt())
-                            append("°C")
-                        }
-                    }
-                },
-                journeyStatus = uiState.journeyStatus,
-                unreadNotifications = uiState.unreadNotificationsCount,
-                pulse = pulse,
-                compact = compact,
-                onSettingsClick = onNavigateToSettings,
-                // Sino abre o Mural direto (destino único de avisos).
-                onNotificationsClick = {
-                    onMarkNotificationsRead()
-                    onNavigateToMural()
-                }
-            )
-
-            if (showHardLockBanner) {
-                com.example.ui.components.RobotHardLockBanner(
-                    runtime = uiState.robotRuntime,
-                    onUnlockClick = onUnlockRobot
-                )
-            }
-
-            if (showFirstStepsBar) {
-                HomeFirstStepsCompactBar(
-                    steps = firstSteps,
-                    onOpenChecklist = { showFirstStepsSheet = true },
-                    onDismiss = {
-                        firstStepsDismissed = true
-                        firstStepsPrefs.edit()
-                            .putBoolean("first_steps_dismissed", true)
-                            .apply()
-                    }
-                )
-            }
-
-            if (showGpsPauseBar) {
-                GpsAutoPauseBanner(
-                    stoppedMinutes = uiState.gpsInactivityMinutes,
-                    onResumeClick = onResumeJourney
-                )
-            }
-
-            HomeSectionSpacer()
-
-            HeroTodayPanelCard(
-                uiState = uiState,
-                totalTodayWorkedMs = totalTodayWorkedMs,
-                pulse = pulse,
-                reducedMotion = reducedMotion,
-                compact = compact,
-                onOpenMetrics = onNavigateToMetrics,
-                onEditGoalClick = onNavigateToGoals,
-                onCostPerKmClick = onNavigateToCarCosts
-            )
-
-            HomeSectionSpacer()
-
-            JourneyControlCard(
-                status = uiState.journeyStatus,
-                openJourney = uiState.currentOpenJourney,
-                activeElapsedMillis = openJourneyActiveMs,
-                gpsTrackingEnabled = uiState.useGpsJourneyTracking,
-                gpsPermissionGranted = hasLocationPermission,
-                isLocationProviderEnabled = isLocationProviderEnabled,
-                liveGpsTelemetry = uiState.liveGpsTelemetry,
-                compact = compact,
-                onRequestGpsPermission = ::requestLocationPermissionsSafely,
-                onOpenLocationSettings = {
-                    SystemPermissionsHelper.openLocationSettings(context)
-                },
-                onUpdateManualKmClick = { showManualOdoDialog = true }
-            )
-
-            HomeSectionSpacer()
-
-            QuickActionsStrip(
-                todayExpensesTotalBrl = uiState.todayExpenses.sumOf { it.amountBrl },
-                compact = compact,
-                onExpenseClick = { showExpenseDialog = true },
-                onRidesClick = onNavigateToRides,
-                onMetricsClick = onNavigateToMetrics
-            )
-
-            HomeSectionSpacer()
-
-            if (!hideWeather) {
-                HomeWeatherMiniCard(
-                    radarState = radarState,
+            // ---- Zona 1: topo fixo -------------------------------------
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(blockGap)
+            ) {
+                HomeHeader(
+                    driverName = uiState.driver?.fullName ?: "Motorista",
+                    // Sem temperatura aqui: ela ja vive no card de
+                    // clima (duplicada no cabecalho era ruido).
+                    cityLabel = uiState.driver?.city?.takeIf { it.isNotBlank() }
+                        ?: radarState.activeCity,
+                    journeyStatus = uiState.journeyStatus,
+                    unreadNotifications = uiState.unreadNotificationsCount,
+                    pulse = pulse,
                     compact = compact,
-                    onOpenRadar = onNavigateToRadar
+                    onSettingsClick = onNavigateToSettings,
+                    // Sino abre o Mural direto (destino único de avisos).
+                    onNotificationsClick = {
+                        onMarkNotificationsRead()
+                        onNavigateToMural()
+                    }
                 )
+
+                if (showHardLockBanner) {
+                    com.example.ui.components.RobotHardLockBanner(
+                        runtime = uiState.robotRuntime,
+                        onUnlockClick = onUnlockRobot
+                    )
+                }
+
+                if (showFirstStepsBar) {
+                    HomeFirstStepsCompactBar(
+                        steps = firstSteps,
+                        onOpenChecklist = { showFirstStepsSheet = true },
+                        onDismiss = {
+                            firstStepsDismissed = true
+                            firstStepsPrefs.edit()
+                                .putBoolean("first_steps_dismissed", true)
+                                .apply()
+                        }
+                    )
+                }
+
+                if (showGpsPauseBar) {
+                    GpsAutoPauseBanner(
+                        stoppedMinutes = uiState.gpsInactivityMinutes,
+                        onResumeClick = onResumeJourney
+                    )
+                }
             }
 
-            HomeSectionSpacer()
+            // ---- Zona 2: meio rolável ----------------------------------
+            // contentPadding inferior de 12dp: no fim da rolagem,
+            // Manutenção/Financeiro ficam inteiros com respiro >= 10dp
+            // até o rodapé fixo, sem passar por baixo dele.
+            // Fade na borda inferior da area rolavel (portao 462): em
+            // repouso o corte cai dissolvido num gradiente, nunca
+            // fatiando glifo de timer/km. Some no fim da rolagem para
+            // nao cobrir o ultimo bloco inteiro.
+            val homeScrollState = rememberLazyListState()
+            val showHomeScrollFade by remember {
+                derivedStateOf { homeScrollState.canScrollForward }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+            LazyColumn(
+                state = homeScrollState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("home_scroll"),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = blockGap,
+                    bottom = 12.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(blockGap)
+            ) {
+                item(key = "home_cockpit") {
+                    HeroTodayPanelCard(
+                        uiState = uiState,
+                        totalTodayWorkedMs = totalTodayWorkedMs,
+                        pulse = pulse,
+                        reducedMotion = reducedMotion,
+                        compact = compact,
+                        onOpenMetrics = onNavigateToMetrics,
+                        onEditGoalClick = onNavigateToGoals,
+                        onCostPerKmClick = onNavigateToCarCosts
+                    )
+                }
 
-            HomeMaintenanceFinanceRow(
-                maintenanceSummary = maintenanceSummary,
-                latestFuelingLabel = uiState.latestFueling?.let { latest ->
-                    "${latest.fuelType} • ${RodaFormatters.brl(latest.totalPaid)}"
-                },
-                latestFuelingIsElectric = uiState.latestFueling?.isElectricCharge == true,
-                compact = compact,
-                onOpenMaintenance = onNavigateToMaintenance,
-                onOpenFinance = onNavigateToFinance,
-                onOpenFuelingHistory = { showFuelingHistorySheet = true }
-            )
+                item(key = "home_journey") {
+                    JourneyControlCard(
+                        status = uiState.journeyStatus,
+                        openJourney = uiState.currentOpenJourney,
+                        activeElapsedMillis = openJourneyActiveMs,
+                        gpsTrackingEnabled = uiState.useGpsJourneyTracking,
+                        gpsPermissionGranted = hasLocationPermission,
+                        isLocationProviderEnabled = isLocationProviderEnabled,
+                        liveGpsTelemetry = uiState.liveGpsTelemetry,
+                        compact = compact,
+                        onRequestGpsPermission = ::requestLocationPermissionsSafely,
+                        onOpenLocationSettings = {
+                            SystemPermissionsHelper.openLocationSettings(context)
+                        },
+                        onUpdateManualKmClick = { showManualOdoDialog = true }
+                    )
+                }
 
-            // Último respiro flexível (mesma cota dos demais): ancora
-            // Pausar/Encerrar no rodapé sem concentrar o vão aqui.
-            HomeSectionSpacer()
+                item(key = "home_quick_actions") {
+                    QuickActionsStrip(
+                        todayExpensesTotalBrl = uiState.todayExpenses.sumOf { it.amountBrl },
+                        compact = compact,
+                        onExpenseClick = { showExpenseDialog = true },
+                        onRidesClick = onNavigateToRides,
+                        onMetricsClick = onNavigateToMetrics
+                    )
+                }
 
-            JourneyBottomBar(
-                status = uiState.journeyStatus,
-                onStartClick = { showStartJourneyDialog = true },
-                onHistoryClick = { showJourneyHistorySheet = true },
-                onPauseClick = {
-                    RodaNorteLocationService.stop(context, resetCounters = false)
-                    onPauseJourney()
-                },
-                onResumeClick = {
-                    onResumeJourney()
-                    if (uiState.useGpsJourneyTracking &&
-                        hasLocationPermission &&
-                        isLocationProviderEnabled
-                    ) {
-                        RodaNorteLocationService.start(context)
-                    }
-                },
-                onFinishClick = { showFinishJourneyDialog = true }
-            )
+                item(key = "home_weather") {
+                    HomeWeatherMiniCard(
+                        radarState = radarState,
+                        compact = compact,
+                        onOpenRadar = onNavigateToRadar
+                    )
+                }
+
+                item(key = "home_maintenance_finance") {
+                    HomeMaintenanceFinanceRow(
+                        maintenanceSummary = maintenanceSummary,
+                        latestFuelingLabel = uiState.latestFueling?.let { latest ->
+                            "${latest.fuelType} • ${RodaFormatters.brl(latest.totalPaid)}"
+                        },
+                        latestFuelingIsElectric =
+                            uiState.latestFueling?.isElectricCharge == true,
+                        compact = compact,
+                        onOpenMaintenance = onNavigateToMaintenance,
+                        onOpenFinance = onNavigateToFinance,
+                        onOpenFuelingHistory = { showFuelingHistorySheet = true }
+                    )
+                }
+            }
+            if (showHomeScrollFade) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(32.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0f to MidnightBg.copy(alpha = 0f),
+                                    0.55f to MidnightBg.copy(alpha = 0.82f),
+                                    1f to MidnightBg
+                                )
+                            )
+                        )
+                        .testTag("home_scroll_bottom_fade")
+                )
+            }
+            }
+
+            // ---- Zona 3: rodapé fixo fora do scroll --------------------
+            // Fundo sólido: o conteúdo rolável nunca aparece atrás dos
+            // botões; padding de 8dp em cima e embaixo, margem de 16dp.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF0B1220))
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
+            ) {
+                JourneyBottomBar(
+                    status = uiState.journeyStatus,
+                    onStartClick = { showStartJourneyDialog = true },
+                    onHistoryClick = { showJourneyHistorySheet = true },
+                    onPauseClick = {
+                        RodaNorteLocationService.stop(context, resetCounters = false)
+                        onPauseJourney()
+                    },
+                    onResumeClick = {
+                        onResumeJourney()
+                        if (uiState.useGpsJourneyTracking &&
+                            hasLocationPermission &&
+                            isLocationProviderEnabled
+                        ) {
+                            RodaNorteLocationService.start(context)
+                        }
+                    },
+                    onFinishClick = { showFinishJourneyDialog = true }
+                )
+            }
         }
     }
 
@@ -711,10 +762,10 @@ fun HomeScreen(
 
 
 /**
- * Botões ancorados no rodapé da Início (48dp, acima da navegação):
- * Pausar/Retomar + Encerrar com turno aberto; Abrir Turno + histórico
- * sem turno. Fazem parte da coluna sem rolagem (espaçador flexível
- * acima), não são barra flutuante sobre o conteúdo.
+ * Botões do rodapé fixo da Início (52dp, fora do scroll, acima da
+ * navegação): Pausar/Retomar + Encerrar com turno aberto — mesma
+ * largura (weight 1/1) e mesma altura, sem achatamento —; Abrir Turno
+ * + histórico sem turno. Nunca flutuam sobre o conteúdo rolável.
  */
 @Composable
 fun JourneyBottomBar(
@@ -727,8 +778,8 @@ fun JourneyBottomBar(
     modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = modifier.fillMaxWidth().height(48.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth().height(52.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         when (status) {
@@ -738,7 +789,7 @@ fun JourneyBottomBar(
                     onClick = if (isActive) onPauseClick else onResumeClick,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(52.dp)
                         .testTag("home_pause_resume_button"),
                     shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp),
@@ -763,7 +814,11 @@ fun JourneyBottomBar(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         if (isActive) "Pausar" else "Retomar",
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            letterSpacing = 0.sp
+                        ),
                         maxLines = 1
                     )
                 }
@@ -771,7 +826,7 @@ fun JourneyBottomBar(
                     onClick = onFinishClick,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(52.dp)
                         .testTag("home_finish_button"),
                     shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp),
@@ -786,7 +841,15 @@ fun JourneyBottomBar(
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Encerrar", fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(
+                        "Encerrar",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            letterSpacing = 0.sp
+                        ),
+                        maxLines = 1
+                    )
                 }
             }
             JourneyStatus.IDLE, JourneyStatus.FINISHED -> {
@@ -794,7 +857,7 @@ fun JourneyBottomBar(
                     onClick = onStartClick,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(52.dp)
                         .testTag("journey_start_button"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -807,7 +870,9 @@ fun JourneyBottomBar(
                     Text(
                         "Abrir Turno",
                         style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.ExtraBold
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                            letterSpacing = 0.sp
                         ),
                         maxLines = 1
                     )
@@ -819,7 +884,7 @@ fun JourneyBottomBar(
                 ) {
                     IconButton(
                         onClick = onHistoryClick,
-                        modifier = Modifier.size(48.dp).testTag("journey_history_button")
+                        modifier = Modifier.size(52.dp).testTag("journey_history_button")
                     ) {
                         Icon(
                             Icons.Filled.History,
@@ -835,7 +900,7 @@ fun JourneyBottomBar(
 
 /**
  * Pausa automática por inatividade de GPS, variante compacta de 1 linha
- * (48dp) para a Início sem rolagem: texto + Retomar, sem empurrar a tela.
+ * (48dp) na zona fixa do topo: texto + Retomar.
  */
 @Composable
 fun GpsAutoPauseBanner(
@@ -916,10 +981,11 @@ fun GpsAutoPauseBanner(
 }
 
 /**
- * Atalhos Manutenção | Financeiro (48dp). Com abastecimento registrado,
- * o último abastecimento entra como terceiro tile na mesma linha (toque
- * abre o histórico) em vez de empurrar a tela; nesse modo e no compacto
- * os subtítulos somem antes de qualquer título/valor.
+ * Atalhos Manutenção | Financeiro. Com abastecimento registrado, o
+ * último abastecimento entra como terceiro tile na mesma linha (toque
+ * abre o histórico); nesse modo e no compacto os subtítulos somem
+ * antes de qualquer título/valor. Último bloco do meio rolável: fica
+ * 100% inteiro ao rolar até o fim, sem passar sob o rodapé fixo.
  */
 @Composable
 private fun HomeMaintenanceFinanceRow(
@@ -951,8 +1017,8 @@ private fun HomeMaintenanceFinanceRow(
     val showSubtitles = !compact && latestFuelingLabel == null
 
     Row(
-        modifier = Modifier.fillMaxWidth().height(if (compact) 64.dp else 66.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = Modifier.fillMaxWidth().height(if (compact) 68.dp else 72.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         HomeShortcutTile(
             icon = Icons.Filled.Build,
@@ -1044,7 +1110,7 @@ private fun HomeShortcutTile(
         // inteiro ("Manutenção"/"Financeiro"/"Abastecer") cabe até
         // 360dp; sub-rótulo só nos 2 tiles, senão vira badge.
         Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -1081,8 +1147,9 @@ private fun HomeShortcutTile(
                 text = title,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    lineHeight = 15.sp
+                    fontSize = 14.sp,
+                    lineHeight = 16.sp,
+                    letterSpacing = 0.sp
                 ),
                 color = TextPrimary,
                 textAlign = TextAlign.Center,
@@ -1092,8 +1159,9 @@ private fun HomeShortcutTile(
                 AutoShrinkText(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.5.sp,
-                        lineHeight = 12.sp
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        letterSpacing = 0.sp
                     ),
                     color = subtitleColor,
                     textAlign = TextAlign.Center,
@@ -1123,15 +1191,4 @@ private fun HomeShortcutTile(
             }
         }
     }
-}
-
-/**
- * Respiro flexível entre seções da Início: distribui o excedente
- * vertical (vão antes concentrado acima dos botões) em gaps iguais
- * entre as seções, sem esticar fonte nem card. Com banner/fonte
- * ampliada o excedente some e resta só o espaçamento base da coluna.
- */
-@Composable
-private fun androidx.compose.foundation.layout.ColumnScope.HomeSectionSpacer() {
-    Spacer(modifier = Modifier.weight(1f).heightIn(min = 0.dp))
 }

@@ -184,7 +184,9 @@ fun RidesScreen(
             shape = RoundedCornerShape(50),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = 16.dp)
+                // Portao 462: FAB no canto inferior (8/6dp), cobrindo so o
+                // canto do card, nunca a faixa do badge de classificacao.
+                .padding(end = 8.dp, bottom = 6.dp)
                 .size(48.dp)
                 .testTag("rides_fab")
         ) {

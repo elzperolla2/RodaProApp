@@ -23,8 +23,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -90,25 +90,35 @@ fun HomeFirstStepsCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Primeiros passos",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        lineHeight = 19.sp,
+                        letterSpacing = 0.sp
+                    ),
+                    color = TextPrimary,
+                    maxLines = 1
                 )
                 Text(
                     text = "$doneCount de ${steps.size} concluídos",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextMuted
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 12.sp,
+                        lineHeight = 14.sp,
+                        letterSpacing = 0.sp
+                    ),
+                    color = TextSecondary,
+                    maxLines = 1
                 )
             }
             IconButton(
                 onClick = onDismiss,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.Close,
                     contentDescription = "Ocultar primeiros passos",
                     tint = TextMuted,
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -143,7 +153,11 @@ fun HomeFirstStepsCard(
                     )
                     Text(
                         text = step.title,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 13.5.sp,
+                            lineHeight = 16.sp,
+                            letterSpacing = 0.sp
+                        ),
                         color = if (step.done) ProfitGreen else TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -156,8 +170,12 @@ fun HomeFirstStepsCard(
                         ) {
                             Text(
                                 text = step.actionLabel,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 12.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.sp
+                                ),
                                 color = RodaYellow,
                                 maxLines = 1
                             )
@@ -171,7 +189,11 @@ fun HomeFirstStepsCard(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = next.tip,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    letterSpacing = 0.sp
+                ),
                 color = TextSecondary,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -185,7 +207,7 @@ fun HomeFirstStepsCard(
                 onClick = next.onAction,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(42.dp),
+                    .height(48.dp),
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = RodaYellow,
@@ -194,8 +216,13 @@ fun HomeFirstStepsCard(
             ) {
                 Text(
                     text = next.actionLabel,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 14.sp,
+                        lineHeight = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.sp
+                    ),
+                    maxLines = 1
                 )
             }
         }
@@ -203,10 +230,10 @@ fun HomeFirstStepsCard(
 }
 
 /**
- * Variante compacta de 1 linha (48dp) para a Início sem rolagem: mostra o
- * progresso e o próximo passo; tocar abre a folha com o checklist completo
- * ([HomeFirstStepsCard]) e o X oculta de vez (mesma preferência de antes).
- * Nenhuma função se perde e a barra não empurra o restante da tela.
+ * Variante compacta de 1 linha (52dp) para a zona fixa do topo da
+ * Início: mostra o progresso e o próximo passo; tocar abre a folha com
+ * o checklist completo ([HomeFirstStepsCard]) e o X (48dp) oculta de
+ * vez (mesma preferência de antes). Nenhuma função se perde.
  */
 @Composable
 fun HomeFirstStepsCompactBar(
@@ -223,7 +250,7 @@ fun HomeFirstStepsCompactBar(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(52.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable { onOpenChecklist() }
             .testTag("home_first_steps_bar"),
@@ -235,7 +262,7 @@ fun HomeFirstStepsCompactBar(
         )
     ) {
         Row(
-            modifier = Modifier.padding(start = 12.dp),
+            modifier = Modifier.padding(start = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -249,7 +276,9 @@ fun HomeFirstStepsCompactBar(
                 text = "Primeiros passos: $doneCount de ${steps.size} • ${next.title}",
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
+                    fontSize = 12.5.sp,
+                    lineHeight = 15.sp,
+                    letterSpacing = 0.sp
                 ),
                 color = TextPrimary,
                 maxLines = 1,

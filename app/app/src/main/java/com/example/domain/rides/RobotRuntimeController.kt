@@ -30,6 +30,14 @@ data class RobotRuntimeState(
     val pendingOfferRideId: Long? = null,
     val pendingOfferSummary: String? = null,
     val floatingBubbleAttached: Boolean = false,
+    /**
+     * true enquanto o próprio RodaNorte está em primeiro plano (MainActivity
+     * resumed). A bolha flutuante se esconde nesse caso: dentro do app ela só
+     * tampa o cabeçalho e o toque nela ligaria o auto-aceite sem querer.
+     * Nasce false para o processo que sobe em segundo plano (acessibilidade)
+     * já mostrar a bolha sobre os outros apps.
+     */
+    val ownAppInForeground: Boolean = false,
     /** Google Maps em primeiro plano (ou usado há pouco) = motorista em trânsito. */
     val mapsForeground: Boolean = false,
     val totalOffersSeenToday: Int = 0,
@@ -185,6 +193,18 @@ object RobotRuntimeController {
 
     fun setFloatingBubbleAttached(attached: Boolean) {
         _state.update { it.copy(floatingBubbleAttached = attached) }
+    }
+
+    /**
+     * Marca o próprio app em primeiro plano/segundo plano (MainActivity
+     * onResume/onPause). Só afeta a visibilidade da bolha flutuante: não
+     * mexe em preferência salva nem no auto-aceite.
+     */
+    fun setOwnAppInForeground(foreground: Boolean) {
+        _state.update { curr ->
+            if (curr.ownAppInForeground == foreground) curr
+            else curr.copy(ownAppInForeground = foreground)
+        }
     }
 
     /** Atualiza o indicador de navegação exibido na bolha do robô. */

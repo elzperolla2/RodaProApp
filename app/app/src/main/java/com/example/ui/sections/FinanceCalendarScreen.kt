@@ -30,9 +30,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -69,7 +66,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,6 +83,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -106,6 +103,7 @@ import com.example.domain.financial.FuelingMath
 import com.example.domain.financial.MonthCalendarReport
 import com.example.domain.financial.MonthlyGoalAnalytics
 import com.example.domain.rides.RideEvaluationConfig
+import com.example.ui.components.AutoShrinkText
 import com.example.ui.components.RodaFormatters
 import com.example.ui.components.rememberReducedMotion
 import com.example.ui.components.RodaNorteTowersEmblem
@@ -412,24 +410,35 @@ private fun AgendaHeroCard(
     val goal = config.monthlyGoalBrl.coerceAtLeast(1.0)
     val progress = (monthGross / goal).toFloat().coerceIn(0f, 1f)
 
-    FinanceCard(testTag = "finance_billing_hero_card", contentPadding = 10.dp, spacing = 6.dp) {
+    // Mesmo padding do hero/custos do Resumo (14dp): Agenda e Resumo
+    // alinham as bordas internas ao trocar de sub-aba.
+    FinanceCard(testTag = "finance_billing_hero_card", contentPadding = 14.dp, spacing = 6.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            // Topo: com mês longo o título quebra em 2 linhas e o badge
+            // fica alinhado à primeira, sem empurrar nem truncar o mês.
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "FATURAMENTO BRUTO • ${report.monthTitle.uppercase()}",
+            // Cabecalho em 1 linha mesmo com o badge Meta: "bruto" sai
+            // do visual (o saldo liquido logo abaixo faz o contraste) e
+            // fica na semantica; o mes continua nomeado.
+            AutoShrinkText(
+                text = "FATURAMENTO • ${report.monthTitle.uppercase()}",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 11.sp,
+                    lineHeight = 14.sp,
                     letterSpacing = 0.8.sp,
                     fontWeight = FontWeight.SemiBold
                 ),
                 color = FinTextSecondary,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                minFontSizeSp = 9f,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics {
+                        contentDescription =
+                            "Faturamento bruto, ${report.monthTitle}"
+                    }
             )
             Spacer(modifier = Modifier.width(8.dp))
             Surface(
@@ -455,9 +464,8 @@ private fun AgendaHeroCard(
                 fontWeight = FontWeight.ExtraBold
             ),
             color = Color.White,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
+            // Valor grande quebra em vez de cortar dígito com reticências.
+            maxLines = 2
         )
 
         Text(
@@ -467,9 +475,7 @@ private fun AgendaHeroCard(
                 fontWeight = FontWeight.SemiBold
             ),
             color = if (monthNet >= 0.0) FinGreen else FinRed,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 2
         )
 
         Box(
@@ -488,27 +494,34 @@ private fun AgendaHeroCard(
             )
         }
 
+        // IntrinsicSize + fillMaxHeight: os 3 mini-KPIs têm sempre a
+        // mesma altura, mesmo quando um valor quebra em 2 linhas.
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FinanceMiniKpi(
                 icon = Icons.Filled.CalendarMonth,
                 label = "Dias ativos",
                 value = "${report.workedDaysCount} (${report.goalMetDaysCount} meta)",
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
             FinanceMiniKpi(
                 icon = Icons.Filled.Route,
                 label = "Corridas • Km",
-                value = "${report.totalMonthRides} • ${financeKm(report.totalMonthDistanceKm)}",
-                modifier = Modifier.weight(1f)
+                // Duas linhas intencionais e simetricas (nunca quebra
+                // acidental "445 • / 3272km").
+                value = "${report.totalMonthRides} corridas\n" +
+                    financeKmGrouped(report.totalMonthDistanceKm),
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
             FinanceMiniKpi(
                 icon = Icons.Filled.EmojiEvents,
                 label = "Melhor dia",
                 value = report.bestDayOfMonth?.let { "Dia $it" } ?: "--",
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
         }
     }
@@ -524,10 +537,14 @@ private fun FinanceMiniKpi(
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = FinBg,
-        modifier = modifier
+        // Leitor de tela ouve "Corridas • Km: 123 • 1234km" de uma vez,
+        // mesmo com o valor quebrado em 2 linhas na tela.
+        modifier = modifier.semantics(mergeDescendants = true) {
+            contentDescription = "$label: ${value.replace("\n", ", ")}"
+        }
     ) {
         Column(
-            modifier = Modifier.padding(7.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(
@@ -542,24 +559,32 @@ private fun FinanceMiniKpi(
                 )
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        lineHeight = 11.sp
+                    ),
                     color = FinTextSecondary,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
+                    // Em 360dp/fonte 1,3 cada coluna tem ~95dp: o rótulo
+                    // quebra em 2 linhas em vez de sumir com reticências.
+                    maxLines = 2,
+                    modifier = Modifier.weight(1f)
                 )
             }
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = Color.White,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
+            // Altura de 2 linhas reservada nos 3 mini-cards: a primeira
+            // linha de valor dos vizinhos alinha na mesma baseline,
+            // tenha o meio 2 linhas intencionais ou nao.
+            Box(modifier = Modifier.height(30.dp)) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = Color.White,
+                    maxLines = 2
+                )
+            }
         }
     }
 }
@@ -1470,69 +1495,60 @@ private fun FinancePeriodChips(
     selected: FinancePeriodFilter,
     onSelect: (FinancePeriodFilter) -> Unit
 ) {
-    val listState = rememberLazyListState()
+    // Grade 3+3 de tercos iguais (portao 462): Hoje/Ontem/Anteontem na
+    // primeira linha, demais periodos na segunda — nenhuma pilula
+    // cortada na borda, margem de 16dp da LazyColumn respeitada dos
+    // dois lados e larguras identicas entre vizinhas.
     val reducedMotion = rememberReducedMotion()
-    // Rolagem automática até o chip selecionado (com peek do anterior).
-    LaunchedEffect(selected) {
-        val index = FinancePeriodFilter.entries.indexOf(selected)
-        if (index >= 0) {
-            if (reducedMotion) {
-                listState.scrollToItem(index, scrollOffset = -56)
-            } else {
-                listState.animateScrollToItem(index, scrollOffset = -56)
-            }
-        }
-    }
-    Box(modifier = Modifier.fillMaxWidth()) {
-        LazyRow(
-            state = listState,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(end = 24.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("finance_period_chips_row")
-        ) {
-            items(FinancePeriodFilter.entries) { filter ->
-                val active = filter == selected
-                // Cor animada em 200ms, sem salto de largura: check
-                // sempre reservado, peso da fonte e borda constantes.
-                val containerColor by animateColorAsState(
-                    targetValue = if (active) FinYellow else FinCard,
-                    animationSpec = if (reducedMotion) snap() else tween(200),
-                    label = "finance_chip_container_${filter.name}"
-                )
-                val borderColor by animateColorAsState(
-                    targetValue = if (active) FinYellow else FinBorder,
-                    animationSpec = if (reducedMotion) snap() else tween(200),
-                    label = "finance_chip_border_${filter.name}"
-                )
-                val labelColor by animateColorAsState(
-                    targetValue = if (active) FinBg else Color.White,
-                    animationSpec = if (reducedMotion) snap() else tween(200),
-                    label = "finance_chip_label_${filter.name}"
-                )
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = containerColor,
-                    border = BorderStroke(width = 1.5.dp, color = borderColor),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(50))
-                        .clickable(role = Role.Button) { onSelect(filter) }
-                        .semantics { this.selected = active }
-                        .testTag("finance_period_chip_${filter.name.lowercase()}")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("finance_period_chips_row"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FinancePeriodFilter.entries.chunked(3).forEach { rowFilters ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rowFilters.forEach { filter ->
+                    val active = filter == selected
+                    val containerColor by animateColorAsState(
+                        targetValue = if (active) FinYellow else FinCard,
+                        animationSpec = if (reducedMotion) snap() else tween(200),
+                        label = "finance_chip_container_${filter.name}"
+                    )
+                    val borderColor by animateColorAsState(
+                        targetValue = if (active) FinYellow else FinBorder,
+                        animationSpec = if (reducedMotion) snap() else tween(200),
+                        label = "finance_chip_border_${filter.name}"
+                    )
+                    val labelColor by animateColorAsState(
+                        targetValue = if (active) FinBg else Color.White,
+                        animationSpec = if (reducedMotion) snap() else tween(200),
+                        label = "finance_chip_label_${filter.name}"
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = containerColor,
+                        border = BorderStroke(width = 1.5.dp, color = borderColor),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable(role = Role.Button) { onSelect(filter) }
+                            .semantics { this.selected = active }
+                            .testTag("finance_period_chip_${filter.name.lowercase()}")
                     ) {
-                        // Espaço do check sempre reservado: selecionar
-                        // não muda a largura do chip.
-                        Box(
-                            modifier = Modifier.size(16.dp),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
+                            // Check so no ativo, conjunto centrado:
+                            // rotulo nunca deslocado para a direita.
                             if (active) {
                                 Icon(
                                     imageVector = Icons.Filled.Check,
@@ -1540,79 +1556,25 @@ private fun FinancePeriodChips(
                                     tint = FinBg,
                                     modifier = Modifier.size(16.dp)
                                 )
+                                Spacer(modifier = Modifier.width(4.dp))
                             }
+                            AutoShrinkText(
+                                text = filter.label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = 13.sp,
+                                    lineHeight = 16.sp,
+                                    letterSpacing = 0.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = labelColor,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                minFontSizeSp = 10f,
+                                fillWidth = false
+                            )
                         }
-                        Text(
-                            text = filter.label,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = labelColor,
-                            maxLines = 1,
-                            softWrap = false
-                        )
                     }
                 }
             }
-        }
-        // Fade nas duas bordas: o chip cortado dissolve no fundo da
-        // tela em vez de terminar seco, indicando que há mais períodos.
-        // Altura fixa igual à do chip: fillMaxHeight aqui mediria 0,
-        // pois o item da LazyColumn tem altura ilimitada (era o defeito
-        // do fade anterior, que nunca aparecia). Cada lado só surge
-        // quando dá para rolar para ele, para nunca cobrir o chip
-        // selecionado encostado no início/fim. Sem clickable nem
-        // pointerInput: o overlay não bloqueia o toque/rolagem.
-        val showStartFade by remember {
-            derivedStateOf {
-                listState.firstVisibleItemIndex > 0 ||
-                    listState.firstVisibleItemScrollOffset > 0
-            }
-        }
-        val showEndFade by remember {
-            derivedStateOf {
-                val info = listState.layoutInfo
-                val last = info.visibleItemsInfo.lastOrNull()
-                last != null && (last.index < info.totalItemsCount - 1 ||
-                    last.offset + last.size > info.viewportEndOffset)
-            }
-        }
-        if (showStartFade) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .width(24.dp)
-                    .height(48.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            colorStops = arrayOf(
-                                0f to FinBg,
-                                0.45f to FinBg.copy(alpha = 0.82f),
-                                1f to FinBg.copy(alpha = 0f)
-                            )
-                        )
-                    )
-                    .testTag("finance_period_chips_fade_start")
-            )
-        }
-        if (showEndFade) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .width(24.dp)
-                    .height(48.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            colorStops = arrayOf(
-                                0f to FinBg.copy(alpha = 0f),
-                                0.55f to FinBg.copy(alpha = 0.82f),
-                                1f to FinBg
-                            )
-                        )
-                    )
-                    .testTag("finance_period_chips_fade_end")
-            )
         }
     }
 }
@@ -2018,6 +1980,14 @@ private fun financeFieldColors() = OutlinedTextFieldDefaults.colors(
 
 private fun financeDecimal(value: Double, digits: Int): String =
     if (value <= 0.0) "" else String.format("%.${digits}f", value).replace('.', ',')
+
+/** Km do mes com milhar pt-BR e espaco: "3.272 km". */
+private fun financeKmGrouped(value: Double): String =
+    if (value >= 100.0) {
+        "%,.0f km".format(Locale("pt", "BR"), value)
+    } else {
+        financeKm(value).replace("km", " km")
+    }
 
 private fun financeKm(value: Double): String {
     val text = if (value >= 100.0) "%.0f".format(value) else "%.1f".format(value)

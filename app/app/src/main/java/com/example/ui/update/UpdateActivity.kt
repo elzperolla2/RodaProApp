@@ -69,6 +69,25 @@ class UpdateActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Tela do próprio app: a bolha flutuante não anexa por cima da
+        // atualização (mesmo sinal da MainActivity).
+        setOwnAppInForeground(true)
+    }
+
+    override fun onPause() {
+        setOwnAppInForeground(false)
+        super.onPause()
+    }
+
+    private fun setOwnAppInForeground(foreground: Boolean) {
+        runCatching {
+            (application as? RodaNorteApp)?.container?.robotRuntimeController
+                ?.setOwnAppInForeground(foreground)
+        }
+    }
+
     companion object {
         private const val EXTRA_VERSION = "update_version"
         private const val EXTRA_FILE_NAME = "update_file_name"

@@ -300,13 +300,16 @@ internal fun RobotProfileRow(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, top = 8.dp, bottom = 10.dp, end = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .padding(start = 12.dp, top = 8.dp, bottom = 6.dp, end = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
+            // Linha 1: ícone + nome (largura de verdade) + ligar/desligar.
+            // Antes editar/excluir dividiam a linha e o nome longo era
+            // cortado sem reticências.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.SmartToy,
@@ -320,8 +323,8 @@ internal fun RobotProfileRow(
                         fontWeight = FontWeight.Bold
                     ),
                     color = TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Visible,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 Switch(
@@ -332,6 +335,21 @@ internal fun RobotProfileRow(
                         checkedTrackColor = ProfitGreen
                     ),
                     modifier = Modifier.testTag("robot_profile_enabled_${robot.id}")
+                )
+            }
+            // Linha 2: resumo + editar/excluir (alvos de 48dp intactos).
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    robotProfileSummary(robot),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 IconButton(
                     onClick = onEdit,
@@ -358,18 +376,6 @@ internal fun RobotProfileRow(
                     )
                 }
             }
-            // Resumo em largura total (2-3 linhas, sem reticências):
-            // o valor mínimo fica sempre visível.
-            Text(
-                robotProfileSummary(robot),
-                style = MaterialTheme.typography.labelSmall,
-                color = TextMuted,
-                maxLines = 3,
-                overflow = TextOverflow.Visible,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = 8.dp)
-            )
         }
     }
 }
@@ -427,8 +433,8 @@ internal fun RobotRuleEditor(
                     fontWeight = FontWeight.Bold
                 ),
                 color = TextPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Visible,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             Switch(
@@ -455,8 +461,8 @@ internal fun RobotRuleEditor(
             text = robotProfileSummary(robot),
             style = MaterialTheme.typography.labelSmall,
             color = TextMuted,
-            maxLines = 3,
-            overflow = TextOverflow.Visible,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth()
         )
 

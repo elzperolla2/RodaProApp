@@ -10,15 +10,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +62,7 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
@@ -70,6 +72,15 @@ import kotlin.math.sin
  * Escala do gauge (a mesma já usada na avaliação): -2 a +4 R$/km.
  * Sem dado honesto: visor "--", ponteiro neutro (centro da escala, 1,0)
  * e ritmo neutro — nunca número inventado.
+ *
+ * Geometria (correção da DEV 461, gauge achatado no aparelho real):
+ * semicírculo de verdade, proporção 2:1, UM único raio
+ * R = (diâmetro − traço) / 2 para arco, ticks e ponteiro — nunca raios
+ * X/Y separados. Diâmetro capado e centrado na coluna (normal ~156dp,
+ * compacto ~124dp, piso de 120dp). Visor com no máximo 60% do diâmetro,
+ * cantos dentro da corda do arco sem tocar o traço. Ponteiro real
+ * (triângulo branco com glow ciano sutil) apontando o ponto exato do
+ * Lucro/km; sem números externos ao arco.
  */
 
 // ---------------------------------------------------------------------------
@@ -82,6 +93,42 @@ internal fun cockpitGaugeFraction(profitPerKmBrl: Double): Float =
 
 /** Fração neutra quando não há dado: centro da escala (1,0 R$/km). */
 internal const val COCKPIT_GAUGE_NEUTRAL_FRACTION = 0.5f
+
+/** Ângulo do ponteiro em graus: 180° (esquerda) → 90° (topo) → 0° (direita). */
+internal fun cockpitNeedleAngleDegrees(fraction: Float): Float =
+    180f - 180f * fraction.coerceIn(0f, 1f)
+
+/** Traço do arco do gauge, em dp. */
+internal const val COCKPIT_GAUGE_STROKE_DP = 12f
+
+/** Piso do diâmetro do gauge: abaixo disso o arco vira mancha ilegível. */
+internal const val COCKPIT_GAUGE_MIN_DIAMETER_DP = 120f
+
+/**
+ * Geometria do gauge a partir da largura disponível da coluna e do teto
+ * do modo (156dp normal, 124dp compacto): diâmetro = menor entre os
+ * dois, respeitando o piso de 120dp; raio único derivado do diâmetro;
+ * visor com 58% do diâmetro (abaixo do teto de 60%).
+ */
+internal data class CockpitGaugeGeometry(
+    val diameterDp: Float,
+    val radiusDp: Float,
+    val displayWidthDp: Float
+)
+
+internal fun cockpitGaugeGeometry(
+    availableWidthDp: Float,
+    maxDiameterDp: Float,
+    strokeDp: Float = COCKPIT_GAUGE_STROKE_DP
+): CockpitGaugeGeometry {
+    val diameter = min(availableWidthDp, maxDiameterDp)
+        .coerceAtLeast(min(COCKPIT_GAUGE_MIN_DIAMETER_DP, maxDiameterDp))
+    return CockpitGaugeGeometry(
+        diameterDp = diameter,
+        radiusDp = (diameter - strokeDp) / 2f,
+        displayWidthDp = diameter * 0.58f
+    )
+}
 
 enum class CockpitRitmo(val label: String) {
     ALTO("Alto"),
@@ -126,12 +173,12 @@ internal fun cockpitSparklinePerHour(dayRides: List<RideEntity>): List<Double> =
  */
 internal fun cockpitSparklineNormalized(values: List<Double>): List<Pair<Float, Float>> {
     if (values.size < 2) return emptyList()
-    val min = values.min()
-    val max = values.max()
-    val range = max - min
+    val minValue = values.min()
+    val maxValue = values.max()
+    val range = maxValue - minValue
     return values.mapIndexed { index, value ->
         val x = index.toFloat() / (values.size - 1).toFloat()
-        val y = if (range <= 0.0) 0.5f else 1f - ((value - min) / range).toFloat()
+        val y = if (range <= 0.0) 0.5f else 1f - ((value - minValue) / range).toFloat()
         x to y
     }
 }
@@ -141,105 +188,147 @@ internal fun cockpitSparklineNormalized(values: List<Double>): List<Pair<Float, 
 // ---------------------------------------------------------------------------
 
 /**
- * Coluna direita do Cockpit. [pulse] é o ÚNICO infiniteTransition da tela
- * (criado em HomeScreen e compartilhado com o ponto do cabeçalho): aqui ele
- * alimenta só o glow do ponteiro e o ponto da pílula de ritmo, lido apenas
- * na fase de desenho. Sem turno vivo ou com redução de movimento, [pulse]
- * chega constante e nada pulsa.
+ * Gauge na coluna direita do Cockpit. [pulse] é o ÚNICO
+ * infiniteTransition da tela (criado em HomeScreen e compartilhado com
+ * o ponto do cabeçalho): aqui ele alimenta só o glow do ponteiro, lido
+ * apenas na fase de desenho. Sem turno vivo ou com redução de
+ * movimento, [pulse] chega constante e nada pulsa. [maxGaugeDiameter]
+ * capa o diâmetro do semicírculo (156dp normal, 124dp compacto); ele é
+ * centrado na coluna.
  */
 @Composable
 internal fun HomeCockpitGaugeColumn(
+    profitPerKmBrl: Double?,
+    pulse: State<Float>,
+    reducedMotion: Boolean,
+    maxGaugeDiameter: Dp,
+    modifier: Modifier = Modifier
+) {
+    val description = "Lucro por quilômetro: " +
+        (profitPerKmBrl?.let { "${RodaFormatters.brl(it)} por km" }
+            ?: "sem dados ainda") + "."
+
+    Box(
+        modifier = modifier.clearAndSetSemantics { contentDescription = description }
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val geometry = cockpitGaugeGeometry(
+                availableWidthDp = maxWidth.value,
+                maxDiameterDp = maxGaugeDiameter.value
+            )
+            val diameter = geometry.diameterDp.dp
+            val compactGauge = geometry.diameterDp < 140f
+            // Área do gauge: semicírculo (diâmetro/2) + respiro abaixo da
+            // base para o visor descer sem encostar nos cantos do arco.
+            val gaugeAreaHeight = diameter / 2 + if (compactGauge) 18.dp else 14.dp
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(gaugeAreaHeight)
+            ) {
+                CockpitGaugeCanvas(
+                    profitPerKmBrl = profitPerKmBrl,
+                    pulse = pulse,
+                    reducedMotion = reducedMotion,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .width(diameter)
+                        .aspectRatio(2f)
+                )
+                // Visor central sobre a base do arco: valor FINAL (nunca o
+                // intermediário da animação), unidade no rótulo "Lucro/km",
+                // largura de 58% do diâmetro e borda fina ciano/verde.
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .width(geometry.displayWidthDp.dp)
+                        // Opaco: sem fantasma do ponteiro atras do valor.
+                        .background(MidnightBg, RoundedCornerShape(10.dp))
+                        .border(
+                            1.dp,
+                            (if (profitPerKmBrl != null && profitPerKmBrl >= 0.0) {
+                                GaugeNeonGreen
+                            } else {
+                                GaugeCyan
+                            }).copy(alpha = 0.65f),
+                            RoundedCornerShape(10.dp)
+                        )
+                        .padding(
+                            horizontal = 8.dp,
+                            vertical = if (compactGauge) 4.dp else 5.dp
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    AutoShrinkText(
+                        text = profitPerKmBrl?.let { RodaFormatters.brl(it) } ?: "--",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = if (compactGauge) 13.5.sp else 15.sp,
+                            lineHeight = if (compactGauge) 16.sp else 17.sp,
+                            letterSpacing = 0.sp,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = TextPrimary,
+                        textAlign = TextAlign.Center,
+                        minFontSizeSp = 11f,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "Lucro/km",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = if (compactGauge) 9.5.sp else 10.5.sp,
+                            lineHeight = if (compactGauge) 11.5.sp else 12.sp,
+                            letterSpacing = 0.sp
+                        ),
+                        color = GaugeCyan,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Pílulas gêmeas Ritmo | R$/h em linha de largura total do Cockpit,
+ * logo abaixo da linha principal: mesma largura (weight 1/1), mesma
+ * altura (32dp) e mesma fonte com o mesmo piso de auto-shrink. Na
+ * coluna estreita do gauge, sparkline de 26dp + "R$ X/h" + "Ritmo
+ * médio" só cabiam encolhidos até ilegíveis; em largura total os
+ * rótulos ficam completos e legíveis também em 360dp/fonte 1,3.
+ */
+@Composable
+internal fun HomeCockpitPillsRow(
     profitPerKmBrl: Double?,
     targetPerKmBrl: Double,
     perHourBrl: Double?,
     sparklineValues: List<Double>,
     pulse: State<Float>,
     reducedMotion: Boolean,
-    gaugeHeight: Dp,
     modifier: Modifier = Modifier
 ) {
     val ritmo = cockpitRitmo(profitPerKmBrl, targetPerKmBrl)
     val description = buildString {
-        append("Lucro por quilômetro: ")
-        append(
-            profitPerKmBrl?.let { "${RodaFormatters.brl(it)} por km" }
-                ?: "sem dados ainda"
-        )
-        append(". Ritmo: ")
+        append("Ritmo: ")
         append(if (ritmo == CockpitRitmo.SEM_DADO) "sem dados" else ritmo.label.lowercase())
         append(". Média por hora: ")
         append(perHourBrl?.let { "${RodaFormatters.brl(it)} por hora" } ?: "sem dados ainda")
         append(".")
     }
-
-    Column(
-        modifier = modifier.clearAndSetSemantics { contentDescription = description },
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics { contentDescription = description },
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(modifier = Modifier.fillMaxWidth().height(gaugeHeight + 6.dp)) {
-            CockpitGaugeCanvas(
-                profitPerKmBrl = profitPerKmBrl,
-                pulse = pulse,
-                reducedMotion = reducedMotion,
-                modifier = Modifier.fillMaxWidth().height(gaugeHeight)
-            )
-            // Visor central sobre a base do arco (mockup): valor final,
-            // nunca o valor intermediário da animação do ponteiro.
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    // Visor estreito e levemente abaixo da base do arco:
-                    // arco, ticks e ponteiro ficam visíveis ao redor.
-                    .widthIn(max = 112.dp)
-                    .background(MidnightBg.copy(alpha = 0.82f), RoundedCornerShape(10.dp))
-                    .border(
-                        1.dp,
-                        (if (profitPerKmBrl != null && profitPerKmBrl >= 0.0) {
-                            GaugeNeonGreen
-                        } else {
-                            GaugeCyan
-                        }).copy(alpha = 0.65f),
-                        RoundedCornerShape(10.dp)
-                    )
-                    .padding(horizontal = 10.dp, vertical = 3.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                AutoShrinkText(
-                    text = profitPerKmBrl?.let { "${RodaFormatters.brl(it)}/km" } ?: "--",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 14.sp,
-                        lineHeight = 16.sp
-                    ),
-                    color = TextPrimary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    text = "Lucro/km",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        lineHeight = 12.sp
-                    ),
-                    color = GaugeCyan,
-                    maxLines = 1
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            RitmoPill(ritmo = ritmo, pulse = pulse, modifier = Modifier.weight(1.15f))
-            SparklinePill(
-                values = sparklineValues,
-                perHourBrl = perHourBrl,
-                reducedMotion = reducedMotion,
-                modifier = Modifier.weight(1f)
-            )
-        }
+        RitmoPill(ritmo = ritmo, pulse = pulse, modifier = Modifier.weight(1f))
+        SparklinePill(
+            values = sparklineValues,
+            perHourBrl = perHourBrl,
+            reducedMotion = reducedMotion,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -267,12 +356,17 @@ private fun CockpitGaugeCanvas(
     val hasData = profitPerKmBrl != null
 
     Canvas(modifier = modifier) {
-        val strokeWidth = 11.dp.toPx()
-        val radiusX = (size.width / 2f - strokeWidth).coerceAtLeast(1f)
-        val radiusY = (size.height - strokeWidth).coerceAtLeast(1f)
+        // UM único raio: R = min((largura − traço)/2, altura − traço).
+        // Com aspectRatio(2f) os dois termos coincidem e o arco é um
+        // semicírculo de verdade, sem achatamento.
+        val strokeWidth = COCKPIT_GAUGE_STROKE_DP.dp.toPx()
+        val radius = min(
+            (size.width - strokeWidth) / 2f,
+            size.height - strokeWidth
+        ).coerceAtLeast(1f)
         val center = Offset(size.width / 2f, size.height - strokeWidth / 2f)
-        val arcTopLeft = Offset(center.x - radiusX, center.y - radiusY)
-        val arcSize = Size(radiusX * 2f, radiusY * 2f)
+        val arcTopLeft = Offset(center.x - radius, center.y - radius)
+        val arcSize = Size(radius * 2f, radius * 2f)
 
         // Trilho apagado atrás do gradiente.
         drawArc(
@@ -285,7 +379,7 @@ private fun CockpitGaugeCanvas(
             style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
         )
         // Arco em gradiente vermelho/laranja → amarelo → ciano → verde neon,
-        // sem números externos (mockup).
+        // sem números externos.
         drawArc(
             brush = Brush.horizontalGradient(
                 colors = listOf(
@@ -303,26 +397,23 @@ private fun CockpitGaugeCanvas(
             useCenter = false,
             topLeft = arcTopLeft,
             size = arcSize,
-            style = Stroke(
-                width = strokeWidth,
-                cap = StrokeCap.Round
-            ),
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
             alpha = if (hasData) 1f else 0.45f
         )
 
-        // Ticks da escala sobre o arco (visíveis fora do visor).
+        // Ticks da escala sobre o arco, no mesmo raio único.
         listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { tickFraction ->
             val tickAngle = PI * (1.0 - tickFraction.toDouble())
             val inner = Offset(
-                x = center.x + (radiusX * 0.94f * cos(tickAngle)).toFloat(),
-                y = center.y - (radiusY * 0.94f * sin(tickAngle)).toFloat()
+                x = center.x + (radius * 0.88f * cos(tickAngle)).toFloat(),
+                y = center.y - (radius * 0.88f * sin(tickAngle)).toFloat()
             )
             val outer = Offset(
-                x = center.x + (radiusX * 1.04f * cos(tickAngle)).toFloat(),
-                y = center.y - (radiusY * 1.04f * sin(tickAngle)).toFloat()
+                x = center.x + (radius * 1.02f * cos(tickAngle)).toFloat(),
+                y = center.y - (radius * 1.02f * sin(tickAngle)).toFloat()
             )
             drawLine(
-                color = TextPrimary.copy(alpha = 0.75f),
+                color = TextPrimary.copy(alpha = 0.8f),
                 start = inner,
                 end = outer,
                 strokeWidth = 2.dp.toPx(),
@@ -330,32 +421,52 @@ private fun CockpitGaugeCanvas(
             )
         }
 
-        // Ponteiro com glow suave (pulso compartilhado da tela).
+        // Ponteiro REAL: triângulo branco de ponta arredondada (círculo na
+        // ponta) com comprimento de 0,74R, glow ciano sutil (alpha
+        // 0,12–0,20 conforme o pulso do turno vivo) e cubo central.
+        // Aponta o ponto exato do Lucro/km na escala.
         val fraction = needleFraction.value
         val angleRad = PI * (1.0 - fraction.toDouble())
-        val tip = Offset(
-            x = center.x + (radiusX * 0.86f * cos(angleRad)).toFloat(),
-            y = center.y - (radiusY * 0.86f * sin(angleRad)).toFloat()
-        )
-        val glowAlpha = if (hasData) 0.20f + 0.25f * pulse.value else 0.10f
+        val direction = Offset(cos(angleRad).toFloat(), -sin(angleRad).toFloat())
+        val perpendicular = Offset(-direction.y, direction.x)
+        val tip = center + direction * (radius * 0.74f)
+        val baseCenter = center - direction * 6.dp.toPx()
+        val baseHalfWidth = 3.dp.toPx()
+        val glowAlpha = if (hasData) 0.12f + 0.08f * pulse.value else 0.08f
         drawLine(
             color = GaugeCyan.copy(alpha = glowAlpha),
-            start = center,
+            start = baseCenter,
             end = tip,
-            strokeWidth = 7.dp.toPx(),
+            strokeWidth = 9.dp.toPx(),
             cap = StrokeCap.Round
         )
-        drawLine(
-            color = if (hasData) GaugeCyan else TextMuted,
-            start = center,
-            end = tip,
-            strokeWidth = 2.5.dp.toPx(),
-            cap = StrokeCap.Round
+        val needlePath = Path().apply {
+            moveTo(tip.x, tip.y)
+            lineTo(
+                baseCenter.x + perpendicular.x * baseHalfWidth,
+                baseCenter.y + perpendicular.y * baseHalfWidth
+            )
+            lineTo(
+                baseCenter.x - perpendicular.x * baseHalfWidth,
+                baseCenter.y - perpendicular.y * baseHalfWidth
+            )
+            close()
+        }
+        drawPath(
+            path = needlePath,
+            color = if (hasData) TextPrimary else TextMuted
         )
-        drawCircle(color = MidnightBg, radius = 5.dp.toPx(), center = center)
+        // Ponta arredondada e visível mesmo quando o visor cobre a base
+        // do ponteiro nas pontas da escala.
         drawCircle(
             color = if (hasData) GaugeCyan else TextMuted,
-            radius = 5.dp.toPx(),
+            radius = 3.dp.toPx(),
+            center = tip
+        )
+        drawCircle(color = MidnightBg, radius = 5.5.dp.toPx(), center = center)
+        drawCircle(
+            color = if (hasData) GaugeCyan else TextMuted,
+            radius = 5.5.dp.toPx(),
             center = center,
             style = Stroke(width = 2.dp.toPx())
         )
@@ -376,10 +487,10 @@ private fun RitmoPill(
     }
     Row(
         modifier = modifier
-            .height(28.dp)
+            .height(32.dp)
             .background(MidnightBg.copy(alpha = 0.55f), RoundedCornerShape(50))
-            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(50))
-            .padding(horizontal = 6.dp),
+            .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(50))
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
@@ -387,9 +498,15 @@ private fun RitmoPill(
             modifier = Modifier
                 .size(8.dp)
                 .graphicsLayer {
-                    // Pulso só com turno vivo (pulse constante fora disso);
-                    // lido na fase de desenho, sem recompor a pílula.
-                    alpha = if (ritmo == CockpitRitmo.SEM_DADO) 0.6f else pulse.value
+                    // Pulso suave 0,65 → 1,0 só com turno vivo (pulse
+                    // constante fora disso); lido na fase de desenho,
+                    // sem recompor a pílula.
+                    alpha = if (ritmo == CockpitRitmo.SEM_DADO) {
+                        0.6f
+                    } else {
+                        0.65f + 0.35f * ((pulse.value - 0.45f) / 0.55f)
+                            .coerceIn(0f, 1f)
+                    }
                 }
                 .background(accent, CircleShape)
         )
@@ -403,12 +520,15 @@ private fun RitmoPill(
             },
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
-                fontSize = 10.sp,
-                lineHeight = 12.sp
+                fontSize = 11.5.sp,
+                lineHeight = 14.sp,
+                letterSpacing = 0.sp
             ),
             color = TextSecondary,
             textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f)
+            minFontSizeSp = 9.5f,
+            // Sem weight: conjunto ponto+texto centrado como um todo.
+            fillWidth = false
         )
     }
 }
@@ -438,16 +558,18 @@ private fun SparklinePill(
 
     Row(
         modifier = modifier
-            .height(28.dp)
+            .height(32.dp)
             .background(MidnightBg.copy(alpha = 0.55f), RoundedCornerShape(50))
             .border(1.dp, BorderNavy, RoundedCornerShape(50))
-            .padding(horizontal = 6.dp),
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
         if (points.isNotEmpty()) {
-            Canvas(modifier = Modifier.width(12.dp).height(14.dp)) {
-                val pad = 2.dp.toPx()
+            // Sparkline legível de 26x14dp, com respiro interno para a
+            // linha e o ponto final nunca serem cortados.
+            Canvas(modifier = Modifier.width(26.dp).height(14.dp)) {
+                val pad = 2.5.dp.toPx()
                 val path = Path().apply {
                     points.forEachIndexed { index, (x, y) ->
                         val px = pad + x * (size.width - pad * 2f)
@@ -484,17 +606,21 @@ private fun SparklinePill(
             Spacer(modifier = Modifier.width(5.dp))
         }
         // Com unidade ("R$ X/h"), auto-shrink p/ não truncar em
-        // 360dp/fonte ampliada.
+        // 360dp/fonte ampliada. Mesma fonte/piso da pílula de Ritmo.
         AutoShrinkText(
             text = perHourBrl?.let { "${RodaFormatters.brl(it)}/h" } ?: "--",
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
-                fontSize = 10.sp,
-                lineHeight = 12.sp
+                fontSize = 11.5.sp,
+                lineHeight = 14.sp,
+                letterSpacing = 0.sp,
+                fontFeatureSettings = "tnum"
             ),
             color = TextSecondary,
             textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f)
+            minFontSizeSp = 9.5f,
+            // Sem weight: conjunto sparkline+texto centrado como um todo.
+            fillWidth = false
         )
     }
 }

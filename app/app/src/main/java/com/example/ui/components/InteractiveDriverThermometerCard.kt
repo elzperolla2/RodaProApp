@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,6 +69,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.financial.PeriodMetricsSummary
@@ -241,7 +243,7 @@ fun InteractiveDriverThermometerCard(
                     },
                     enabled = pagerState.currentPage > 0,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .testTag("thermometer_prev_mode")
                 ) {
                     Icon(
@@ -280,7 +282,10 @@ fun InteractiveDriverThermometerCard(
                                 letterSpacing = 0.5.sp
                             ),
                             color = TextPrimary,
-                            maxLines = 1
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
                     Spacer(modifier = Modifier.height(2.dp))
@@ -288,7 +293,10 @@ fun InteractiveDriverThermometerCard(
                         text = "Arraste para o lado para alternar medidores",
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = 10.sp,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -299,7 +307,7 @@ fun InteractiveDriverThermometerCard(
                     },
                     enabled = pagerState.currentPage < ThermometerGaugeMode.entries.lastIndex,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(48.dp)
                         .testTag("thermometer_next_mode")
                 ) {
                     Icon(
@@ -332,16 +340,29 @@ fun InteractiveDriverThermometerCard(
                             .clickable { scope.launch { pagerState.animateScrollToPage(idx) } }
                             .testTag("thermometer_mode_${mode.name.lowercase()}")
                     ) {
-                        Text(
-                            text = mode.shortTitle,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                fontSize = 10.sp
-                            ),
-                            color = if (active) mode.accent else TextSecondary,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .padding(vertical = 6.dp, horizontal = 6.dp)
+                        ) {
+                            // Auto-shrink com padding interno de 6dp:
+                            // "Termometro" inteiro, nunca reticencias.
+                            AutoShrinkText(
+                                text = mode.shortTitle,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    fontSize = 10.sp,
+                                    lineHeight = 13.sp,
+                                    letterSpacing = 0.sp
+                                ),
+                                color = if (active) mode.accent else TextSecondary,
+                                textAlign = TextAlign.Center,
+                                minFontSizeSp = 8.5f,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }
@@ -478,7 +499,7 @@ private fun DayThermometerPage(
         isNegative -> "NO VERMELHO"
         isTurbo -> "TURBO LUCRO"
         isAboveTarget -> "NO ALVO"
-        ridesCount > 0 -> "EM AQUECIMENTO"
+        ridesCount > 0 -> "AQUECENDO"
         hasOpenJourney -> "TURNO ABERTO"
         else -> "PRONTO P/ RODAR"
     }
@@ -498,6 +519,8 @@ private fun DayThermometerPage(
         // Chip de alternância + badge de temperatura do turno
         Row(
             modifier = Modifier.fillMaxWidth(),
+            // SpaceBetween sem Spacer com peso: o badge usa a largura
+            // do texto, nunca espremido ate virar reticencias.
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -513,10 +536,12 @@ private fun DayThermometerPage(
                         letterSpacing = 0.4.sp
                     ),
                     color = statusColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
-
             Surface(
                 shape = RoundedCornerShape(50),
                 color = MidnightBg,
@@ -529,7 +554,9 @@ private fun DayThermometerPage(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Icon(
                         Icons.Filled.SwapHoriz,
@@ -540,7 +567,10 @@ private fun DayThermometerPage(
                     Text(
                         text = if (showBalanceMode) "Ver R$/km" else "Ver Saldo R$",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = TextPrimary
+                        color = TextPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -564,10 +594,17 @@ private fun DayThermometerPage(
                 .height(206.dp),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.size(292.dp, 200.dp)) {
+            // Largura derivada do espaço disponível (antes 292dp fixos:
+            // em 360dp sobravam ~4dp de cada lado e os rótulos "-R$"/"Meta"
+            // vazavam da caixa). sidePad reserva a margem dos rótulos.
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(200.dp)
+            ) {
                 val strokeWidth = 20.dp.toPx()
                 val topPad = 30.dp.toPx()
-                val sidePad = 34.dp.toPx()
+                val sidePad = 42.dp.toPx()
                 val diameter = minOf(size.width - sidePad * 2f, (size.height - topPad - 18.dp.toPx()) * 2f)
                 val radius = diameter / 2f
                 val center = Offset(size.width / 2f, topPad + radius)
@@ -811,11 +848,18 @@ private fun DayThermometerPage(
         Text(
             text = readoutText,
             style = MaterialTheme.typography.displaySmall.copy(
-                fontSize = 36.sp,
+                fontSize = 32.sp,
                 fontWeight = FontWeight.ExtraBold
             ),
             color = if (isNegative) HudCrimson else TextPrimary,
-            modifier = Modifier.testTag("thermometer_main_readout")
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+                .testTag("thermometer_main_readout")
         )
         Text(
             text = if (showBalanceMode) {
@@ -825,7 +869,8 @@ private fun DayThermometerPage(
             },
             style = MaterialTheme.typography.labelSmall,
             color = TextSecondary,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -1091,8 +1136,15 @@ private fun HourlyPaceSpeedometerPage(
 
         Text(
             text = RodaFormatters.brl(perHour),
-            style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, fontWeight = FontWeight.ExtraBold),
-            color = TextPrimary
+            style = MaterialTheme.typography.displaySmall.copy(fontSize = 32.sp, fontWeight = FontWeight.ExtraBold),
+            color = TextPrimary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
         )
         Text(
             text = "por hora • meta dourada ${RodaFormatters.brl(targetPerHour)}/h",
@@ -1396,13 +1448,28 @@ private fun MiniThermometerPill(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(label, style = MaterialTheme.typography.labelSmall, fontSize = 10.sp, color = TextSecondary, maxLines = 1)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.sp,
+                color = TextSecondary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = value,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.sp
+                ),
                 color = accent,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
         }
     }

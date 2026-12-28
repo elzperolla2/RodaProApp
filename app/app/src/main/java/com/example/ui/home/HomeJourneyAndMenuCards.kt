@@ -54,12 +54,12 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 /**
- * Card Turno & Odômetro compacto (orçamento ~132dp com turno aberto):
- * cabeçalho, timer e KM VIA GPS | KM MANUAL só com título + valor —
- * metadados técnicos (pontos GPS, velocidade, precisão) fora da Início.
- * Links de permissão/GPS aparecem só quando necessários, numa linha.
- * Pausar/Encerrar (ou Abrir Turno) ficam ancorados no rodapé da tela
- * (HomeScreen), não dentro deste card.
+ * Card Turno & Odômetro: cabeçalho, timer e KM VIA GPS | KM MANUAL só
+ * com título + valor — metadados técnicos (pontos GPS, velocidade,
+ * precisão) fora da Início. Links de permissão/GPS aparecem só quando
+ * necessários, numa linha. Pausar/Encerrar (ou Abrir Turno) ficam no
+ * rodapé fixo da tela (HomeScreen), não dentro deste card. Padding de
+ * card 14h/12v e título de 16sp, como os demais blocos.
  */
 @Composable
 internal fun JourneyControlCard(
@@ -82,8 +82,8 @@ internal fun JourneyControlCard(
         border = BorderStroke(1.dp, BorderNavy)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = if (compact) 8.dp else 10.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -97,7 +97,7 @@ internal fun JourneyControlCard(
                     QuickActionIconBadge(
                         icon = Icons.Filled.DirectionsCar,
                         tint = RodaYellow,
-                        size = 32.dp
+                        size = 34.dp
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
@@ -105,8 +105,9 @@ internal fun JourneyControlCard(
                             "Turno & Odômetro",
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
-                                lineHeight = 18.sp
+                                fontSize = 16.sp,
+                                lineHeight = 19.sp,
+                                letterSpacing = 0.sp
                             ),
                             color = TextPrimary,
                             maxLines = 1
@@ -117,10 +118,12 @@ internal fun JourneyControlCard(
                                     "Inicial: ${RodaFormatters.km(it.startOdometerKm)}"
                                 } ?: "GPS ao vivo + odômetro manual",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 11.sp,
-                                    lineHeight = 13.sp
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 14.sp,
+                                    letterSpacing = 0.sp,
+                                    fontFeatureSettings = "tnum"
                                 ),
-                                color = TextMuted,
+                                color = TextSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -164,7 +167,7 @@ internal fun JourneyControlCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(if (compact) 32.dp else 36.dp)
+                            .height(if (compact) 38.dp else 40.dp)
                             .padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
@@ -187,7 +190,10 @@ internal fun JourneyControlCard(
                                 "Início às ${RodaFormatters.timeOnly(openJourney.startedAtMillis)}",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 15.sp,
+                                    letterSpacing = 0.sp,
+                                    fontFeatureSettings = "tnum"
                                 ),
                                 color = TextSecondary,
                                 maxLines = 1
@@ -198,8 +204,9 @@ internal fun JourneyControlCard(
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.ExtraBold,
                                 fontFeatureSettings = "tnum",
-                                fontSize = 18.sp,
-                                lineHeight = 21.sp
+                                fontSize = 19.sp,
+                                lineHeight = 22.sp,
+                                letterSpacing = 0.sp
                             ),
                             color = if (status == JourneyStatus.ACTIVE) {
                                 ProfitGreen
@@ -214,7 +221,7 @@ internal fun JourneyControlCard(
 
                 Row(
                     modifier = Modifier.fillMaxWidth().testTag("home_dual_km_monitor"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Surface(
                         modifier = Modifier.weight(1f),
@@ -230,7 +237,7 @@ internal fun JourneyControlCard(
                         )
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = if (compact) 6.dp else 8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Row(
@@ -247,8 +254,9 @@ internal fun JourneyControlCard(
                                     "KM VIA GPS",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 10.5.sp,
-                                        lineHeight = 12.sp
+                                        fontSize = 11.sp,
+                                        lineHeight = 13.sp,
+                                        letterSpacing = 0.sp
                                     ),
                                     color = if (gpsReady) ProfitGreen else AlertAmber,
                                     maxLines = 1
@@ -258,8 +266,10 @@ internal fun JourneyControlCard(
                                 "+${RodaFormatters.km(liveGpsKm)}",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 17.sp,
-                                    lineHeight = 20.sp
+                                    fontSize = 18.sp,
+                                    lineHeight = 21.sp,
+                                    letterSpacing = 0.sp,
+                                    fontFeatureSettings = "tnum"
                                 ),
                                 color = TextPrimary,
                                 maxLines = 1,
@@ -285,7 +295,7 @@ internal fun JourneyControlCard(
                         border = BorderStroke(1.dp, RodaYellow.copy(alpha = 0.45f))
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = if (compact) 6.dp else 8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Row(
@@ -297,8 +307,9 @@ internal fun JourneyControlCard(
                                     "KM MANUAL",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 10.5.sp,
-                                        lineHeight = 12.sp
+                                        fontSize = 11.sp,
+                                        lineHeight = 13.sp,
+                                        letterSpacing = 0.sp
                                     ),
                                     color = RodaYellow,
                                     maxLines = 1
@@ -314,8 +325,10 @@ internal fun JourneyControlCard(
                                 "+${RodaFormatters.km(manualKm)}",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 17.sp,
-                                    lineHeight = 20.sp
+                                    fontSize = 18.sp,
+                                    lineHeight = 21.sp,
+                                    letterSpacing = 0.sp,
+                                    fontFeatureSettings = "tnum"
                                 ),
                                 color = TextPrimary,
                                 maxLines = 1,
@@ -360,7 +373,9 @@ private fun GpsFixLink(text: String, onClick: () -> Unit) {
             text = text,
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
-                fontSize = 12.sp
+                fontSize = 12.5.sp,
+                lineHeight = 15.sp,
+                letterSpacing = 0.sp
             ),
             color = RodaYellow,
             maxLines = 1,

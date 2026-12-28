@@ -45,6 +45,26 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Dentro do próprio app a bolha flutuante some (não tampa o
+        // cabeçalho nem liga o auto-aceite num toque na engrenagem).
+        setOwnAppInForeground(true)
+    }
+
+    override fun onPause() {
+        // Saiu para outro app: a bolha volta se a preferência estiver ligada.
+        setOwnAppInForeground(false)
+        super.onPause()
+    }
+
+    private fun setOwnAppInForeground(foreground: Boolean) {
+        runCatching {
+            (application as RodaNorteApp).container.robotRuntimeController
+                .setOwnAppInForeground(foreground)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         val container = (application as RodaNorteApp).container

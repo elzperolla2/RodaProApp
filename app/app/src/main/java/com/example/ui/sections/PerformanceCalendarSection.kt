@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,9 +51,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.JourneyEntity
@@ -207,7 +210,14 @@ fun PerformanceCalendarGridCard(
                     )
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // Peso + centro: o título ocupa o meio exato entre as
+                // setas e mês longo quebra em 2 linhas sem empurrar os
+                // botões nem cortar ("setembro de 2026" em fonte 1,3).
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(
                         imageVector = Icons.Filled.CalendarMonth,
                         contentDescription = null,
@@ -217,8 +227,14 @@ fun PerformanceCalendarGridCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = report.monthTitle,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = TextPrimary
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 20.sp
+                        ),
+                        color = TextPrimary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
 
@@ -254,24 +270,29 @@ fun PerformanceCalendarGridCard(
                 color = MidnightBg.copy(alpha = 0.7f),
                 border = BorderStroke(1.dp, BorderNavy)
             ) {
+                // Terços iguais com peso: valor grande do mês não cola
+                // nos vizinhos nem empurra os outros KPIs para a borda.
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CalendarMonthKpi(
                         label = "Dias trab.",
                         value = "${report.workedDaysCount}",
-                        color = TextPrimary
+                        color = TextPrimary,
+                        modifier = Modifier.weight(1f)
                     )
                     CalendarMonthKpi(
                         label = "Na meta",
                         value = "${report.goalMetDaysCount}",
-                        color = ProfitGreen
+                        color = ProfitGreen,
+                        modifier = Modifier.weight(1f)
                     )
                     CalendarMonthKpi(
                         label = if (isRealMode) "Lucro mês" else "Bruto mês",
                         value = RodaFormatters.brl(report.totalMonthSelectedBrl),
-                        color = RodaYellow
+                        color = RodaYellow,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
@@ -325,16 +346,16 @@ fun PerformanceCalendarGridCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             // Legenda discreta e dica do duplo toque
+            // Terços iguais: a legenda não cola no centro nem estoura
+            // as laterais em fonte ampliada; cada item centra no seu terço.
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CalendarLegendItem("Meta batida", ProfitGreen)
-                Spacer(modifier = Modifier.width(12.dp))
-                CalendarLegendItem("Parcial", AlertAmber)
-                Spacer(modifier = Modifier.width(12.dp))
-                CalendarLegendItem("Negativo", AlertRed)
+                CalendarLegendItem("Meta batida", ProfitGreen, Modifier.weight(1f))
+                CalendarLegendItem("Parcial", AlertAmber, Modifier.weight(1f))
+                CalendarLegendItem("Negativo", AlertRed, Modifier.weight(1f))
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -355,6 +376,9 @@ fun CalendarDayQuickNavBar(
     onSelectToday: () -> Unit,
     onNextDay: () -> Unit
 ) {
+    // Pesos rebalanceados para 360dp/fonte 1,3: "Anterior" e "Próximo"
+    // (com seta) ganham largura de "Ontem"/"Hoje", que são curtos.
+    // Rótulo visível curto, semântica completa ("Dia anterior").
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -362,37 +386,41 @@ fun CalendarDayQuickNavBar(
     ) {
         Surface(
             modifier = Modifier
-                .weight(1.25f)
+                .weight(1.3f)
                 .clip(RoundedCornerShape(10.dp))
                 .clickable { onPreviousDay() }
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "Dia anterior"
+                }
                 .testTag("calendar_prev_day_button"),
             shape = RoundedCornerShape(10.dp),
             color = MidnightBg,
             border = BorderStroke(1.dp, BorderNavy)
         ) {
             Row(
-                modifier = Modifier.height(48.dp).padding(horizontal = 8.dp),
+                // heightIn: toque sempre >= 48dp e cresce se a fonte
+                // ampliada pedir, em vez de cortar o texto na vertical.
+                modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                    contentDescription = "Dia anterior",
+                    contentDescription = null,
                     tint = RodaYellow,
                     modifier = Modifier.size(16.dp)
                 )
-                Text(
-                    text = "Dia anterior",
+                CalendarAutoShrinkText(
+                    text = "Anterior",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = TextPrimary,
-                    maxLines = 1
+                    color = TextPrimary
                 )
             }
         }
 
         Surface(
             modifier = Modifier
-                .weight(0.85f)
+                .weight(0.8f)
                 .clip(RoundedCornerShape(10.dp))
                 .clickable { onSelectYesterday() }
                 .testTag("calendar_yesterday_button"),
@@ -402,20 +430,19 @@ fun CalendarDayQuickNavBar(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.height(48.dp).padding(horizontal = 6.dp)
+                modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp)
             ) {
-                Text(
+                CalendarAutoShrinkText(
                     text = "Ontem",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = RodaYellow,
-                    maxLines = 1
+                    color = RodaYellow
                 )
             }
         }
 
         Surface(
             modifier = Modifier
-                .weight(0.85f)
+                .weight(0.8f)
                 .clip(RoundedCornerShape(10.dp))
                 .clickable { onSelectToday() }
                 .testTag("calendar_today_button"),
@@ -425,41 +452,42 @@ fun CalendarDayQuickNavBar(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.height(48.dp).padding(horizontal = 6.dp)
+                modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp)
             ) {
-                Text(
+                CalendarAutoShrinkText(
                     text = "Hoje",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (isCurrentDayToday) RodaYellow else TextSecondary,
-                    maxLines = 1
+                    color = if (isCurrentDayToday) RodaYellow else TextSecondary
                 )
             }
         }
 
         Surface(
             modifier = Modifier
-                .weight(1.1f)
+                .weight(1.15f)
                 .clip(RoundedCornerShape(10.dp))
                 .clickable(enabled = !isCurrentDayToday) { onNextDay() }
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "Próximo dia"
+                }
                 .testTag("calendar_next_day_button"),
             shape = RoundedCornerShape(10.dp),
             color = MidnightBg,
             border = BorderStroke(1.dp, BorderNavy)
         ) {
             Row(
-                modifier = Modifier.height(48.dp).padding(horizontal = 8.dp),
+                modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
+                CalendarAutoShrinkText(
                     text = "Próximo",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (isCurrentDayToday) TextMuted.copy(alpha = 0.45f) else TextPrimary,
-                    maxLines = 1
+                    color = if (isCurrentDayToday) TextMuted.copy(alpha = 0.45f) else TextPrimary
                 )
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Próximo dia",
+                    contentDescription = null,
                     tint = if (isCurrentDayToday) TextMuted.copy(alpha = 0.45f) else RodaYellow,
                     modifier = Modifier.size(16.dp)
                 )
@@ -468,20 +496,67 @@ fun CalendarDayQuickNavBar(
     }
 }
 
+/**
+ * Texto de 1 linha que reduz a fonte (até [minFontSize]) em vez de
+ * cortar: em 360dp/fonte 1,3 o rótulo continua inteiro e legível.
+ * A chave do remember é texto + tamanho base (não o style inteiro,
+ * que é recriado a cada recomposição e reiniciaria o encolhimento).
+ */
+@Composable
+private fun CalendarAutoShrinkText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    minFontSize: TextUnit = 9.sp,
+    textAlign: TextAlign? = null
+) {
+    var fontSize by remember(text, style.fontSize) { mutableStateOf(style.fontSize) }
+    Text(
+        text = text,
+        style = style.copy(fontSize = fontSize),
+        color = color,
+        textAlign = textAlign,
+        maxLines = 1,
+        softWrap = false,
+        onTextLayout = { result ->
+            if (result.hasVisualOverflow && fontSize > minFontSize) {
+                fontSize = (fontSize.value - 0.5f).coerceAtLeast(minFontSize.value).sp
+            }
+        },
+        modifier = modifier
+    )
+}
+
 @Composable
 private fun CalendarMonthKpi(
     label: String,
     value: String,
-    color: Color
+    color: Color,
+    modifier: Modifier = Modifier
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = TextMuted)
-        Spacer(modifier = Modifier.height(2.dp))
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier.semantics(mergeDescendants = true) {
+            contentDescription = "$label: $value"
+        }
+    ) {
         Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(lineHeight = 13.sp),
+            color = TextMuted,
+            textAlign = TextAlign.Center,
+            maxLines = 2
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        // Valor do mês inteiro (ex.: R$ 12.345,67): encolhe a fonte no
+        // seu terço em vez de colar nos vizinhos ou cortar dígito.
+        CalendarAutoShrinkText(
             text = value,
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
             color = color,
-            maxLines = 1
+            minFontSize = 10.sp,
+            textAlign = TextAlign.Center
         )
     }
 }
@@ -536,7 +611,8 @@ private fun CalendarDayCell(
         )
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp),
+            // 1dp lateral: cada dp conta para o valor não encostar na borda.
+            modifier = Modifier.padding(horizontal = 1.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -568,17 +644,22 @@ private fun CalendarDayCell(
             }
 
             if (day.ridesCount > 0 || day.distanceKm > 0.0) {
-                Text(
+                // Célula tem ~39dp em 360dp: valor de 4 dígitos vai
+                // abreviado ("1,2k") e ainda encolhe se precisar; o
+                // valor exato fica na semântica da célula e no detalhe
+                // do dia logo abaixo do calendário.
+                CalendarAutoShrinkText(
                     text = compactBrl(day.selectedMetricValueBrl),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
                         fontWeight = FontWeight.Bold
                     ),
                     // Selecionado: branco (>= 12:1 sobre o fundo de seleção);
                     // o status continua no ponto, na borda e no fundo.
                     color = if (selected) TextPrimary else statusColor,
-                    maxLines = 1,
-                    softWrap = false
+                    minFontSize = 8.5.sp,
+                    textAlign = TextAlign.Center
                 )
             } else {
                 Text(
@@ -592,10 +673,23 @@ private fun CalendarDayCell(
 }
 
 @Composable
-private fun CalendarLegendItem(label: String, color: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+private fun CalendarLegendItem(label: String, color: Color, modifier: Modifier = Modifier) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+    ) {
         Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(color))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(lineHeight = 13.sp),
+            color = TextMuted,
+            textAlign = TextAlign.Center,
+            // Quebra permitida: "Meta batida" em fonte 1,3 não corta.
+            maxLines = 2,
+            modifier = Modifier.weight(1f, fill = false)
+        )
     }
 }
 
@@ -912,15 +1006,30 @@ private fun DayReportKpiTile(
         border = BorderStroke(1.dp, BorderNavy)
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 13.sp),
+                color = TextMuted,
+                maxLines = 2
+            )
             Spacer(modifier = Modifier.height(2.dp))
+            // Sem corte: valor/sub grandes quebram em 2 linhas e o tile
+            // cresce (antes maxLines=1 sem reticências cortava o dígito).
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    lineHeight = 20.sp
+                ),
                 color = valueColor,
-                maxLines = 1
+                maxLines = 2
             )
-            Text(sub, style = MaterialTheme.typography.labelSmall, color = TextSecondary, maxLines = 1)
+            Text(
+                text = sub,
+                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 13.sp),
+                color = TextSecondary,
+                maxLines = 2
+            )
         }
     }
 }
@@ -1016,7 +1125,21 @@ private fun calendarDayContentDescription(day: CalendarDaySummary, selected: Boo
     return "Dia ${day.dayOfMonth}, $statusLabel$valueLabel$todayLabel$selectedLabel"
 }
 
+/**
+ * Valor do dia para caber na célula: até 999 exato; a partir de 1.000
+ * abrevia em pt-BR ("1,2k", "12k", "-1,2k"). Só exibição — o valor
+ * exato continua na semântica da célula e no relatório do dia.
+ */
 private fun compactBrl(value: Double): String {
     val rounded = kotlin.math.round(value).toInt()
-    return if (rounded >= 0) "$rounded" else "-${kotlin.math.abs(rounded)}"
+    val abs = kotlin.math.abs(rounded)
+    if (abs < 1000) return "$rounded"
+    val sign = if (rounded < 0) "-" else ""
+    return if (abs < 10_000) {
+        val thousands = String.format(java.util.Locale("pt", "BR"), "%.1f", abs / 1000.0)
+            .removeSuffix(",0")
+        "$sign${thousands}k"
+    } else {
+        "$sign${kotlin.math.round(abs / 1000.0).toInt()}k"
+    }
 }

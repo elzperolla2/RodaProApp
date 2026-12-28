@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,8 +58,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -83,19 +82,18 @@ import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertRed
 import com.example.ui.theme.BorderNavy
 import com.example.ui.theme.CardNavy
+import com.example.ui.theme.InterFontFamily
 import com.example.ui.theme.CockpitGradientStart
 import com.example.ui.theme.MetricHeroNumberStyle
 import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.RodaPurple
 import com.example.ui.theme.RodaPurpleBorder
-import com.example.ui.theme.RodaPurpleSubtle
 import com.example.ui.theme.RodaYellow
 import com.example.ui.theme.RoseAccent
 import com.example.ui.theme.RoseAccentLight
 import com.example.ui.theme.SkyAccent
 import com.example.ui.theme.SkyAccentLight
-import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.WeatherGradientStart
@@ -103,11 +101,12 @@ import com.example.ui.theme.WeatherGradientStart
 /**
  * Cabeçalho, Cockpit de Hoje, clima compacto e ações rápidas da Início.
  *
- * Orçamento vertical (regra dura: Início sem rolagem em 411x891):
- * cabeçalho 48dp, Cockpit ~248dp (título 24 + linha principal 90 +
- * 4 mini-cards 40 + meta 68 + respiros), clima 48dp, ações 48dp.
- * Fonte ampliada/altura curta ([compact]): somem subtítulos e períodos
- * do clima, gauge encolhe — valor nunca é cortado nem a tela rola.
+ * Escala real do aparelho (384x824dp, fonte 1,15) é o caso principal;
+ * [compact] entra na fonte 1,3 ou na largura de 360dp: somem subtítulos
+ * e períodos do clima e o gauge encolhe — valor nunca é cortado. O meio
+ * da tela rola (HomeScreen), então nenhum bloco precisa caber à força:
+ * nada se sobrepõe e nada trunca. Margem lateral única de 16dp (na
+ * HomeScreen), padding de card 14h/12v, títulos de 16sp.
  */
 
 @Composable
@@ -124,7 +123,7 @@ internal fun HomeHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (compact) 48.dp else 54.dp)
+            .height(54.dp)
             .testTag("home_header"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -133,25 +132,22 @@ internal fun HomeHeader(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            RodaNorteTowersEmblem(size = 40.dp)
+            RodaNorteTowersEmblem(size = if (compact) 38.dp else 40.dp)
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                // Nome importante não trunca: a fonte encolhe antes.
-                val greeting = "Olá, $driverName"
-                Text(
-                    text = greeting,
+                // Saudação de 18sp sempre em 1 linha: nome longo encolhe a
+                // fonte (auto-shrink), nunca trunca com reticências.
+                AutoShrinkText(
+                    text = "Olá, $driverName",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = when {
-                            greeting.length > 30 -> 13.sp
-                            greeting.length > 24 -> 14.sp
-                            else -> 16.sp
-                        },
-                        lineHeight = 19.sp
+                        fontSize = 18.sp,
+                        lineHeight = 21.sp,
+                        letterSpacing = 0.sp
                     ),
                     color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    minFontSizeSp = 11f,
+                    modifier = Modifier.fillMaxWidth()
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -162,17 +158,25 @@ internal fun HomeHeader(
                             Box(
                                 modifier = Modifier
                                     .size(7.dp)
-                                    .graphicsLayer { alpha = pulse.value }
+                                    // Pulso do cabecalho remapeado p/ 0,65-1,0 (nunca apaga).
+                                    .graphicsLayer {
+                                        alpha = 0.65f + 0.35f *
+                                            ((pulse.value - 0.45f) / 0.55f)
+                                                .coerceIn(0f, 1f)
+                                    }
                                     .background(ProfitGreen, CircleShape)
                             )
-                            Text(
+                            AutoShrinkText(
                                 text = "Em turno • $cityLabel",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    lineHeight = 14.sp,
+                                    letterSpacing = 0.sp
                                 ),
                                 color = ProfitGreen,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                minFontSizeSp = 9.5f,
+                                modifier = Modifier.weight(1f)
                             )
                         }
                         JourneyStatus.PAUSED -> {
@@ -181,23 +185,31 @@ internal fun HomeHeader(
                                     .size(7.dp)
                                     .background(AlertAmber, CircleShape)
                             )
-                            Text(
+                            AutoShrinkText(
                                 text = "Turno pausado • $cityLabel",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    lineHeight = 14.sp,
+                                    letterSpacing = 0.sp
                                 ),
                                 color = AlertAmber,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                minFontSizeSp = 9.5f,
+                                modifier = Modifier.weight(1f)
                             )
                         }
                         else -> {
-                            Text(
+                            AutoShrinkText(
                                 text = cityLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    lineHeight = 14.sp,
+                                    letterSpacing = 0.sp
+                                ),
+                                color = TextSecondary,
+                                minFontSizeSp = 9.5f,
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }
@@ -347,107 +359,116 @@ internal fun HeroTodayPanelCard(
                 .background(
                     Brush.linearGradient(colors = listOf(CockpitGradientStart, CardNavy))
                 )
-                .padding(horizontal = 12.dp, vertical = if (compact) 7.dp else 10.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().height(if (compact) 24.dp else 28.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(
                         Icons.Outlined.AccountBalanceWallet,
                         contentDescription = null,
                         tint = RodaYellow,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(20.dp)
                     )
-                    Text(
-                        "Cockpit de Hoje",
+                    AutoShrinkText(
+                        text = "Cockpit de Hoje",
                         style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (compact) 15.sp else 16.sp,
+                            lineHeight = 19.sp,
+                            letterSpacing = 0.sp
                         ),
-                        color = TextSecondary,
-                        maxLines = 1
+                        color = TextPrimary,
+                        minFontSizeSp = 11f,
+                        modifier = Modifier.weight(1f)
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                // Custo/km na linha do título (acesso preservado ao grupo
+                // "Meu carro e custos", sem duplicar dado): visual de
+                // 32dp dentro de alvo de toque de 48dp, com gap de 8dp do
+                // título e sem espremer contra a borda do card.
+                Box(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable { onCostPerKmClick() }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription =
+                                "Custo por quilômetro: " +
+                                    (costPerKm?.let { RodaFormatters.brl(it) }
+                                        ?: "sem dados") +
+                                    ". Abrir Meu carro e custos"
+                        }
+                        .testTag("home_cost_per_km_pill"),
+                    contentAlignment = Alignment.Center
                 ) {
-                    // Custo/km compacto na linha do título (acesso preservado
-                    // ao grupo "Meu carro e custos", sem duplicar dado).
                     CockpitInlinePill(
                         fillText = false,
                         label = "Custo/km",
                         value = costPerKm?.let { RodaFormatters.brl(it) } ?: "--",
                         accent = RodaYellow,
-                        modifier = Modifier
-                            .height(24.dp)
-                            .clip(RoundedCornerShape(50))
-                            .clickable { onCostPerKmClick() }
-                            .semantics {
-                                role = Role.Button
-                                contentDescription =
-                                    "Custo por quilômetro: " +
-                                        (costPerKm?.let { RodaFormatters.brl(it) }
-                                            ?: "sem dados") +
-                                        ". Abrir Meu carro e custos"
-                            }
-                            .testTag("home_cost_per_km_pill")
+                        modifier = Modifier.height(32.dp)
                     )
-                    if (hasValidTime && !compact) {
-                        Surface(shape = RoundedCornerShape(50), color = RodaPurpleSubtle) {
-                            Text(
-                                text = formatShortDuration(totalTodayWorkedMs),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = RodaPurple,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
                 }
             }
 
-            // Linha principal: esquerda intacta (mockup) + gauge à direita.
+            // Linha principal: faturamento à esquerda + gauge à direita.
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Top
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Text(
-                        "FATURAMENTO BRUTO HOJE",
+                    // Rótulo inteiro sempre em 1 linha: tracking curto e
+                    // auto-shrink da fonte, nunca reticências.
+                    AutoShrinkText(
+                        text = "FATURAMENTO BRUTO HOJE",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            lineHeight = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.3.sp
                         ),
-                        color = TextMuted,
-                        maxLines = 1
+                        color = TextSecondary,
+                        minFontSizeSp = 8.5f,
+                        modifier = Modifier.fillMaxWidth()
                     )
                     // Valor grande nunca corta: a fonte encolhe pela largura
                     // real da coluna (360dp e fonte ampliada inclusos).
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                         val valueText = RodaFormatters.brl(fin.todayGrossRevenueBrl)
                         val fontScale = LocalDensity.current.fontScale
-                        val fitSp = (maxWidth.value / (valueText.length * 0.62f) / fontScale)
-                            .coerceIn(19f, 30f)
+                        // Fonte proporcional com digitos tabulares
+                        // (tnum): a virgula cola no digito, sem o avanco
+                        // fixo da mono que afastava ",69". Tracking
+                        // levemente negativo; teto de 32sp.
+                        val fitSp = (maxWidth.value / (valueText.length * 0.56f) / fontScale)
+                            .coerceIn(19f, 32f)
                         Text(
                             text = valueText,
                             style = MetricHeroNumberStyle.copy(
+                                fontFamily = InterFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
                                 fontSize = fitSp.sp,
-                                lineHeight = (fitSp * 1.12f).sp
+                                lineHeight = (fitSp * 1.12f).sp,
+                                letterSpacing = (-0.5).sp,
+                                // Sem tnum: digitos proporcionais e a
+                                // virgula colada no digito anterior.
+                                fontFeatureSettings = ""
                             ),
+                            softWrap = false,
                             color = if (fin.todayGrossRevenueBrl > 0.0) {
                                 RodaYellow
                             } else {
@@ -463,9 +484,12 @@ internal fun HeroTodayPanelCard(
                         text = "Líquido real: ${RodaFormatters.brl(netProfit)}",
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            lineHeight = 15.sp
+                            fontSize = 12.5.sp,
+                            lineHeight = 15.sp,
+                            letterSpacing = 0.sp,
+                            fontFeatureSettings = "tnum"
                         ),
+                        minFontSizeSp = 10f,
                         color = when {
                             netProfit > 0.0 -> ProfitGreen
                             netProfit < 0.0 -> AlertRed
@@ -473,56 +497,92 @@ internal fun HeroTodayPanelCard(
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    // Pílula Ganho/corrida (mockup), largura da coluna.
+                    // Pílula Por corrida, largura da coluna, mesma altura
+                    // (32dp) das pílulas Ritmo/R$/h.
                     CockpitInlinePill(
                         label = "Por corrida",
                         value = avgPerRide?.let { RodaFormatters.brl(it) } ?: "--",
                         accent = ProfitGreen,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().height(32.dp)
                     )
                 }
 
                 HomeCockpitGaugeColumn(
                     profitPerKmBrl = profitPerKmToday,
-                    targetPerKmBrl = uiState.goalConfig.targetPerKmBrl,
-                    perHourBrl = perHourToday,
-                    sparklineValues = sparklineValues,
                     pulse = pulse,
                     reducedMotion = reducedMotion,
-                    gaugeHeight = if (compact) 48.dp else 66.dp,
+                    maxGaugeDiameter = if (compact) 124.dp else 156.dp,
                     modifier = Modifier.weight(1.05f)
                 )
             }
 
-            // 4 mini-cards em linha única (mockup), sem a grade antiga.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                CockpitMiniCard(
-                    label = "Corridas",
-                    value = fin.todayRidesCount.toString().padStart(2, '0'),
-                    accent = TextPrimary,
-                    modifier = Modifier.weight(1f)
-                )
-                CockpitMiniCard(
-                    label = "Km rodados",
-                    value = RodaFormatters.km(liveDistanceKm),
-                    accent = SkyAccent,
-                    modifier = Modifier.weight(1f)
-                )
-                CockpitMiniCard(
-                    label = "Média R$/km",
-                    value = perKmToday?.let { RodaFormatters.brl(it) } ?: "--",
-                    accent = ProfitGreen,
-                    modifier = Modifier.weight(1f)
-                )
-                CockpitMiniCard(
-                    label = "Média R$/h",
-                    value = perHourToday?.let { "${RodaFormatters.brl(it)}/h" } ?: "--",
-                    accent = ProfitGreen,
-                    modifier = Modifier.weight(1f)
-                )
+            // Pílulas gêmeas Ritmo | R$/h em largura total (legíveis com
+            // sparkline de 26dp; na coluna do gauge não cabiam).
+            HomeCockpitPillsRow(
+                profitPerKmBrl = profitPerKmToday,
+                targetPerKmBrl = uiState.goalConfig.targetPerKmBrl,
+                perHourBrl = perHourToday,
+                sparklineValues = sparklineValues,
+                pulse = pulse,
+                reducedMotion = reducedMotion
+            )
+
+            // 4 mini-cards EXATAMENTE gêmeos: mesma altura (60dp), rótulo
+            // de 1 linha (R$/km e R$/h curtos, semântica completa no
+            // leitor de tela) e valores todos no mesmo tamanho/peso —
+            // a fonte é calculada uma vez pelo valor mais longo, então
+            // nem o pior caso quebra a simetria ou a linha de base.
+            val miniValues = listOf(
+                fin.todayRidesCount.toString().padStart(2, '0'),
+                RodaFormatters.km(liveDistanceKm),
+                perKmToday?.let { RodaFormatters.brl(it) } ?: "--",
+                perHourToday?.let { RodaFormatters.brl(it) } ?: "--"
+            )
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val fontScale = LocalDensity.current.fontScale
+                // Largura interna de cada card: linha menos 3 gaps de
+                // 8dp, dividida por 4, menos o padding horizontal (4+4).
+                val cardInnerDp = (maxWidth.value - 24f) / 4f - 8f
+                val longestValue = miniValues.maxOf { it.length }.coerceAtLeast(1)
+                val valueFontSp = (cardInnerDp / (longestValue * 0.56f) / fontScale)
+                    .coerceIn(10f, 15f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CockpitMiniCard(
+                        label = "Corridas",
+                        spokenLabel = "Corridas de hoje: ${miniValues[0]}",
+                        value = miniValues[0],
+                        valueFontSp = valueFontSp,
+                        accent = TextPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CockpitMiniCard(
+                        label = "Km rodados",
+                        spokenLabel = "Quilômetros rodados hoje: ${miniValues[1]}",
+                        value = miniValues[1],
+                        valueFontSp = valueFontSp,
+                        accent = SkyAccent,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CockpitMiniCard(
+                        label = "R$/km",
+                        spokenLabel = "Média em reais por quilômetro: ${miniValues[2]}",
+                        value = miniValues[2],
+                        valueFontSp = valueFontSp,
+                        accent = ProfitGreen,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CockpitMiniCard(
+                        label = "R$/h",
+                        spokenLabel = "Média em reais por hora: ${miniValues[3]}",
+                        value = miniValues[3],
+                        valueFontSp = valueFontSp,
+                        accent = ProfitGreen,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             CockpitGoalStrip(
@@ -549,10 +609,10 @@ private fun CockpitInlinePill(
 ) {
     Row(
         modifier = modifier
-            .height(28.dp)
+            .height(32.dp)
             .background(MidnightBg.copy(alpha = 0.55f), RoundedCornerShape(50))
             .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(50))
-            .padding(horizontal = 7.dp),
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
@@ -567,67 +627,82 @@ private fun CockpitInlinePill(
             text = "$label: $value",
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
-                fontSize = 10.5.sp,
-                lineHeight = 13.sp
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
+                letterSpacing = 0.sp,
+                fontFeatureSettings = "tnum"
             ),
             color = TextSecondary,
             textAlign = TextAlign.Center,
+            minFontSizeSp = 9.5f,
             fillWidth = fillText,
             modifier = if (fillText) Modifier.weight(1f) else Modifier
         )
     }
 }
 
-/** Mini-card do Cockpit: rótulo 100% visível e valor sem truncar. */
+/**
+ * Mini-card do Cockpit: altura fixa de 60dp para os quatro, rótulo de
+ * 1 linha com auto-shrink (11sp, padding horizontal de 4dp) e valor no
+ * tamanho compartilhado calculado pela linha — mesma fonte, mesmo peso
+ * e mesma linha de base nos quatro, inclusive no pior caso.
+ */
 @Composable
 private fun CockpitMiniCard(
     label: String,
+    spokenLabel: String,
     value: String,
+    valueFontSp: Float,
     accent: Color,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
+            .height(60.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(MidnightBg.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
             .border(1.dp, BorderNavy.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .semantics(mergeDescendants = true) { contentDescription = spokenLabel }
+            .padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(1.dp)
+        verticalArrangement = Arrangement.Center
     ) {
-        Text(
+        AutoShrinkText(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.5.sp,
-                lineHeight = 12.sp
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.sp
             ),
-            color = TextMuted,
-            maxLines = 2,
+            color = TextSecondary,
+            textAlign = TextAlign.Center,
+            minFontSizeSp = 9f,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = valueFontSp.sp,
+                lineHeight = 17.sp,
+                letterSpacing = 0.sp,
+                fontFeatureSettings = "tnum"
+            ),
+            color = accent,
+            maxLines = 1,
+            softWrap = false,
             textAlign = TextAlign.Center
         )
-        BoxWithConstraints {
-            val fontScale = LocalDensity.current.fontScale
-            val fitSp = (maxWidth.value / (value.length * 0.60f) / fontScale)
-                .coerceIn(11f, 15f)
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = fitSp.sp,
-                    lineHeight = (fitSp * 1.15f).sp
-                ),
-                color = accent,
-                maxLines = 1,
-                textAlign = TextAlign.Center
-            )
-        }
     }
 }
 
 /**
- * Meta do dia (~68dp): Editar com alvo de 48dp sobreposto no canto
- * superior direito e "Ver métricas" com toque próprio embaixo, sem
- * clique no card inteiro disputando com os dois.
+ * Meta do dia: Editar com alvo de 48dp sobreposto no canto superior
+ * direito e "Ver métricas" com toque próprio de 48dp embaixo, sem
+ * clique no card inteiro disputando com os dois. Valores em 1 linha
+ * com auto-shrink, nunca reticências.
  */
 @Composable
 private fun CockpitGoalStrip(
@@ -653,17 +728,15 @@ private fun CockpitGoalStrip(
             if (instantProgress >= 1f) ProfitGreen.copy(alpha = 0.55f) else BorderNavy
         )
     ) {
-        // heightIn (não height fixo): o conteúdo real passa de 68dp e
-        // "Ver métricas" cortava na base do card (print depois).
-        Box(modifier = Modifier.fillMaxWidth().heightIn(min = 68.dp)) {
+        Box(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 10.dp, top = 7.dp, bottom = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(end = 58.dp),
+                    modifier = Modifier.fillMaxWidth().padding(end = 54.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -673,21 +746,21 @@ private fun CockpitGoalStrip(
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
+                    AutoShrinkText(
                         text = "Meta: ${RodaFormatters.brl(todayEarnedBrl)} / " +
                             RodaFormatters.brl(dailyTargetBrl),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp,
-                            lineHeight = 15.sp
+                            lineHeight = 15.sp,
+                            letterSpacing = 0.sp,
+                            fontFeatureSettings = "tnum"
                         ),
                         color = TextPrimary,
-                        // Fonte ampliada: quebra em 2 linhas, valor
-                        // inteiro, nunca reticências.
-                        maxLines = 2,
-                        overflow = TextOverflow.Visible,
+                        minFontSizeSp = 10.5f,
                         modifier = Modifier.weight(1f)
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = barAccent.copy(alpha = 0.16f)
@@ -695,7 +768,11 @@ private fun CockpitGoalStrip(
                         Text(
                             text = "$goalPct%",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.ExtraBold
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp,
+                                lineHeight = 13.sp,
+                                letterSpacing = 0.sp,
+                                fontFeatureSettings = "tnum"
                             ),
                             color = barAccent,
                             maxLines = 1,
@@ -704,10 +781,12 @@ private fun CockpitGoalStrip(
                     }
                 }
 
+                // Barra recuada à direita para não passar sob o alvo de
+                // toque de 48dp do Editar sobreposto.
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(end = 58.dp)
+                        .padding(end = 54.dp)
                         .height(7.dp)
                 ) {
                     val barH = 7.dp.toPx()
@@ -738,40 +817,47 @@ private fun CockpitGoalStrip(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
+                    AutoShrinkText(
                         text = if (shortfall <= 0.0) {
                             "Meta do dia batida!"
                         } else {
                             "Faltam ${RodaFormatters.brl(shortfall)}"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
-                            lineHeight = 13.sp
+                            fontSize = 11.5.sp,
+                            lineHeight = 14.sp,
+                            letterSpacing = 0.sp,
+                            fontFeatureSettings = "tnum"
                         ),
-                        color = if (shortfall <= 0.0) ProfitGreen else TextMuted,
-                        maxLines = 2,
-                        overflow = TextOverflow.Visible,
+                        color = if (shortfall <= 0.0) ProfitGreen else TextSecondary,
+                        minFontSizeSp = 10f,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        text = "Ver métricas →",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 11.5.sp,
-                            lineHeight = 14.sp
-                        ),
-                        color = SkyAccent,
-                        maxLines = 1,
+                    Box(
                         modifier = Modifier
+                            .height(48.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onOpenMetrics() }
                             .semantics {
                                 role = Role.Button
                                 contentDescription = "Ver métricas da meta"
                             }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                            .testTag("home_goal_metrics_button")
-                    )
+                            .padding(horizontal = 8.dp)
+                            .testTag("home_goal_metrics_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Ver métricas →",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                lineHeight = 14.sp,
+                                letterSpacing = 0.sp
+                            ),
+                            color = SkyAccent,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
@@ -787,14 +873,17 @@ private fun CockpitGoalStrip(
                         role = Role.Button
                         contentDescription = "Editar meta do dia"
                     }
-                    .padding(horizontal = 12.dp)
+                    .padding(horizontal = 8.dp)
                     .testTag("home_edit_goal_button"),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "Editar",
                     style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        lineHeight = 15.sp,
+                        letterSpacing = 0.sp
                     ),
                     // Contraste reforçado (antes roxo apagado no fundo).
                     color = SkyAccentLight,
@@ -817,7 +906,7 @@ internal fun HomeWeatherMiniCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (compact) 48.dp else 72.dp)
+            .height(if (compact) 56.dp else 64.dp)
             .clip(RoundedCornerShape(16.dp))
             .clickable { onOpenRadar() }
             .semantics {
@@ -839,7 +928,7 @@ internal fun HomeWeatherMiniCard(
         Row(
             modifier = Modifier
                 .background(Brush.linearGradient(listOf(WeatherGradientStart, CardNavy)))
-                .padding(horizontal = 12.dp, vertical = if (compact) 6.dp else 10.dp),
+                .padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -858,8 +947,10 @@ internal fun HomeWeatherMiniCard(
                             text = "${weather.currentTempC.toInt()}°C",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 16.sp,
-                                lineHeight = 19.sp
+                                fontSize = 17.sp,
+                                lineHeight = 20.sp,
+                                letterSpacing = 0.sp,
+                                fontFeatureSettings = "tnum"
                             ),
                             color = TextPrimary,
                             maxLines = 1
@@ -867,23 +958,17 @@ internal fun HomeWeatherMiniCard(
                         Text(
                             text = "• ${radarState.activeCity}",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.5.sp,
+                                lineHeight = 15.sp,
+                                letterSpacing = 0.sp
                             ),
                             color = SkyAccent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (rainInsight?.hasUpcomingRain == true && !compact) {
-                            Text(
-                                text = "Alta demanda",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.sp
-                                ),
-                                color = AlertAmber,
-                                maxLines = 1
-                            )
-                        }
+                        // Sem selo "Alta demanda" inline (cortava para
+                        // "Alta"): a demanda ja vai no subtitulo.
                     }
                     // Períodos do dia (mockup); somem no modo compacto /
                     // fonte ampliada antes de qualquer valor ser cortado.
@@ -891,23 +976,28 @@ internal fun HomeWeatherMiniCard(
                         val periods = weather.next24Hours
                             .filterIndexed { index, _ -> index % 3 == 0 }
                             .take(3)
-                        Text(
+                        // Chuva a caminho manda no subtitulo (ex.: "Chuva
+                        // prevista as 17h - demanda sobe"); auto-shrink
+                        // em vez de reticencias, nunca truncado.
+                        AutoShrinkText(
                             text = when {
+                                rainInsight?.hasUpcomingRain == true ->
+                                    rainInsight.headline
                                 periods.size >= 2 -> periods.joinToString("  •  ") { slot ->
                                     "${slot.hourLabel} ${weatherConditionLabel(slot.condition)}"
                                 }
-                                rainInsight?.hasUpcomingRain == true -> rainInsight.headline
                                 else -> "${weather.currentDescription} • " +
                                     "${weather.humidityPct}% umid. • " +
                                     "${weather.windSpeedKmh.toInt()} km/h"
                             },
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                lineHeight = 13.sp
+                                fontSize = 11.5.sp,
+                                lineHeight = 14.sp,
+                                letterSpacing = 0.sp
                             ),
                             color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            minFontSizeSp = 9.5f,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -925,7 +1015,12 @@ internal fun HomeWeatherMiniCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Radar Clima & Eventos • ${radarState.activeCity}",
-                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.sp),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            lineHeight = 17.sp,
+                            letterSpacing = 0.sp
+                        ),
                         color = TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -963,9 +1058,9 @@ internal fun HomeWeatherMiniCard(
 }
 
 /**
- * Ações rápidas horizontais de 48dp (mockup: Gasto | Corridas | Métricas).
- * Gastos do dia fundidos no tile "+ Gasto" (valor do dia embaixo do rótulo,
- * toque abre o mesmo diálogo) para não empurrar a tela sem rolagem.
+ * Ações rápidas horizontais (Gasto | Corridas | Métricas), 56dp no modo
+ * normal e 52dp no compacto. Gastos do dia fundidos no tile "+ Gasto"
+ * (valor do dia embaixo do rótulo, toque abre o mesmo diálogo).
  */
 @Composable
 internal fun QuickActionsStrip(
@@ -976,8 +1071,8 @@ internal fun QuickActionsStrip(
     onMetricsClick: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(if (compact) 48.dp else 58.dp).testTag("home_quick_actions_row"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = Modifier.fillMaxWidth().height(if (compact) 52.dp else 56.dp).testTag("home_quick_actions_row"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         HomeQuickActionTile(
             icon = Icons.Filled.ReceiptLong,
@@ -1033,7 +1128,7 @@ private fun HomeQuickActionTile(
         border = BorderStroke(1.dp, BorderNavy)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -1044,20 +1139,25 @@ private fun HomeQuickActionTile(
                     text = label,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        lineHeight = 15.sp
+                        fontSize = 13.5.sp,
+                        lineHeight = 16.sp,
+                        letterSpacing = 0.sp
                     ),
                     color = TextPrimary,
+                    minFontSizeSp = 11f,
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (subtitle != null) {
                     AutoShrinkText(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            lineHeight = 12.sp
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
+                            letterSpacing = 0.sp,
+                            fontFeatureSettings = "tnum"
                         ),
                         color = RoseAccentLight,
+                        minFontSizeSp = 9f,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -1097,9 +1197,3 @@ private fun weatherMiniTint(type: WeatherConditionType): Color = when (type) {
     WeatherConditionType.THUNDERSTORM -> RodaPurple
 }
 
-private fun formatShortDuration(millis: Long): String {
-    val totalMinutes = (millis / 60_000L).coerceAtLeast(0L)
-    val h = totalMinutes / 60L
-    val m = totalMinutes % 60L
-    return if (h > 0L) "${h}h ${m.toString().padStart(2, '0')}m" else "${m}min"
-}

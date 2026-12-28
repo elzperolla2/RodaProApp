@@ -5,10 +5,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -32,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -96,7 +92,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1042,6 +1037,69 @@ fun RodaNorteMainShell(container: AppContainer) {
     }
 }
 
+/**
+ * Medidas da barra inferior de 6 abas (só respiro/simetria; ordem, rotas
+ * e estado ativo não mudam). Valores em dp/sp crus para o teste unitário
+ * conferir a geometria sem compor a tela.
+ *
+ * Altura total (sem o inset da barra do sistema):
+ * 2×4 (respiro externo) + 2×2 (respiro da cápsula) + 40 (ícone/círculo)
+ * + 2 (círculo→rótulo) + 12sp×fontScale (rótulo) + 1 + 3 (indicador)
+ * = 70dp com fonte 1,0 e 71,8dp na escala real do S23 (fontScale 1,15).
+ * A aba inteira é o alvo de toque: 58dp de altura com fonte 1,0 e
+ * ~55dp de largura em 360dp, sempre ≥ 48dp.
+ */
+internal const val NAV_BAR_OUTER_VERTICAL_PADDING_DP = 4f
+internal const val NAV_BAR_ROW_VERTICAL_PADDING_DP = 2f
+internal const val NAV_TAB_ICON_SLOT_DP = 40f
+internal const val NAV_TAB_ICON_LABEL_GAP_DP = 2f
+internal const val NAV_TAB_LABEL_INDICATOR_GAP_DP = 1f
+internal const val NAV_TAB_INDICATOR_HEIGHT_DP = 3f
+internal const val NAV_TAB_LABEL_BASE_FONT_SIZE_SP = 10.5f
+internal const val NAV_TAB_LABEL_MIN_FONT_SIZE_SP = 7f
+internal const val NAV_TAB_LABEL_LINE_HEIGHT_SP = 12f
+
+/** Reserva de cada lado do rótulo dentro do slot da aba. */
+internal const val NAV_TAB_LABEL_SIDE_RESERVE_DP = 4f
+
+/**
+ * Largura útil do rótulo: slot da aba menos a reserva dos dois lados.
+ * Dois rótulos vizinhos no limite ficam a 8dp um do outro (≥ 4dp),
+ * então "Métricas" e "Financeiro" nunca colam.
+ */
+internal fun navTabLabelAvailableWidthDp(slotWidthDp: Float): Float =
+    (slotWidthDp - 2f * NAV_TAB_LABEL_SIDE_RESERVE_DP).coerceAtLeast(0f)
+
+/**
+ * Fonte do rótulo: base de 10,5sp, reduzida só o necessário para o texto
+ * inteiro caber na largura útil (a medição já inclui o fontScale do
+ * aparelho). O piso de 7sp só aparece em tela/fonte extremas, onde o
+ * tamanho efetivo continua ~9dp; abaixo disso, reticências como última
+ * defesa, nunca vazamento sobre a aba vizinha.
+ */
+internal fun navTabLabelFontSizeSp(
+    measuredWidthPx: Float,
+    availableWidthPx: Float
+): Float {
+    if (measuredWidthPx <= 0f) return NAV_TAB_LABEL_BASE_FONT_SIZE_SP
+    if (availableWidthPx <= 0f) return NAV_TAB_LABEL_MIN_FONT_SIZE_SP
+    val scale = (availableWidthPx / measuredWidthPx).coerceAtMost(1f)
+    return (NAV_TAB_LABEL_BASE_FONT_SIZE_SP * scale)
+        .coerceAtLeast(NAV_TAB_LABEL_MIN_FONT_SIZE_SP)
+}
+
+/** Altura do alvo de toque de uma aba (coluna inteira). */
+internal fun navTabTouchHeightDp(fontScale: Float): Float =
+    NAV_TAB_ICON_SLOT_DP + NAV_TAB_ICON_LABEL_GAP_DP +
+        NAV_TAB_LABEL_LINE_HEIGHT_SP * fontScale +
+        NAV_TAB_LABEL_INDICATOR_GAP_DP + NAV_TAB_INDICATOR_HEIGHT_DP
+
+/** Altura total da barra, sem o inset da barra de navegação do sistema. */
+internal fun navBarTotalHeightDp(fontScale: Float): Float =
+    2f * NAV_BAR_OUTER_VERTICAL_PADDING_DP +
+        2f * NAV_BAR_ROW_VERTICAL_PADDING_DP +
+        navTabTouchHeightDp(fontScale)
+
 @Composable
 private fun MenuInteligenteBottomBar(
     destinations: List<TopLevelNavItem>,
@@ -1056,7 +1114,11 @@ private fun MenuInteligenteBottomBar(
             .navigationBarsPadding()
             // Respiro lateral menor que o das 5 abas: com 6 abas em 360dp,
             // cada aba precisa de largura para o rótulo inteiro caber.
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            // Vertical enxuto (4dp) para devolver altura útil ao conteúdo.
+            .padding(
+                horizontal = 10.dp,
+                vertical = NAV_BAR_OUTER_VERTICAL_PADDING_DP.dp
+            ),
         contentAlignment = Alignment.Center
     ) {
         Surface(
@@ -1072,7 +1134,10 @@ private fun MenuInteligenteBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                    .padding(
+                        horizontal = 4.dp,
+                        vertical = NAV_BAR_ROW_VERTICAL_PADDING_DP.dp
+                    ),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1085,14 +1150,6 @@ private fun MenuInteligenteBottomBar(
                     } == true
                     val hasAlertDot = dest.route is RodaNorteDestination.Maintenance && maintenanceAlertCount > 0
 
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.12f else 1.0f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "nav_scale_${dest.tag}"
-                    )
                     val indicatorWidth by animateDpAsState(
                         targetValue = if (selected) 24.dp else 0.dp,
                         animationSpec = tween(220),
@@ -1111,9 +1168,9 @@ private fun MenuInteligenteBottomBar(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            // Alvo de toque >= 48dp nas duas dimensões
-                            // (largura ~55dp em 360dp com 6 abas).
-                            .heightIn(min = 52.dp)
+                            // 6 slots de peso igual; a coluna inteira é o
+                            // alvo de toque (>= 48dp nas duas dimensões:
+                            // ~55dp de largura em 360dp, 58dp+ de altura).
                             .semantics(mergeDescendants = true) {
                                 if (dest.showBotBadge) {
                                     contentDescription = "Robô, robô ativo"
@@ -1127,64 +1184,97 @@ private fun MenuInteligenteBottomBar(
                                 role = Role.Tab,
                                 onClick = { onNavigate(dest.route) }
                             )
-                            .padding(vertical = 4.dp)
                             .testTag(dest.tag),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Box(contentAlignment = Alignment.TopEnd) {
-                            // Ativa: círculo amarelo sólido 40dp.
-                            // Inativa: sem círculo fantasma (transparente).
+                        // Slot do ícone com altura fixa nas 6 abas: os
+                        // centros dos ícones ficam alinhados e o círculo
+                        // ativo (40dp, sem scale) nunca invade o rótulo.
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(NAV_TAB_ICON_SLOT_DP.dp)
+                        ) {
+                            // Selo BOT ancorado no canto do círculo sem
+                            // passar do slot da aba (margem ≥ 1dp da
+                            // fronteira com a vizinha) e sem deslocar o
+                            // ícone, que fica sempre no centro do slot.
+                            val botBadgeOffsetX = minOf(
+                                6.dp,
+                                (maxWidth / 2 - (NAV_TAB_ICON_SLOT_DP / 2 + 1f).dp)
+                                    .coerceAtLeast(0.dp)
+                            )
+                            // Caixa de 40dp centrada no slot (sem clip:
+                            // o selo fica fora do círculo). Ativa:
+                            // círculo amarelo sólido 40dp. Inativa: sem
+                            // círculo fantasma (transparente).
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
-                                    .scale(iconScale)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (selected) {
-                                            Color(0xFFF4D014)
-                                        } else {
-                                            Color.Transparent
-                                        }
-                                    ),
-                                contentAlignment = Alignment.Center
+                                    .align(Alignment.Center)
+                                    .size(NAV_TAB_ICON_SLOT_DP.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (selected) {
-                                        dest.selectedIcon
-                                    } else {
-                                        dest.unselectedIcon
-                                    },
-                                    contentDescription = null,
-                                    tint = iconTint,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            if (dest.showBotBadge) {
-                                BotBadgePill(
-                                    modifier = Modifier.offset(x = 6.dp, y = (-3).dp)
-                                )
-                            }
-                            if (hasAlertDot) {
                                 Box(
                                     modifier = Modifier
-                                        .size(9.dp)
+                                        .fillMaxSize()
                                         .clip(CircleShape)
-                                        .background(AlertRed)
-                                )
+                                        .background(
+                                            if (selected) {
+                                                Color(0xFFF4D014)
+                                            } else {
+                                                Color.Transparent
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (selected) {
+                                            dest.selectedIcon
+                                        } else {
+                                            dest.unselectedIcon
+                                        },
+                                        contentDescription = null,
+                                        tint = iconTint,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                if (dest.showBotBadge) {
+                                    // Borda direita ancorada: centro do
+                                    // slot + 20dp + offset, sempre
+                                    // dentro do slot (ver cálculo acima).
+                                    BotBadgePill(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            // y=0: topo do selo dentro do slot, nunca fatiado.
+                                            .offset(x = botBadgeOffsetX, y = 0.dp)
+                                    )
+                                }
+                                if (hasAlertDot) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(AlertRed)
+                                    )
+                                }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(NAV_TAB_ICON_LABEL_GAP_DP.dp))
                         NavTabLabel(
                             label = dest.label,
                             selected = selected,
                             color = if (selected) Color(0xFFF4D014) else TextMuted
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(
+                            modifier = Modifier.height(
+                                NAV_TAB_LABEL_INDICATOR_GAP_DP.dp
+                            )
+                        )
                         Box(
                             modifier = Modifier
-                                .height(3.dp)
+                                .height(NAV_TAB_INDICATOR_HEIGHT_DP.dp)
                                 .width(indicatorWidth)
                                 .clip(RoundedCornerShape(50))
                                 .background(if (selected) Color(0xFFF4D014) else Color.Transparent)
@@ -1196,13 +1286,14 @@ private fun MenuInteligenteBottomBar(
     }
 }
 
-/** Pílula verde "BOT" integrada ao ícone da aba/rail Robô. */
+/** Pílula verde "BOT" integrada ao ícone da aba/rail Robô. Compacta
+ *  para caber ancorada no canto do círculo sem invadir a aba vizinha. */
 @Composable
 private fun BotBadgePill(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .background(ProfitGreen, RoundedCornerShape(50))
-            .padding(horizontal = 5.dp, vertical = 1.5.dp)
+            .padding(horizontal = 4.dp, vertical = 1.dp)
             .testTag("nav_robot_bot_badge")
             // O estado já vai na descrição da aba ("Robô, robô ativo");
             // a pílula em si não anuncia de novo.
@@ -1213,8 +1304,9 @@ private fun BotBadgePill(modifier: Modifier = Modifier) {
             text = "BOT",
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 9.5.sp,
-                lineHeight = 11.sp
+                fontSize = 8.5.sp,
+                lineHeight = 10.sp,
+                letterSpacing = 0.sp
             ),
             color = MidnightBg,
             maxLines = 1,
@@ -1224,10 +1316,17 @@ private fun BotBadgePill(modifier: Modifier = Modifier) {
 }
 
 /**
- * Rótulo da aba sempre inteiro, sem reticências: mede o texto na largura
- * real da aba e reduz a fonte só o necessário (vale p/ "Financeiro" em
- * 360dp e com fonte do sistema em 1.3x, onde a medição já inclui o
- * fontScale). Piso de 8sp para não ficar ilegível em telas extremas.
+ * Rótulo da aba em 1 linha, inteiro na escala real (384dp, fonte 1,15)
+ * e em 360dp: mede o texto contra a largura do slot menos a reserva de
+ * 4dp de cada lado ([navTabLabelAvailableWidthDp]) e reduz a fonte de
+ * 10,5sp só o necessário — a medição já inclui o fontScale do aparelho,
+ * então "Financeiro" com fonte 1,3x também cabe inteiro. Sem
+ * overflow visível vazando sobre a vizinha: reticências só como última
+ * defesa no piso de fonte, presas à largura útil.
+ *
+ * Todas as abas usam a mesma altura de linha (12sp) e a baseline é
+ * ancorada na mesma posição, mesmo quando um rótulo encolhe mais que o
+ * vizinho.
  */
 @Composable
 private fun NavTabLabel(
@@ -1236,37 +1335,58 @@ private fun NavTabLabel(
     color: Color
 ) {
     val baseStyle = MaterialTheme.typography.labelSmall.copy(
-        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        fontSize = NAV_TAB_LABEL_BASE_FONT_SIZE_SP.sp,
+        lineHeight = NAV_TAB_LABEL_LINE_HEIGHT_SP.sp,
+        // Sem espaçamento extra entre letras: devolve ~1,5sp de largura
+        // aos rótulos longos sem reduzir a fonte.
+        letterSpacing = 0.sp
     )
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val availablePx = with(density) { maxWidth.toPx() }
+        val availableDp = navTabLabelAvailableWidthDp(maxWidth.value).dp
+        val availablePx = with(density) { availableDp.toPx() }
         val measuredPx = remember(label, baseStyle, density) {
             textMeasurer.measure(
                 text = label,
                 style = baseStyle,
                 maxLines = 1,
                 softWrap = false
-            ).size.width.toFloat()
+            ).size.width.toFloat() * 1.10f // folga de medição (ver AutoShrinkText)
         }
-        val scale = if (measuredPx > availablePx && measuredPx > 0f) {
-            availablePx / measuredPx
-        } else {
-            1f
+        val finalStyle = baseStyle.copy(
+            fontSize = navTabLabelFontSizeSp(measuredPx, availablePx).sp
+        )
+        // Baseline comum às 6 abas: desloca o texto para a baseline dele
+        // cair sempre a 9,8sp do topo da caixa do rótulo.
+        val baselineOffsetDp = remember(label, finalStyle, density) {
+            val firstBaselinePx = textMeasurer.measure(
+                text = label,
+                style = finalStyle,
+                maxLines = 1,
+                softWrap = false
+            ).firstBaseline
+            val targetBaselinePx = with(density) { 9.8f.sp.toPx() }
+            with(density) { (targetBaselinePx - firstBaselinePx).toDp() }
+                .coerceIn((-2).dp, 2.dp)
         }
-        val fontSize = (baseStyle.fontSize.value * scale).coerceAtLeast(8f).sp
         Box(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(with(density) { NAV_TAB_LABEL_LINE_HEIGHT_SP.sp.toDp() }),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = label,
-                style = baseStyle.copy(fontSize = fontSize, lineHeight = fontSize * 1.25f),
+                style = finalStyle,
                 color = color,
                 maxLines = 1,
                 softWrap = false,
-                overflow = TextOverflow.Visible
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .widthIn(max = availableDp)
+                    .offset(y = baselineOffsetDp)
             )
         }
     }

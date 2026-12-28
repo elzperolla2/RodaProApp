@@ -305,7 +305,7 @@ private fun RobotStatusCard(
                             }
                         }
                         Spacer(modifier = Modifier.width(12.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Robô de Aceite Automático",
                                 style = MaterialTheme.typography.titleMedium,
@@ -322,6 +322,7 @@ private fun RobotStatusCard(
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = config.autoAcceptEnabled,
                         onCheckedChange = onToggleRobot,
@@ -339,11 +340,12 @@ private fun RobotStatusCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Bolha Flutuante do Robô", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                         Text(
-                            "Verde = ativo · Vermelho = travado · Segure 3s para ocultar",
+                            "Verde = ativo · Vermelho = travado · Arraste até o X para ocultar",
                             style = MaterialTheme.typography.labelSmall,
                             color = TextMuted
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     Switch(
                         checked = config.floatingBotBubbleEnabled,
                         onCheckedChange = onToggleBubble,
@@ -354,79 +356,119 @@ private fun RobotStatusCard(
 
             }
         }
-    }
 
-    // Captura de prints card
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = CardNavy,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (captureAuthorized) ProfitGreen.copy(alpha = 0.55f) else AlertRed.copy(alpha = 0.65f)
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Icon(
-                        imageVector = Icons.Filled.Shield,
-                        contentDescription = "Captura de prints",
-                        tint = if (captureAuthorized) ProfitGreen else AlertRed,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Captura de Prints & Leitor",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = TextPrimary
+            // Captura de prints card (dentro da mesma Column: gap de 12dp
+            // entre os dois cards, igual aos vizinhos da LazyColumn)
+            Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = CardNavy,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (captureAuthorized) ProfitGreen.copy(alpha = 0.55f) else AlertRed.copy(alpha = 0.65f)
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            imageVector = Icons.Filled.Shield,
+                            contentDescription = "Captura de prints",
+                            tint = if (captureAuthorized) ProfitGreen else AlertRed,
+                            modifier = Modifier.size(24.dp)
                         )
-                        Text(
-                            text = if (captureAuthorized) {
-                                "Sempre ativa em segundo plano · Decisão ADM"
-                            } else {
-                                "Suspensa remotamente pelo Painel ADM"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (captureAuthorized) ProfitGreen else AlertRed
-                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Captura de Prints & Leitor",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = if (captureAuthorized) {
+                                    "Sempre ativa em segundo plano · Decisão ADM"
+                                } else {
+                                    "Suspensa remotamente pelo Painel ADM"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (captureAuthorized) ProfitGreen else AlertRed
+                            )
+                        }
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    StatusPill(
+                        text = if (captureAuthorized) "ATIVA · ADM" else "BLOQ. ADM",
+                        dotColor = if (captureAuthorized) ProfitGreen else AlertRed,
+                        containerColor = if (captureAuthorized) ProfitGreenContainer else Color(0x33FF4757),
+                        textColor = if (captureAuthorized) ProfitGreen else AlertRed
+                    )
                 }
-                StatusPill(
-                    text = if (captureAuthorized) "ATIVA · ADM" else "BLOQ. ADM",
-                    dotColor = if (captureAuthorized) ProfitGreen else AlertRed,
-                    containerColor = if (captureAuthorized) ProfitGreenContainer else Color(0x33FF4757),
-                    textColor = if (captureAuthorized) ProfitGreen else AlertRed
-                )
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Vistas: ${runtime.totalOffersSeenToday}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary
-                )
-                Text(
-                    text = "Auto-Aceitas: ${runtime.totalAutoAcceptedToday}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = ProfitGreen
-                )
-                Text(
-                    text = "Bloq. Gate: ${runtime.totalBlockedByGatesToday}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (runtime.totalBlockedByGatesToday > 0) AlertAmber else TextMuted
-                )
+                Spacer(modifier = Modifier.height(10.dp))
+                // 3 colunas iguais (rótulo em cima, valor embaixo): antes os
+                // três textos numa linha colavam uns nos outros em fonte maior.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CaptureStat(
+                        label = "Vistas",
+                        value = "${runtime.totalOffersSeenToday}",
+                        color = TextSecondary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CaptureStat(
+                        label = "Auto-Aceitas",
+                        value = "${runtime.totalAutoAcceptedToday}",
+                        color = ProfitGreen,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CaptureStat(
+                        label = "Bloq. Gate",
+                        value = "${runtime.totalBlockedByGatesToday}",
+                        color = if (runtime.totalBlockedByGatesToday > 0) AlertAmber else TextMuted,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun CaptureStat(
+    label: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
@@ -895,6 +937,7 @@ private fun TabRowSection(
                         color = tint,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center
                     )
                 }

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,9 +63,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.RidePlatform
 import com.example.data.local.VehiclePropulsionType
 import com.example.domain.financial.HeatmapMetricMode
@@ -150,51 +154,68 @@ fun MetricsScreen(
         contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Cabeçalho limpo com alternância BRUTO/REAL integrada
+        // Cabeçalho empilhado: título+pílula numa linha e o alternador
+        // BRUTO/REAL em largura total abaixo. Lado a lado, em 360dp com
+        // fonte 1,3 o título, a pílula e o segmented estouravam a linha.
         item {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Métricas",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        StatusPill(
-                            text = if (uiState.hasOpenJourney) "dia aberto" else "fechado",
-                            dotColor = if (uiState.hasOpenJourney) ProfitGreen else TextMuted,
-                            containerColor = if (uiState.hasOpenJourney) ProfitGreenContainer else CardNavy,
-                            textColor = if (uiState.hasOpenJourney) ProfitGreen else TextSecondary
+                        Text(
+                            text = RodaFormatters.dateOnly(System.currentTimeMillis()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text(
-                        text = RodaFormatters.dateOnly(System.currentTimeMillis()),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted
+                    StatusPill(
+                        text = if (uiState.hasOpenJourney) "dia aberto" else "fechado",
+                        dotColor = if (uiState.hasOpenJourney) ProfitGreen else TextMuted,
+                        containerColor = if (uiState.hasOpenJourney) ProfitGreenContainer else CardNavy,
+                        textColor = if (uiState.hasOpenJourney) ProfitGreen else TextSecondary
                     )
                 }
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = CardNavy,
-                    border = BorderStroke(1.dp, BorderNavy)
+                    border = BorderStroke(1.dp, BorderNavy),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(modifier = Modifier.padding(3.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         SegmentedToggleChip(
                             text = "BRUTO",
                             selected = !uiState.showRealMetricsMode,
                             onClick = { onToggleRealMode(false) },
-                            tag = "metrics_toggle_bruto"
+                            tag = "metrics_toggle_bruto",
+                            modifier = Modifier.weight(1f)
                         )
                         SegmentedToggleChip(
                             text = "REAL",
                             selected = uiState.showRealMetricsMode,
                             onClick = { onToggleRealMode(true) },
-                            tag = "metrics_toggle_real"
+                            tag = "metrics_toggle_real",
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
@@ -236,7 +257,7 @@ fun MetricsScreen(
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .height(40.dp)
+                                    .heightIn(min = 48.dp)
                                     .padding(horizontal = 4.dp)
                             ) {
                                 Text(
@@ -280,13 +301,17 @@ fun MetricsScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(48.dp)
+                                        .semantics {
+                                            contentDescription =
+                                                "Abrir Financeiro (agenda, gastos e metas)"
+                                        }
                                         .testTag("metrics_open_dedicated_calendar_button"),
                                     shape = RoundedCornerShape(14.dp),
                                     border = BorderStroke(1.dp, RodaYellow.copy(alpha = 0.6f))
                                 ) {
                                     Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = RodaYellow, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Abrir Financeiro (agenda, gastos e metas)", color = RodaYellow, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("Abrir Financeiro", color = RodaYellow, maxLines = 1, softWrap = false)
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = RodaYellow, modifier = Modifier.size(16.dp))
                                 }
@@ -300,8 +325,18 @@ fun MetricsScreen(
                                     FilterChip(
                                         selected = selected,
                                         onClick = { onSelectPeriod(period) },
-                                        label = { Text(period.label, maxLines = 1) },
-                                        modifier = Modifier.testTag("metrics_period_${period.name.lowercase()}"),
+                                        label = {
+                                            Text(
+                                                period.label,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("metrics_period_${period.name.lowercase()}"),
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = RodaPurple,
                                             selectedLabelColor = TextPrimary,
@@ -334,7 +369,10 @@ fun MetricsScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
                                         Surface(
                                             shape = CircleShape,
                                             color = RodaYellow.copy(alpha = 0.16f),
@@ -345,19 +383,25 @@ fun MetricsScreen(
                                             }
                                         }
                                         Spacer(modifier = Modifier.width(10.dp))
-                                        Column {
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = if (uiState.showRealMetricsMode) "LUCRO REAL (${uiState.selectedPeriod.label.uppercase()})" else "TOTAL BRUTO (${uiState.selectedPeriod.label.uppercase()})",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = TextMuted
+                                                color = TextMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = RodaFormatters.brl(activeTotalBrl),
                                                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                                color = if (activeTotalBrl >= 0.0) TextPrimary else AlertRed
+                                                color = if (activeTotalBrl >= 0.0) TextPrimary else AlertRed,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Column(horizontalAlignment = Alignment.End) {
                                         Text("Margem", style = MaterialTheme.typography.labelSmall, color = TextMuted)
                                         Text(
@@ -374,7 +418,7 @@ fun MetricsScreen(
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     CleanInlineStat(
                                         title = "Corridas",
@@ -531,13 +575,27 @@ private fun CleanInlineStat(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier, horizontalAlignment = Alignment.Start) {
-        Text(title, style = MaterialTheme.typography.labelSmall, color = TextMuted)
+        Text(
+            title,
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
         Spacer(modifier = Modifier.height(2.dp))
+        // 14sp (não 16) igual nas 3 colunas: em 360dp/fonte 1,3 o valor
+        // em R$ cabia cortando; ellipsis é só a rede de segurança.
         Text(
             text = value,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 14.sp
+            ),
             color = accent,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -795,21 +853,31 @@ private fun SegmentedToggleChip(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
-    tag: String
+    tag: String,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         shape = RoundedCornerShape(9.dp),
         color = if (selected) RodaPurple else Color.Transparent,
-        modifier = Modifier
-            .testTag(tag)
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(9.dp))
             .clickable { onClick() }
+            .testTag(tag)
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = if (selected) TextPrimary else TextMuted,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-        )
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = if (selected) TextPrimary else TextMuted,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

@@ -65,6 +65,10 @@ class RodaNorteOverlayService : Service() {
 
     private var floatingBotOverlay: FloatingBotBubbleOverlay? = null
     private var bubbleObserverJob: Job? = null
+    /** Reanexação agendada da bolha ao sair do app (ver applyBubbleVisibility). */
+    private var pendingBubbleAttach: Runnable? = null
+    private var pendingBubbleVisualState: BotBubbleColorState = BotBubbleColorState.GRAY
+    private var pendingBubbleMapsActive: Boolean = false
     private var unlockWarningRoot: View? = null
     private var unlockCountdownRunnable: Runnable? = null
     private var unlockCountdownLabel: TextView? = null
@@ -248,16 +252,23 @@ class RodaNorteOverlayService : Service() {
                         }
                     }
                     if (!Settings.canDrawOverlays(this@RodaNorteOverlayService)) return@post
-                    if (config.floatingBotBubbleEnabled && robotEnabled) {
-                        val visualState = when {
-                            runtime.isHardLocked -> BotBubbleColorState.RED
-                            config.autoAcceptEnabled -> BotBubbleColorState.GREEN
-                            else -> BotBubbleColorState.GRAY
-                        }
-                        attachOrUpdateFloatingBot(visualState, runtime.mapsForeground)
-                    } else {
-                        detachFloatingBotBubble()
+                    val visualState = when {
+                        runtime.isHardLocked -> BotBubbleColorState.RED
+                        config.autoAcceptEnabled -> BotBubbleColorState.GREEN
+                        else -> BotBubbleColorState.GRAY
                     }
+                    // Dentro do próprio RodaNorte a bolha se esconde: ela
+                    // tampava sino/engrenagem e o toque nela ligava o
+                    // auto-aceite. Preferência e auto-aceite não mudam.
+                    applyBubbleVisibility(
+                        shouldShow = BotBubblePolicy.shouldShowBubble(
+                            preferenceEnabled = config.floatingBotBubbleEnabled,
+                            robotEnabled = robotEnabled,
+                            ownAppInForeground = runtime.ownAppInForeground
+                        ),
+                        visualState = visualState,
+                        mapsActive = runtime.mapsForeground
+                    )
                 }
             }
         }
@@ -271,18 +282,64 @@ class RodaNorteOverlayService : Service() {
             val runtime = container.robotRuntimeController.state.value
             val robotEnabled = container.authRepository.activeSessionFlow.firstOrNull()?.driver?.robotEnabled ?: true
             mainHandler.post {
-                if (config.floatingBotBubbleEnabled && robotEnabled) {
-                    val visualState = when {
-                        runtime.isHardLocked -> BotBubbleColorState.RED
-                        config.autoAcceptEnabled -> BotBubbleColorState.GREEN
-                        else -> BotBubbleColorState.GRAY
-                    }
-                    attachOrUpdateFloatingBot(visualState, runtime.mapsForeground)
-                } else {
-                    detachFloatingBotBubble()
+                val visualState = when {
+                    runtime.isHardLocked -> BotBubbleColorState.RED
+                    config.autoAcceptEnabled -> BotBubbleColorState.GREEN
+                    else -> BotBubbleColorState.GRAY
                 }
+                applyBubbleVisibility(
+                    shouldShow = BotBubblePolicy.shouldShowBubble(
+                        preferenceEnabled = config.floatingBotBubbleEnabled,
+                        robotEnabled = robotEnabled,
+                        ownAppInForeground = runtime.ownAppInForeground
+                    ),
+                    visualState = visualState,
+                    mapsActive = runtime.mapsForeground
+                )
             }
         }
+    }
+
+    /**
+     * Único caminho de mostrar/esconder a bolha. Esconder é imediato (entrou
+     * no próprio app ou desligou a preferência). Mostrar, quando ela ainda
+     * não está anexada, espera a transição de saída do app terminar para não
+     * piscar por cima do RodaNorte; já anexada, só atualiza o estado.
+     */
+    private fun applyBubbleVisibility(
+        shouldShow: Boolean,
+        visualState: BotBubbleColorState,
+        mapsActive: Boolean
+    ) {
+        if (!shouldShow) {
+            detachFloatingBotBubble()
+            return
+        }
+        if (floatingBotOverlay?.isAttached() == true) {
+            cancelPendingBubbleAttach()
+            attachOrUpdateFloatingBot(visualState, mapsActive)
+            return
+        }
+        pendingBubbleVisualState = visualState
+        pendingBubbleMapsActive = mapsActive
+        if (pendingBubbleAttach != null) return
+        val runnable = Runnable {
+            pendingBubbleAttach = null
+            // Confere de novo na hora de anexar: o motorista pode ter
+            // voltado ao RodaNorte dentro do atraso.
+            val runtime = (application as? RodaNorteApp)
+                ?.container?.robotRuntimeController?.state?.value
+            if (runtime?.ownAppInForeground == true) return@Runnable
+            if (!Settings.canDrawOverlays(this)) return@Runnable
+            attachOrUpdateFloatingBot(pendingBubbleVisualState, pendingBubbleMapsActive)
+        }
+        pendingBubbleAttach = runnable
+        mainHandler.postDelayed(runnable, BUBBLE_REATTACH_DELAY_MS)
+    }
+
+    private fun cancelPendingBubbleAttach() {
+        pendingBubbleAttach?.let { mainHandler.removeCallbacks(it) }
+        pendingBubbleAttach = null
     }
 
     private fun attachOrUpdateFloatingBot(visualState: BotBubbleColorState, mapsActive: Boolean) {
@@ -334,6 +391,7 @@ class RodaNorteOverlayService : Service() {
     }
 
     private fun detachFloatingBotBubble() {
+        cancelPendingBubbleAttach()
         floatingBotOverlay?.detach()
         (application as? RodaNorteApp)?.container?.robotRuntimeController?.setFloatingBubbleAttached(false)
     }
@@ -843,6 +901,9 @@ class RodaNorteOverlayService : Service() {
 
     companion object {
         private const val TAG = "RodaNorteOverlay"
+
+        /** Espera da transição de saída do app antes de reanexar a bolha. */
+        private const val BUBBLE_REATTACH_DELAY_MS = 300L
         private const val ACTION_SHOW_OFFER = "com.example.action.SHOW_OFFER"
         private const val ACTION_WARM_UP = "com.example.action.WARM_UP"
         private const val ACTION_DISMISS = "com.example.action.DISMISS"

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -151,7 +152,8 @@ fun DriverHeatmapAnalyticsContent(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
                             Surface(
                                 shape = CircleShape,
@@ -173,7 +175,10 @@ fun DriverHeatmapAnalyticsContent(
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = 0.5.sp
                                 ),
-                                color = RodaYellow
+                                color = RodaYellow,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                         }
 
@@ -194,7 +199,9 @@ fun DriverHeatmapAnalyticsContent(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
                             ) {
                                 Icon(Icons.Filled.Navigation, contentDescription = null, tint = ThermalPeak, modifier = Modifier.size(13.dp))
                                 Text(
@@ -301,8 +308,20 @@ fun DriverHeatmapAnalyticsContent(
                         FilterChip(
                             selected = active,
                             onClick = { onSelectPeriod(period) },
-                            label = { Text(period.label, maxLines = 1, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                            modifier = Modifier.testTag("heatmap_period_${period.name.lowercase()}"),
+                            label = {
+                                Text(
+                                    period.label,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("heatmap_period_${period.name.lowercase()}"),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = RodaYellow,
                                 selectedLabelColor = MidnightBg,
@@ -325,8 +344,20 @@ fun DriverHeatmapAnalyticsContent(
                         FilterChip(
                             selected = active,
                             onClick = { onSelectMetricMode(mode) },
-                            label = { Text(mode.label, maxLines = 1, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                            modifier = Modifier.testTag("heatmap_metric_${mode.name.lowercase()}"),
+                            label = {
+                                Text(
+                                    mode.label,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("heatmap_metric_${mode.name.lowercase()}"),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = ThermalCold,
                                 selectedLabelColor = MidnightBg,
@@ -1068,8 +1099,26 @@ private fun HeatmapPillStat(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(label, style = MaterialTheme.typography.labelSmall, fontSize = 10.sp, color = TextSecondary, maxLines = 1)
-            Text(value, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold), color = color, maxLines = 1)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 10.sp,
+                color = TextSecondary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                value,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.sp
+                ),
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1096,7 +1145,14 @@ private fun ComplexStatBox(
         border = BorderStroke(1.dp, BorderNavy)
     ) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.labelSmall, color = TextSecondary, maxLines = 1)
+            Text(
+                title,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextSecondary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
             Text(
                 text = value,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),

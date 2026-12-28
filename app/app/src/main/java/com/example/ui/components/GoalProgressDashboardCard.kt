@@ -150,7 +150,7 @@ fun GoalProgressDashboardCard(
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Metas Financeiras",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -163,6 +163,7 @@ fun GoalProgressDashboardCard(
                     )
                 }
             }
+            Spacer(modifier = Modifier.width(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StatusPill(
                     text = analytics.paceStatus.label,

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -185,11 +186,7 @@ internal fun SettingsRobotGroupPage(
             RobotLockRow(
                 label = "Leitura das ofertas autorizada",
                 ok = captureOk,
-                okText = if (BuildConfig.DEV_BUILD) {
-                    "OK (build de desenvolvimento)"
-                } else {
-                    "OK"
-                },
+                okText = if (BuildConfig.DEV_BUILD) "OK (DEV)" else "OK",
                 missingText = "Não autorizada pelo painel"
             )
             RobotLockRow(
@@ -571,10 +568,14 @@ private fun RobotLockRow(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
+    // Status abaixo do rótulo (antes à direita, espremendo o rótulo
+    // quando o status era longo, ex. nome do perfil). Todas as linhas
+    // seguem o mesmo desenho: ponto + rótulo + status.
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp),
+            .heightIn(min = 48.dp)
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
@@ -584,35 +585,43 @@ private fun RobotLockRow(
                 .background(if (ok) ProfitGreen else AlertAmber)
         )
         Spacer(modifier = Modifier.width(10.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = TextPrimary,
-            modifier = Modifier.weight(1f)
-        )
-        if (ok) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
             Text(
-                okText,
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = if (ok) okText else missingText,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontWeight = FontWeight.Bold
                 ),
-                color = ProfitGreen
+                color = if (ok) ProfitGreen else AlertAmber,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
-        } else if (actionLabel != null && onAction != null) {
+        }
+        if (!ok && actionLabel != null && onAction != null) {
+            Spacer(modifier = Modifier.width(8.dp))
             TextButton(
                 onClick = onAction,
-                modifier = Modifier.heightIn(min = 48.dp)
+                modifier = Modifier
+                    .widthIn(max = 148.dp)
+                    .heightIn(min = 48.dp)
             ) {
-                Text(actionLabel, color = RodaYellow, fontWeight = FontWeight.Bold)
+                Text(
+                    actionLabel,
+                    color = RodaYellow,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-        } else {
-            Text(
-                missingText,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.Bold
-                ),
-                color = AlertAmber
-            )
         }
     }
 }

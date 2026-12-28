@@ -23,6 +23,12 @@ import androidx.compose.ui.unit.sp
  * o necessário, com piso de [minFontSizeSp]. Valor monetário e rótulo
  * curto usam isto em vez de ellipsis.
  */
+// A medição subestima a largura renderizada em alguns aparelhos/fontes
+// (print escala real 462: saudação vazava sob o sino e o badge da meta
+// sobrepunha o valor). Folga de 10% na medição: encolhe um pouco mais,
+// nunca vaza sobre o vizinho.
+private const val MEASURE_SAFETY_FACTOR = 1.15f
+
 @Composable
 fun AutoShrinkText(
     text: String,
@@ -43,7 +49,7 @@ fun AutoShrinkText(
                 style = style,
                 maxLines = 1,
                 softWrap = false
-            ).size.width.toFloat()
+            ).size.width.toFloat() * MEASURE_SAFETY_FACTOR
         }
         val scale = if (measuredPx > availablePx && measuredPx > 0f) {
             availablePx / measuredPx
@@ -51,7 +57,11 @@ fun AutoShrinkText(
             1f
         }
         val baseSp = style.fontSize.value.takeIf { it > 0f } ?: 12f
-        val fontSize = (baseSp * scale).coerceAtLeast(minFontSizeSp).sp
+        // Piso em tamanho EFETIVO: com fonte do sistema ampliada, o piso
+        // em sp é dividido pelo fontScale — senão o piso (ex.: 11sp a
+        // 1,3x = 14,3dp) impede o encolhimento e o texto vaza/corta.
+        val fontSize = (baseSp * scale)
+            .coerceAtLeast(minFontSizeSp / density.fontScale).sp
         Box(
             modifier = if (fillWidth) {
                 Modifier.fillMaxWidth()
