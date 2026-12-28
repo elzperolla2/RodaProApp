@@ -1,17 +1,10 @@
 package com.example.ui.home
 
-import android.util.Log
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,50 +17,50 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GpsFixed
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.location.LiveGpsTelemetry
 import com.example.data.local.JourneyEntity
 import com.example.data.local.JourneyStatus
 import com.example.ui.components.QuickActionIconBadge
 import com.example.ui.components.RodaFormatters
-import com.example.ui.components.RodaNorteCard
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertAmberContainer
-import com.example.ui.theme.AlertRed
+import com.example.ui.theme.BorderNavy
+import com.example.ui.theme.CardNavy
 import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.ProfitGreenContainer
-import com.example.ui.theme.RodaPurple
-import com.example.ui.theme.RodaPurpleBorder
 import com.example.ui.theme.RodaYellow
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import java.util.Locale
 
+/**
+ * Card Turno & Odômetro compacto (orçamento ~132dp com turno aberto):
+ * cabeçalho, timer e KM VIA GPS | KM MANUAL só com título + valor —
+ * metadados técnicos (pontos GPS, velocidade, precisão) fora da Início.
+ * Links de permissão/GPS aparecem só quando necessários, numa linha.
+ * Pausar/Encerrar (ou Abrir Turno) ficam ancorados no rodapé da tela
+ * (HomeScreen), não dentro deste card.
+ */
 @Composable
 internal fun JourneyControlCard(
     status: JourneyStatus,
@@ -77,202 +70,302 @@ internal fun JourneyControlCard(
     gpsPermissionGranted: Boolean,
     isLocationProviderEnabled: Boolean,
     liveGpsTelemetry: LiveGpsTelemetry,
+    compact: Boolean,
     onRequestGpsPermission: () -> Unit,
     onOpenLocationSettings: () -> Unit,
-    onStartClick: () -> Unit,
-    onPauseClick: () -> Unit,
-    onResumeClick: () -> Unit,
-    onFinishClick: () -> Unit,
-    onUpdateManualKmClick: () -> Unit,
-    onHistoryClick: () -> Unit
+    onUpdateManualKmClick: () -> Unit
 ) {
-    Log.d("RODA_TURNO_DEBUG", "JourneyControlCard status=$status openJourney=${openJourney?.id}")
-    RodaNorteCard(modifier = Modifier.testTag("home_journey_card")) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    Surface(
+        modifier = Modifier.fillMaxWidth().testTag("home_journey_card"),
+        shape = RoundedCornerShape(20.dp),
+        color = CardNavy,
+        border = BorderStroke(1.dp, BorderNavy)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = if (compact) 8.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                QuickActionIconBadge(icon = Icons.Filled.DirectionsCar, tint = RodaYellow, size = 36.dp)
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text("Turno & Odômetro", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = TextPrimary)
-                    Text(
-                        text = openJourney?.let { "Inicial: ${RodaFormatters.km(it.startOdometerKm)}" } ?: "GPS ao vivo + odômetro manual",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            when (status) {
-                JourneyStatus.ACTIVE -> StatusPill("Ativa", ProfitGreen, ProfitGreenContainer, ProfitGreen)
-                JourneyStatus.PAUSED -> StatusPill("Pausada", AlertAmber, AlertAmberContainer, AlertAmber)
-                JourneyStatus.IDLE, JourneyStatus.FINISHED -> StatusPill("Aguardando", TextMuted, MidnightBg, TextSecondary)
-            }
-        }
-
-        if (openJourney != null && (status == JourneyStatus.ACTIVE || status == JourneyStatus.PAUSED)) {
-            val liveGpsKm = maxOf(openJourney.gpsDistanceKm, liveGpsTelemetry.sessionGpsKm)
-            val livePoints = maxOf(openJourney.gpsPointsCount, liveGpsTelemetry.pointsCount)
-            val manualKm = openJourney.distanceKm
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Surface(
-                modifier = Modifier.fillMaxWidth().testTag("journey_live_timer_card"),
-                shape = RoundedCornerShape(14.dp),
-                color = MidnightBg.copy(alpha = 0.85f),
-                border = BorderStroke(1.dp, if (status == JourneyStatus.ACTIVE) ProfitGreen.copy(alpha = 0.45f) else AlertAmber.copy(alpha = 0.45f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Filled.Schedule, contentDescription = null, tint = if (status == JourneyStatus.ACTIVE) ProfitGreen else AlertAmber, modifier = Modifier.size(16.dp))
-                        Column {
-                            Text("Início às ${RodaFormatters.timeOnly(openJourney.startedAtMillis)}", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = TextSecondary)
-                        }
-                    }
-                    Text(
-                        text = formatHmsDuration(activeElapsedMillis),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold, fontFeatureSettings = "tnum"),
-                        color = if (status == JourneyStatus.ACTIVE) ProfitGreen else AlertAmber,
-                        modifier = Modifier.testTag("journey_live_timer")
+                    QuickActionIconBadge(
+                        icon = Icons.Filled.DirectionsCar,
+                        tint = RodaYellow,
+                        size = 32.dp
                     )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Row(modifier = Modifier.fillMaxWidth().testTag("home_dual_km_monitor"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MidnightBg,
-                    border = BorderStroke(
-                        1.dp,
-                        if (gpsTrackingEnabled && gpsPermissionGranted && isLocationProviderEnabled && status == JourneyStatus.ACTIVE) ProfitGreen.copy(alpha = 0.6f)
-                        else AlertAmber.copy(alpha = 0.45f)
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Filled.GpsFixed, contentDescription = null, tint = if (gpsTrackingEnabled && gpsPermissionGranted && isLocationProviderEnabled) ProfitGreen else AlertAmber, modifier = Modifier.size(13.dp))
-                            Text("KM VIA GPS", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold), color = if (gpsTrackingEnabled && gpsPermissionGranted) ProfitGreen else AlertAmber)
-                        }
-                        Text("+${RodaFormatters.km(liveGpsKm)}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = TextPrimary, modifier = Modifier.testTag("journey_gps_km_value"))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Filled.Speed, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            "Turno & Odômetro",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                lineHeight = 18.sp
+                            ),
+                            color = TextPrimary,
+                            maxLines = 1
+                        )
+                        if (!compact) {
                             Text(
-                                text = when {
-                                    liveGpsTelemetry.currentSpeedKmh >= 1.5 -> "${liveGpsTelemetry.currentSpeedKmh.toInt()} km/h • $livePoints pts"
-                                    liveGpsTelemetry.accuracyMeters > 0f -> "±${liveGpsTelemetry.accuracyMeters.toInt()}m • $livePoints pts"
-                                    else -> "$livePoints pts GPS"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
+                                text = openJourney?.let {
+                                    "Inicial: ${RodaFormatters.km(it.startOdometerKm)}"
+                                } ?: "GPS ao vivo + odômetro manual",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    lineHeight = 13.sp
+                                ),
                                 color = TextMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        if (gpsTrackingEnabled && !gpsPermissionGranted) {
-                            Text("Permitir GPS →", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = RodaYellow, modifier = Modifier.clickable { onRequestGpsPermission() })
-                        } else if (gpsTrackingEnabled && !isLocationProviderEnabled) {
-                            Text("Ligar GPS Android →", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = RodaYellow, modifier = Modifier.clickable { onOpenLocationSettings() })
-                        }
                     }
                 }
+                when (status) {
+                    JourneyStatus.ACTIVE ->
+                        StatusPill("Ativa", ProfitGreen, ProfitGreenContainer, ProfitGreen)
+                    JourneyStatus.PAUSED ->
+                        StatusPill("Pausada", AlertAmber, AlertAmberContainer, AlertAmber)
+                    JourneyStatus.IDLE, JourneyStatus.FINISHED ->
+                        StatusPill("Aguardando", TextMuted, MidnightBg, TextSecondary)
+                }
+            }
+
+            if (openJourney != null &&
+                (status == JourneyStatus.ACTIVE || status == JourneyStatus.PAUSED)
+            ) {
+                val liveGpsKm = maxOf(
+                    openJourney.gpsDistanceKm,
+                    liveGpsTelemetry.sessionGpsKm
+                )
+                val manualKm = openJourney.distanceKm
+                val gpsReady = gpsTrackingEnabled && gpsPermissionGranted &&
+                    isLocationProviderEnabled
 
                 Surface(
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { onUpdateManualKmClick() }.testTag("journey_manual_km_card"),
+                    modifier = Modifier.fillMaxWidth().testTag("journey_live_timer_card"),
                     shape = RoundedCornerShape(14.dp),
-                    color = MidnightBg,
-                    border = BorderStroke(1.dp, RodaYellow.copy(alpha = 0.45f))
-                ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("KM MANUAL", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold), color = RodaYellow)
-                            Icon(Icons.Filled.Edit, contentDescription = "Atualizar Km Manual", tint = RodaYellow, modifier = Modifier.size(14.dp))
+                    color = MidnightBg.copy(alpha = 0.85f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (status == JourneyStatus.ACTIVE) {
+                            ProfitGreen.copy(alpha = 0.45f)
+                        } else {
+                            AlertAmber.copy(alpha = 0.45f)
                         }
-                        Text("+${RodaFormatters.km(manualKm)}", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold), color = TextPrimary, modifier = Modifier.testTag("journey_manual_km_value"))
-                        Text("Toque p/ atualizar", style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-
-        if (status == JourneyStatus.PAUSED) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Text("Turno pausado. Retome para continuar contando ou encerrar.", style = MaterialTheme.typography.labelSmall, color = AlertAmber)
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Botões de turno no card: só mostra quando IDLE/FINISHED (Abrir Turno).
-        // Quando ACTIVE/PAUSED os botões ficam na barra fixa no rodapé (JourneyBottomBar).
-        when (status) {
-            JourneyStatus.IDLE, JourneyStatus.FINISHED -> {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = onStartClick,
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("journey_start_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = RodaYellow, contentColor = MidnightBg)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(if (compact) 32.dp else 36.dp)
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Abrir Turno", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Schedule,
+                                contentDescription = null,
+                                tint = if (status == JourneyStatus.ACTIVE) {
+                                    ProfitGreen
+                                } else {
+                                    AlertAmber
+                                },
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                "Início às ${RodaFormatters.timeOnly(openJourney.startedAtMillis)}",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp
+                                ),
+                                color = TextSecondary,
+                                maxLines = 1
+                            )
+                        }
+                        Text(
+                            text = formatHmsDuration(activeElapsedMillis),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFeatureSettings = "tnum",
+                                fontSize = 18.sp,
+                                lineHeight = 21.sp
+                            ),
+                            color = if (status == JourneyStatus.ACTIVE) {
+                                ProfitGreen
+                            } else {
+                                AlertAmber
+                            },
+                            maxLines = 1,
+                            modifier = Modifier.testTag("journey_live_timer")
+                        )
                     }
-                    HistorySquareButton(onClick = onHistoryClick)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().testTag("home_dual_km_monitor"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MidnightBg,
+                        border = BorderStroke(
+                            1.dp,
+                            if (gpsReady && status == JourneyStatus.ACTIVE) {
+                                ProfitGreen.copy(alpha = 0.6f)
+                            } else {
+                                AlertAmber.copy(alpha = 0.45f)
+                            }
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = if (compact) 6.dp else 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.GpsFixed,
+                                    contentDescription = null,
+                                    tint = if (gpsReady) ProfitGreen else AlertAmber,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    "KM VIA GPS",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 12.sp
+                                    ),
+                                    color = if (gpsReady) ProfitGreen else AlertAmber,
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                "+${RodaFormatters.km(liveGpsKm)}",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 17.sp,
+                                    lineHeight = 20.sp
+                                ),
+                                color = TextPrimary,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("journey_gps_km_value")
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onUpdateManualKmClick() }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription =
+                                    "Km manual: mais ${RodaFormatters.km(manualKm)}. " +
+                                        "Toque para atualizar o odômetro"
+                            }
+                            .testTag("journey_manual_km_card"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MidnightBg,
+                        border = BorderStroke(1.dp, RodaYellow.copy(alpha = 0.45f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = if (compact) 6.dp else 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "KM MANUAL",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 12.sp
+                                    ),
+                                    color = RodaYellow,
+                                    maxLines = 1
+                                )
+                                Icon(
+                                    Icons.Filled.Edit,
+                                    contentDescription = null,
+                                    tint = RodaYellow,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Text(
+                                "+${RodaFormatters.km(manualKm)}",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 17.sp,
+                                    lineHeight = 20.sp
+                                ),
+                                color = TextPrimary,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("journey_manual_km_value")
+                            )
+                        }
+                    }
+                }
+
+                // Link de GPS só quando necessário, compacto (1 linha,
+                // alvo de 48dp de altura sem empurrar o restante: entra
+                // no lugar do respiro e a tela degrada o clima).
+                if (gpsTrackingEnabled && !gpsPermissionGranted) {
+                    GpsFixLink(
+                        text = "Permitir GPS para contar os km →",
+                        onClick = onRequestGpsPermission
+                    )
+                } else if (gpsTrackingEnabled && !isLocationProviderEnabled) {
+                    GpsFixLink(
+                        text = "Ligar o GPS do Android →",
+                        onClick = onOpenLocationSettings
+                    )
                 }
             }
-            JourneyStatus.ACTIVE, JourneyStatus.PAUSED -> {
-                // Botões ficam na JourneyBottomBar fixa no rodapé
-            }
         }
     }
 }
 
 @Composable
-private fun HistorySquareButton(onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MidnightBg,
-        border = BorderStroke(1.dp, RodaPurpleBorder.copy(alpha = 0.6f))
+private fun GpsFixLink(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onClick() }
+            .semantics { role = Role.Button }
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.CenterStart
     ) {
-        IconButton(onClick = onClick, modifier = Modifier.size(48.dp).testTag("journey_history_button")) {
-            Icon(Icons.Filled.History, contentDescription = "Histórico de turnos", tint = RodaPurple)
-        }
-    }
-}
-
-/** Botão de histórico com largura total para uso dentro de Column de botões. */
-@Composable
-private fun HistorySquareButtonFullWidth(onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MidnightBg,
-        border = BorderStroke(1.dp, RodaPurpleBorder.copy(alpha = 0.6f))
-    ) {
-        IconButton(
-            onClick = onClick,
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("journey_history_button_full")
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Filled.History, contentDescription = "Histórico de turnos", tint = RodaPurple, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Histórico de turnos", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
-            }
-        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp
+            ),
+            color = RodaYellow,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

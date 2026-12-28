@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,8 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -25,9 +24,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.rides.RobotRuntimeState
@@ -36,18 +39,29 @@ import com.example.ui.theme.AlertRedContainer
 import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
 
+/** Texto único do banner, idêntico em todas as telas. */
+private const val HARD_LOCK_BANNER_TEXT = "Robô Travado (Hard-Lock) • Corrida em andamento"
+
+/**
+ * Banner único do Hard-Lock, idêntico em todas as telas (Início, Corridas,
+ * Robô e grupo Robô dos Ajustes): faixa fina compacta, ícone de alerta à
+ * esquerda, texto fixo de 1-2 linhas e botão verde "Destravar".
+ *
+ * Sem variante compacta e sem override de cor por tela: a antiga variante
+ * da Corridas (fundo/borda próprios da paleta daquela tela) foi removida
+ * por ordem da especificação nova de banner único — isso muda o visual da
+ * Corridas já aprovada, de propósito e só neste banner.
+ *
+ * A ação e as testTags são as mesmas de antes. Para o leitor de tela, o
+ * texto é anunciado uma única vez (descrição agregada com liveRegion
+ * polite ao aparecer); ícone decorativo e o botão anuncia só "Destravar".
+ */
 @Composable
 fun RobotHardLockBanner(
     runtime: RobotRuntimeState,
     onUnlockClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    containerColor: Color = AlertRedContainer.copy(alpha = 0.85f),
-    borderColor: Color = AlertRed,
-    unlockButtonColor: Color = ProfitGreen,
-    /** Variante compacta (só a tela Corridas); false mantém o visual atual. */
-    compact: Boolean = false
+    modifier: Modifier = Modifier
 ) {
     if (!runtime.isHardLocked) return
 
@@ -55,79 +69,72 @@ fun RobotHardLockBanner(
         modifier = modifier
             .fillMaxWidth()
             .testTag("robot_hard_lock_banner"),
-        shape = RoundedCornerShape(18.dp),
-        color = containerColor,
-        border = BorderStroke(1.5.dp, borderColor)
+        shape = RoundedCornerShape(16.dp),
+        // Opaco de propósito: com alpha, o fundo de cada tela mudaria a cor
+        // final e o banner deixaria de ser idêntico entre telas.
+        color = AlertRedContainer,
+        border = BorderStroke(1.dp, AlertRed)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (compact) Modifier.heightIn(min = 62.dp) else Modifier)
-                .padding(
-                    horizontal = if (compact) 12.dp else 14.dp,
-                    vertical = if (compact) 7.dp else 12.dp
-                ),
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             QuickActionIconBadge(
-                icon = Icons.Filled.Lock,
+                icon = Icons.Filled.Warning,
                 tint = AlertRed,
-                size = if (compact) 32.dp else 40.dp
+                size = 30.dp
             )
-            Column(modifier = Modifier.weight(1f)) {
-                if (compact) {
-                    Text(
-                        text = "Robô Travado: Corrida em andamento " +
-                            "(${runtime.lockedPlatformName ?: "App"})",
-                        // 13sp para caber em 2 linhas também com fonte ampliada.
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 13.sp,
-                            lineHeight = 16.sp
-                        ),
-                        color = TextPrimary,
-                        maxLines = 2
-                    )
-                } else {
-                    Text(
-                        text = "Robô Travado (Hard-Lock)",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.ExtraBold
-                        ),
-                        color = TextPrimary
-                    )
-                    Text(
-                        text = "Corrida em andamento (${runtime.lockedPlatformName ?: "App"}). Toque para liberar novas leituras.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                }
-            }
+            Text(
+                text = HARD_LOCK_BANNER_TEXT,
+                // 13sp para caber em 2 linhas em 360dp ao lado do botão.
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp
+                ),
+                color = TextPrimary,
+                // Fonte ampliada: texto completo em até 3 linhas,
+                // altura flexível, nunca reticências.
+                maxLines = 3,
+                overflow = TextOverflow.Visible,
+                modifier = Modifier
+                    .weight(1f)
+                    .clearAndSetSemantics {
+                        contentDescription = HARD_LOCK_BANNER_TEXT
+                        liveRegion = LiveRegionMode.Polite
+                    }
+            )
             Button(
                 onClick = onUnlockClick,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = unlockButtonColor,
+                    containerColor = ProfitGreen,
                     contentColor = MidnightBg
                 ),
                 shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(
-                    horizontal = if (compact) 10.dp else 12.dp,
-                    vertical = if (compact) 6.dp else 8.dp
-                ),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                 modifier = Modifier
-                    .height(if (compact) 44.dp else 48.dp)
+                    // Visual compacto, alvo de toque de 48dp.
+                    .height(48.dp)
                     .testTag("robot_unlock_button")
             ) {
                 Icon(
                     imageVector = Icons.Filled.LockOpen,
-                    contentDescription = "Destravar robô",
+                    // Decorativo: o rótulo "Destravar" já nomeia a ação.
+                    contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     text = "Destravar",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.Bold
+                    ),
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }

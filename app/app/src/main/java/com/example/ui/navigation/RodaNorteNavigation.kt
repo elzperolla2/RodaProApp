@@ -20,7 +20,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,13 +32,16 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -99,11 +101,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -149,6 +158,7 @@ import com.example.ui.theme.BorderNavy
 import com.example.ui.theme.CardNavy
 import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.NightNavy
+import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.RodaPurple
 import com.example.ui.theme.RodaPurpleBorder
 import com.example.ui.theme.RodaYellow
@@ -202,7 +212,9 @@ data class TopLevelNavItem(
     val label: String,
     val railLabel: String = label,
     val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector
+    val unselectedIcon: ImageVector,
+    /** Selo BOT integrado ao ícone (só a aba Robô, quando o robô está ligado). */
+    val showBotBadge: Boolean = false
 )
 
 val rodaNorteTopLevelDestinations = listOf(
@@ -228,13 +240,6 @@ val rodaNorteTopLevelDestinations = listOf(
         unselectedIcon = Icons.Filled.SmartToy
     ),
     TopLevelNavItem(
-        route = RodaNorteDestination.Settings(),
-        tag = "nav_settings",
-        label = "Ajustes",
-        selectedIcon = Icons.Filled.Settings,
-        unselectedIcon = Icons.Outlined.Settings
-    ),
-    TopLevelNavItem(
         route = RodaNorteDestination.Metrics,
         tag = "nav_metrics",
         label = "Métricas",
@@ -249,6 +254,13 @@ val rodaNorteTopLevelDestinations = listOf(
         railLabel = "Financeiro",
         selectedIcon = Icons.Filled.CalendarMonth,
         unselectedIcon = Icons.Outlined.CalendarMonth
+    ),
+    TopLevelNavItem(
+        route = RodaNorteDestination.Settings(),
+        tag = "nav_settings",
+        label = "Ajustes",
+        selectedIcon = Icons.Filled.Settings,
+        unselectedIcon = Icons.Outlined.Settings
     ),
     TopLevelNavItem(
         route = RodaNorteDestination.Radar,
@@ -282,15 +294,10 @@ val rodaNorteTopLevelDestinations = listOf(
     )
 )
 
-// Barra inferior no celular (5 abas): Início, Corridas, Robô, Métricas, Ajustes.
-// Financeiro, Radar, Manutenção, Mural e Perfil ficam no menu da Home (rail no tablet).
-val rodaNorteBottomBarDestinations = listOf(
-    rodaNorteTopLevelDestinations[0], // Início
-    rodaNorteTopLevelDestinations[1], // Corridas
-    rodaNorteTopLevelDestinations[2], // Robô
-    rodaNorteTopLevelDestinations[4], // Métricas
-    rodaNorteTopLevelDestinations[3]  // Ajustes
-)
+// Barra inferior no celular (6 abas): Início, Corridas, Robô, Métricas,
+// Financeiro, Ajustes. Radar, Manutenção, Mural e Perfil ficam no menu da
+// Home (rail no tablet, na mesma ordem das 6 primeiras).
+val rodaNorteBottomBarDestinations = rodaNorteTopLevelDestinations.take(6)
 
 private sealed interface RootUiStage {
     data object Loading : RootUiStage
@@ -656,8 +663,17 @@ fun RodaNorteMainShell(container: AppContainer) {
                 if (!useRail) {
                     val maintenanceAlerts = sectionsState.maintenanceSummary.overdueCount +
                         sectionsState.maintenanceSummary.warningCount
+                    // Selo BOT: conta liberada e ao menos um robô ligado.
+                    val botActive = sectionsState.driver?.robotEnabled == true &&
+                        sectionsState.overlayRobotConfig.robots.any { it.enabled }
                     MenuInteligenteBottomBar(
-                        destinations = rodaNorteBottomBarDestinations,
+                        destinations = rodaNorteBottomBarDestinations.map { dest ->
+                            if (dest.route is RodaNorteDestination.Robot) {
+                                dest.copy(showBotBadge = botActive)
+                            } else {
+                                dest
+                            }
+                        },
                         currentDestination = currentDestination,
                         maintenanceAlertCount = maintenanceAlerts,
                         onNavigate = ::navigateToTopLevel
@@ -687,8 +703,17 @@ fun RodaNorteMainShell(container: AppContainer) {
                                     Box(contentAlignment = Alignment.TopEnd) {
                                         Icon(
                                             imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = dest.label
+                                            // Decorativo: o rótulo do item anuncia.
+                                            contentDescription = null
                                         )
+                                        if (dest.route is RodaNorteDestination.Robot &&
+                                            sectionsState.driver?.robotEnabled == true &&
+                                            sectionsState.overlayRobotConfig.robots.any { it.enabled }
+                                        ) {
+                                            BotBadgePill(
+                                                modifier = Modifier.offset(x = 16.dp, y = (-7).dp)
+                                            )
+                                        }
                                         val maintenanceAlerts = sectionsState.maintenanceSummary.overdueCount +
                                             sectionsState.maintenanceSummary.warningCount
                                         if (dest.route is RodaNorteDestination.Maintenance && maintenanceAlerts > 0) {
@@ -869,7 +894,14 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onNavigateToEvaluationGroup = {
                                     openSettingsGroup(SettingsGroup.EVALUATION)
                                 },
-                                onCorrectJourneyOdometer = sectionsViewModel::correctJourneyOdometer
+                                onCorrectJourneyOdometer = sectionsViewModel::correctJourneyOdometer,
+                                // Contrato com a frente Financeiro: período e
+                                // resumo vêm do estado; troca de período volta
+                                // pelo ViewModel. Mesma ligação na aba e no
+                                // Financeiro empilhado (atalho Início/Métricas).
+                                financePeriod = sectionsState.financePeriod,
+                                financeDashboard = sectionsState.financeDashboard,
+                                onSelectFinancePeriod = sectionsViewModel::selectFinancePeriod
                             )
                         }
 
@@ -1022,7 +1054,9 @@ private fun MenuInteligenteBottomBar(
             .fillMaxWidth()
             .background(Color(0xFF0E0D18))
             .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            // Respiro lateral menor que o das 5 abas: com 6 abas em 360dp,
+            // cada aba precisa de largura para o rótulo inteiro caber.
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
@@ -1038,15 +1072,17 @@ private fun MenuInteligenteBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 destinations.forEach { dest ->
+                    // hasRoute casa pela classe do destino: Financeiro
+                    // empilhado (stacked=true, atalho Início/Métricas)
+                    // também marca a aba Financeiro como selecionada.
                     val selected = currentDestination?.hierarchy?.any {
                         it.hasRoute(dest.route::class)
                     } == true
-                    val isCenterRides = dest.route is RodaNorteDestination.Rides
                     val hasAlertDot = dest.route is RodaNorteDestination.Maintenance && maintenanceAlertCount > 0
 
                     val iconScale by animateFloatAsState(
@@ -1062,13 +1098,10 @@ private fun MenuInteligenteBottomBar(
                         animationSpec = tween(220),
                         label = "nav_indicator_${dest.tag}"
                     )
+                    // Estado ativo ÚNICO nas 6 abas: círculo amarelo
+                    // sólido, ícone preto, rótulo amarelo + indicador.
                     val iconTint by animateColorAsState(
-                        targetValue = when {
-                            selected && isCenterRides -> Color(0xFF141005)
-                            selected -> Color(0xFFF4D014)
-                            isCenterRides -> TextSecondary
-                            else -> TextMuted
-                        },
+                        targetValue = if (selected) Color(0xFF141005) else TextMuted,
                         animationSpec = tween(180),
                         label = "nav_tint_${dest.tag}"
                     )
@@ -1078,10 +1111,20 @@ private fun MenuInteligenteBottomBar(
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            // Alvo de toque >= 48dp nas duas dimensões
+                            // (largura ~55dp em 360dp com 6 abas).
+                            .heightIn(min = 52.dp)
+                            .semantics(mergeDescendants = true) {
+                                if (dest.showBotBadge) {
+                                    contentDescription = "Robô, robô ativo"
+                                }
+                            }
                             .clip(RoundedCornerShape(18.dp))
-                            .clickable(
+                            .selectable(
+                                selected = selected,
                                 interactionSource = interactionSource,
                                 indication = ripple(color = Color(0xFFF4D014), bounded = true),
+                                role = Role.Tab,
                                 onClick = { onNavigate(dest.route) }
                             )
                             .padding(vertical = 4.dp)
@@ -1090,43 +1133,37 @@ private fun MenuInteligenteBottomBar(
                         verticalArrangement = Arrangement.Center
                     ) {
                         Box(contentAlignment = Alignment.TopEnd) {
-                            if (isCenterRides) {
-                                Surface(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .scale(iconScale),
-                                    shape = CircleShape,
-                                    color = if (selected) Color(0xFFF4D014) else Color(0xFF241C40),
-                                    border = BorderStroke(
-                                        width = 1.dp,
-                                        color = if (selected) Color(0xFFF4D014) else RodaPurpleBorder.copy(alpha = 0.45f)
-                                    )
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = dest.label,
-                                            tint = iconTint,
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                    }
-                                }
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .scale(iconScale)
-                                        .clip(CircleShape)
-                                        .background(if (selected) Color(0x26F4D014) else Color.Transparent),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label,
-                                        tint = iconTint,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                            // Ativa: círculo amarelo sólido 40dp.
+                            // Inativa: sem círculo fantasma (transparente).
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .scale(iconScale)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (selected) {
+                                            Color(0xFFF4D014)
+                                        } else {
+                                            Color.Transparent
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (selected) {
+                                        dest.selectedIcon
+                                    } else {
+                                        dest.unselectedIcon
+                                    },
+                                    contentDescription = null,
+                                    tint = iconTint,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            if (dest.showBotBadge) {
+                                BotBadgePill(
+                                    modifier = Modifier.offset(x = 6.dp, y = (-3).dp)
+                                )
                             }
                             if (hasAlertDot) {
                                 Box(
@@ -1139,15 +1176,10 @@ private fun MenuInteligenteBottomBar(
                         }
 
                         Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = dest.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (selected) Color(0xFFF4D014) else TextMuted,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
+                        NavTabLabel(
+                            label = dest.label,
+                            selected = selected,
+                            color = if (selected) Color(0xFFF4D014) else TextMuted
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Box(
@@ -1164,3 +1196,78 @@ private fun MenuInteligenteBottomBar(
     }
 }
 
+/** Pílula verde "BOT" integrada ao ícone da aba/rail Robô. */
+@Composable
+private fun BotBadgePill(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .background(ProfitGreen, RoundedCornerShape(50))
+            .padding(horizontal = 5.dp, vertical = 1.5.dp)
+            .testTag("nav_robot_bot_badge")
+            // O estado já vai na descrição da aba ("Robô, robô ativo");
+            // a pílula em si não anuncia de novo.
+            .clearAndSetSemantics { },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "BOT",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 9.5.sp,
+                lineHeight = 11.sp
+            ),
+            color = MidnightBg,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+/**
+ * Rótulo da aba sempre inteiro, sem reticências: mede o texto na largura
+ * real da aba e reduz a fonte só o necessário (vale p/ "Financeiro" em
+ * 360dp e com fonte do sistema em 1.3x, onde a medição já inclui o
+ * fontScale). Piso de 8sp para não ficar ilegível em telas extremas.
+ */
+@Composable
+private fun NavTabLabel(
+    label: String,
+    selected: Boolean,
+    color: Color
+) {
+    val baseStyle = MaterialTheme.typography.labelSmall.copy(
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+    )
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val availablePx = with(density) { maxWidth.toPx() }
+        val measuredPx = remember(label, baseStyle, density) {
+            textMeasurer.measure(
+                text = label,
+                style = baseStyle,
+                maxLines = 1,
+                softWrap = false
+            ).size.width.toFloat()
+        }
+        val scale = if (measuredPx > availablePx && measuredPx > 0f) {
+            availablePx / measuredPx
+        } else {
+            1f
+        }
+        val fontSize = (baseStyle.fontSize.value * scale).coerceAtLeast(8f).sp
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = baseStyle.copy(fontSize = fontSize, lineHeight = fontSize * 1.25f),
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Visible
+            )
+        }
+    }
+}

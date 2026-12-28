@@ -293,8 +293,12 @@ class FinancialEngine {
     /**
      * Tempo efetivamente trabalhado de uma jornada dentro da janela,
      * descontando pausas (inclusive a pausa em andamento).
+     *
+     * Visível para o dashboard financeiro reutilizar exatamente a mesma
+     * conta do custo fixo rateado (R$/h sobre o tempo ativo); a fórmula
+     * não muda por causa disso.
      */
-    private fun workedMillisOf(
+    internal fun workedMillisOf(
         journey: JourneyEntity,
         windowStartMillis: Long,
         windowEndMillis: Long

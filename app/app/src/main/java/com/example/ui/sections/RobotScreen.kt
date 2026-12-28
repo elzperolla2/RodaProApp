@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Edit
@@ -87,9 +88,12 @@ import com.example.domain.rides.PlatformBotMode
 import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RobotCaptureEvent
+import com.example.domain.rides.RobotConfig
+import com.example.domain.rides.RobotProfiles
 import com.example.domain.rides.RobotRuntimeState
 import com.example.data.local.RidePlatform
 import com.example.service.SystemPermissionsHelper
+import com.example.ui.components.PlatformMonogramTile
 import com.example.ui.components.RobotHardLockBanner
 import com.example.ui.components.RodaNorteCard
 import com.example.ui.components.StatusPill
@@ -184,6 +188,15 @@ fun RobotScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Banner fino da trava, logo abaixo do cabeçalho.
+            if (runtime.isHardLocked) {
+                item {
+                    RobotHardLockBanner(
+                        runtime = runtime,
+                        onUnlockClick = onUnlockRobot
+                    )
+                }
+            }
             // Card da leitura automática
             item {
                 RobotStatusCard(
@@ -199,7 +212,6 @@ fun RobotScreen(
                             onToggleFloatingBubble(enabled)
                         }
                     },
-                    onUnlockRobot = onUnlockRobot
                 )
             }
 
@@ -227,6 +239,7 @@ fun RobotScreen(
                     item {
                         RulesTabContent(
                             config = config,
+                            onUpdateOverlayConfig = onUpdateOverlayConfig,
                             onNavigateToRules = onNavigateToRules
                         )
                     }
@@ -251,11 +264,9 @@ private fun RobotStatusCard(
     config: RideEvaluationConfig,
     runtime: RobotRuntimeState,
     onToggleRobot: (Boolean) -> Unit,
-    onToggleBubble: (Boolean) -> Unit,
-    onUnlockRobot: () -> Unit
+    onToggleBubble: (Boolean) -> Unit
 ) {
     val captureAuthorized = config.adminScreenCaptureAuthorized
-    val isHardLocked = runtime.isHardLocked
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Card principal do robô
@@ -341,14 +352,6 @@ private fun RobotStatusCard(
                     )
                 }
 
-                // Hard lock banner if needed
-                if (isHardLocked) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    RobotHardLockBanner(
-                        runtime = runtime,
-                        onUnlockClick = onUnlockRobot
-                    )
-                }
             }
         }
     }
@@ -467,10 +470,8 @@ private fun PlatformsTabContent(
                 "Gerenciar plataformas em Ajustes → Robô de aceitação",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier.weight(1f)
             )
-            Spacer(modifier = Modifier.weight(1f))
             Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = RodaYellow, modifier = Modifier.size(20.dp))
         }
 
@@ -499,40 +500,13 @@ private fun PlatformsTabContent(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (monitored) when (spec.platform) {
-                                RidePlatform.UBER -> Color(0xFF232744)
-                                RidePlatform.NINE_NINE -> RodaYellow
-                                RidePlatform.INDRIVE -> ProfitGreen
-                                RidePlatform.LAMOVE -> Color(0xFF14B8A6)
-                                RidePlatform.URBAN66 -> Color(0xFFF97316)
-                                RidePlatform.RAPIDOC -> AlertRed
-                                RidePlatform.URBANO -> Color(0xFF3B82F6)
-                                RidePlatform.WAZE -> Color(0xFF3B82F6)
-                                RidePlatform.PARTICULAR -> RodaPurple
-                                RidePlatform.OUTRA -> BorderNavy
-                            } else BorderNavy,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = when (spec.id) {
-                                        "uber" -> "Uber"
-                                        "99" -> "99"
-                                        "indrive" -> "iD"
-                                        "lamove" -> "LM"
-                                        "rapidocar" -> "RC"
-                                        "urban66" -> "U6"
-                                        "urbanonorte" -> "U6"
-                                        else -> "UN"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = if (spec.id == "99" || spec.id == "indrive") MidnightBg else TextPrimary,
-                                    maxLines = 1
-                                )
-                            }
-                        }
+                        // Monograma compartilhado único (mesmo mapa/cor
+                        // de Corridas e do grupo 4); desativada só apaga.
+                        PlatformMonogramTile(
+                            platform = spec.platform,
+                            size = 32.dp,
+                            dimmed = !monitored
+                        )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -579,10 +553,130 @@ private fun PlatformsTabContent(
 @Composable
 private fun RulesTabContent(
     config: RideEvaluationConfig,
+    onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
     onNavigateToRules: () -> Unit
 ) {
+    val robots = config.robots
+    var pendingDeleteRobot by remember { mutableStateOf<RobotConfig?>(null) }
+
+    fun addRobotAndOpenEditor() {
+        val profile = RobotProfiles.newProfile(robots) ?: return
+        RobotEditorFocus.request(profile.id)
+        onUpdateOverlayConfig { current ->
+            current.copy(robots = RobotProfiles.add(current.robots, profile))
+        }
+        onNavigateToRules()
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Link para tela completa de regras
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Perfis do robô",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = TextPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "${robots.count { it.enabled }} ligado(s) de ${robots.size}",
+                style = MaterialTheme.typography.labelMedium,
+                color = TextSecondary
+            )
+        }
+        Text(
+            text = "Basta um perfil aprovar (OR) para aceitar. Ligar, " +
+                "desligar e excluir dá para fazer aqui; as regras de cada " +
+                "perfil moram só no editor oficial em Ajustes → Robô de " +
+                "aceitação.",
+            style = MaterialTheme.typography.bodySmall,
+            color = TextMuted
+        )
+
+        if (robots.isEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = CardNavy,
+                border = BorderStroke(1.dp, BorderNavy),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("robot_profiles_empty")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Nenhum perfil de robô ainda.",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = TextPrimary
+                    )
+                    Text(
+                        "Crie um perfil para o robô avaliar ofertas. Ele " +
+                            "nasce desligado, valendo para todas as " +
+                            "plataformas e sem limite de viagem.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted
+                    )
+                }
+            }
+        }
+
+        robots.forEach { robot ->
+            RobotProfileRow(
+                robot = robot,
+                onEnabledChange = { enabled ->
+                    onUpdateOverlayConfig { current ->
+                        current.copy(
+                            robots = RobotProfiles.update(current.robots, robot.id) {
+                                it.copy(enabled = enabled)
+                            }
+                        )
+                    }
+                },
+                onEdit = {
+                    RobotEditorFocus.request(robot.id)
+                    onNavigateToRules()
+                },
+                onDelete = { pendingDeleteRobot = robot }
+            )
+        }
+
+        Button(
+            onClick = { addRobotAndOpenEditor() },
+            enabled = RobotProfiles.canAdd(robots),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .testTag("robot_profile_new"),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = RodaYellow,
+                contentColor = MidnightBg
+            )
+        ) {
+            Icon(
+                Icons.Filled.Add,
+                contentDescription = null,
+                tint = MidnightBg,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Novo Robô", fontWeight = FontWeight.Bold)
+        }
+        if (!RobotProfiles.canAdd(robots)) {
+            Text(
+                text = "Limite de ${RobotProfiles.MAX_PROFILES} perfis " +
+                    "atingido. Exclua um perfil para criar outro.",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted
+            )
+        }
+
         OutlinedButton(
             onClick = onNavigateToRules,
             modifier = Modifier
@@ -592,40 +686,45 @@ private fun RulesTabContent(
             shape = RoundedCornerShape(14.dp),
             border = BorderStroke(1.dp, BorderNavy)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Filled.Tune, contentDescription = null, tint = RodaYellow, modifier = Modifier.size(20.dp))
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        "Regras de aceite",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                        color = TextPrimary,
-                        maxLines = 1
-                    )
-                    Text(
-                        "Corridas curtas (Robô 1) e corridas longas (Robô 2) — nota, valores, embarque e bloqueios moram só em Ajustes → Robô de aceitação",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted
-                    )
-                }
-                Spacer(modifier = Modifier.weight(1f))
-                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = RodaYellow, modifier = Modifier.size(20.dp))
-            }
+            Icon(
+                Icons.Filled.Tune,
+                contentDescription = null,
+                tint = RodaYellow,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                "Abrir editor de perfis em Ajustes",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold
+                ),
+                color = TextPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                Icons.Filled.ChevronRight,
+                contentDescription = null,
+                tint = RodaYellow,
+                modifier = Modifier.size(20.dp)
+            )
         }
+    }
 
-        Text(
-            text = "Nesta aba não se muda regra nenhuma: ela é operação e status. Cada configuração mora em um lugar só, no grupo Robô de aceitação.",
-            style = MaterialTheme.typography.bodySmall,
-            color = TextMuted,
-            modifier = Modifier.padding(top = 8.dp)
+    pendingDeleteRobot?.let { robot ->
+        RobotProfileDeleteDialog(
+            robot = robot,
+            onDismiss = { pendingDeleteRobot = null },
+            onConfirm = {
+                onUpdateOverlayConfig { current ->
+                    current.copy(robots = RobotProfiles.remove(current.robots, robot.id))
+                }
+                pendingDeleteRobot = null
+            }
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LogTabContent(
     runtime: RobotRuntimeState,
@@ -674,9 +773,10 @@ private fun LogTabContent(
                 }
             }
         } else {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val labels = listOf(
                     "Todas (${events.size})",
@@ -688,14 +788,14 @@ private fun LogTabContent(
                     FilterChip(
                         selected = filter == idx,
                         onClick = { filter = idx },
-                        label = { Text(label, maxLines = 1) },
+                        label = { Text(label, maxLines = 1, softWrap = false) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = RodaYellow,
                             selectedLabelColor = MidnightBg,
                             containerColor = CardNavy,
                             labelColor = TextSecondary
                         ),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                 }
             }
@@ -721,7 +821,7 @@ private fun LogTabContent(
                     },
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, BorderNavy),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) {
                     Text("Compartilhar", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = RodaYellow, maxLines = 1)
                 }
@@ -729,7 +829,7 @@ private fun LogTabContent(
                     onClick = onClearLog,
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, BorderNavy),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) {
                     Text("Limpar log", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = AlertRed, maxLines = 1)
                 }
@@ -741,7 +841,7 @@ private fun LogTabContent(
             onClick = onNavigateToLog,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 44.dp)
+                .heightIn(min = 48.dp)
                 .testTag("robot_nav_log"),
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, BorderNavy)
@@ -749,9 +849,7 @@ private fun LogTabContent(
             Text(
                 "Log completo em Ajustes → Robô de aceitação",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = RodaYellow,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = RodaYellow
             )
         }
     }
@@ -782,9 +880,11 @@ private fun TabRowSection(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(40.dp)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable { onTabChange(index) },
+                        .clickable { onTabChange(index) }
+                        .testTag("robot_tab_$index")
+                        .padding(horizontal = 2.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -793,7 +893,9 @@ private fun TabRowSection(
                             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
                         ),
                         color = tint,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.Center
                     )
                 }
             }

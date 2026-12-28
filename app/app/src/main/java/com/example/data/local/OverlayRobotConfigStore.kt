@@ -17,6 +17,7 @@ import com.example.domain.rides.ProfitDisplayMode
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RobotConfig
 import com.example.domain.rides.RobotPlatformFilter
+import com.example.domain.rides.RobotProfiles
 import com.example.domain.rides.SemaphoreOverlayStyle
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
@@ -160,9 +161,15 @@ class OverlayRobotConfigStore(private val context: Context) {
         val greatKm = if (migrateBands) 3.00 else rawGreatKm
 
         // Migração para robôs (versão 3+): lê JSON ou cria a partir dos campos legados
-        val robots = p[Keys.ROBOTS_JSON]
-            ?.let { text -> runCatching { robotConfigAdapter.fromJson(text) }.getOrNull() }
-            ?: migrateFromLegacyRobots(p, targetKm, goodKm, greatKm)
+        // Saneamento de leitura dos perfis (múltiplos perfis): preserva
+        // todos os perfis atuais e a ordem, garantindo id único, nome não
+        // vazio, vínculos canônicos e faixas válidas. JSON antigo sem
+        // platformIds/maxTripKm lê genérico sem teto (migração idêntica).
+        val robots = RobotProfiles.sanitize(
+            p[Keys.ROBOTS_JSON]
+                ?.let { text -> runCatching { robotConfigAdapter.fromJson(text) }.getOrNull() }
+                ?: migrateFromLegacyRobots(p, targetKm, goodKm, greatKm)
+        )
 
         return RideEvaluationConfig(
             overlayDurationSeconds = (p[Keys.OVERLAY_DURATION_SEC] ?: 25).coerceIn(5, 60),
@@ -396,10 +403,13 @@ class OverlayRobotConfigStore(private val context: Context) {
             putChanged(p, Keys.NOTIFICATION_QUIET_START, next.notificationQuietStartHour.coerceIn(0, 23))
             putChanged(p, Keys.NOTIFICATION_QUIET_END, next.notificationQuietEndHour.coerceIn(0, 23))
             putChanged(p, Keys.TARGET_PROFIT_MARGIN_PCT, next.targetProfitMarginPercent.coerceIn(1.0, 90.0))
-            // Robôs (versão 3+): salva como JSON
-            putChanged(p, Keys.ROBOTS_JSON, robotConfigAdapter.toJson(next.robots))
+            // Robôs (versão 3+): salva como JSON, saneado (id único, nome,
+            // vínculos canônicos, faixas). Campos novos são aditivos no
+            // JSON, então backup antigo e novo continuam compatíveis.
+            val safeRobots = RobotProfiles.sanitize(next.robots)
+            putChanged(p, Keys.ROBOTS_JSON, robotConfigAdapter.toJson(safeRobots))
             // Mantém campos legados para compatibilidade (usa primeiro robô habilitado)
-            val firstRobot = next.robots.firstOrNull { it.enabled } ?: next.robots.firstOrNull()
+            val firstRobot = safeRobots.firstOrNull { it.enabled } ?: safeRobots.firstOrNull()
             // Espelhos legados: uma escrita por chave, cada uma com um único
             // dono. Antes robot_min_per_hour e min_profit_per_ride eram
             // escritos duas vezes e a segunda escrita vencia em silêncio

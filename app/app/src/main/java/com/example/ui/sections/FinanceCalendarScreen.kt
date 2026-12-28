@@ -1,5 +1,13 @@
 package com.example.ui.sections
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -8,10 +16,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,12 +30,17 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
@@ -36,6 +51,8 @@ import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.TireRepair
 import androidx.compose.material.icons.filled.Toll
+import androidx.compose.material.icons.filled.TrendingDown
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +69,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,11 +80,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,11 +100,14 @@ import com.example.data.local.ExpenseCategory
 import com.example.data.local.ExpenseEntity
 import com.example.data.local.FuelingEntity
 import com.example.data.local.VehiclePropulsionType
+import com.example.domain.financial.FinanceDashboardSummary
+import com.example.domain.financial.FinancePeriodFilter
 import com.example.domain.financial.FuelingMath
 import com.example.domain.financial.MonthCalendarReport
 import com.example.domain.financial.MonthlyGoalAnalytics
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.ui.components.RodaFormatters
+import com.example.ui.components.rememberReducedMotion
 import com.example.ui.components.RodaNorteTowersEmblem
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertRed
@@ -92,6 +118,7 @@ import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.RodaYellow
 import com.example.ui.theme.TextMuted
 import java.util.Calendar
+import java.util.Locale
 import kotlin.math.roundToInt
 
 // Tokens do design system (antes hex duplicados).
@@ -105,6 +132,8 @@ private val FinRed = AlertRed
 private val FinTextSecondary = TextMuted
 
 enum class FinanceSubTab(val label: String, val tag: String, val icon: ImageVector) {
+    // Resumo é a cara do Financeiro: dashboard por período, primeira sub-aba.
+    RESUMO("Resumo", "finance_subtab_resumo", Icons.Filled.Dashboard),
     AGENDA("Agenda", "finance_subtab_agenda", Icons.Filled.CalendarMonth),
     GASTOS("Gastos", "finance_subtab_gastos", Icons.Filled.ReceiptLong),
     METAS("Metas", "finance_subtab_metas", Icons.Filled.Flag)
@@ -145,10 +174,15 @@ fun FinanceCalendarScreen(
     // pisos/diluição, para o grupo 2 (editores únicos em Ajustes).
     onNavigateToGoalsGroup: () -> Unit = {},
     onNavigateToEvaluationGroup: () -> Unit = {},
-    onCorrectJourneyOdometer: (Long, Double, Double) -> Unit = { _, _, _ -> }
+    onCorrectJourneyOdometer: (Long, Double, Double) -> Unit = { _, _, _ -> },
+    // Dashboard do Resumo: controlados pela navegação; os defaults leem o
+    // próprio uiState para a tela funcionar antes da ligação do callback.
+    financePeriod: FinancePeriodFilter = uiState.financePeriod,
+    financeDashboard: FinanceDashboardSummary? = uiState.financeDashboard,
+    onSelectFinancePeriod: (FinancePeriodFilter) -> Unit = {}
 ) {
     val config = uiState.overlayRobotConfig
-    var selectedTab by rememberSaveable { mutableStateOf(FinanceSubTab.AGENDA) }
+    var selectedTab by rememberSaveable { mutableStateOf(FinanceSubTab.RESUMO) }
 
     LaunchedEffect(uiState.feedbackMessage) {
         val msg = uiState.feedbackMessage
@@ -187,6 +221,16 @@ fun FinanceCalendarScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (selectedTab) {
+                    FinanceSubTab.RESUMO -> {
+                        item {
+                            FinanceDashboardTab(
+                                financePeriod = financePeriod,
+                                financeDashboard = financeDashboard,
+                                onSelectFinancePeriod = onSelectFinancePeriod
+                            )
+                        }
+                    }
+
                     FinanceSubTab.AGENDA -> {
                         val report = uiState.calendarReport
                         if (report == null) {
@@ -306,16 +350,19 @@ private fun FinanceSegmentedTabs(
         ) {
             FinanceSubTab.entries.forEach { tab ->
                 val active = selected == tab
-                Row(
+                // Ícone sobre o rótulo: com 4 sub-abas em 360dp e fonte
+                // ampliada, lado a lado cortaria o texto.
+                Column(
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(52.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (active) FinYellow else Color.Transparent)
-                        .clickable { onSelect(tab) }
+                        .clickable(role = Role.Tab) { onSelect(tab) }
+                        .semantics { this.selected = active }
                         .testTag(tab.tag),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
                     Icon(
                         imageVector = tab.icon,
@@ -323,16 +370,25 @@ private fun FinanceSegmentedTabs(
                         tint = if (active) FinBg else FinTextSecondary,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = tab.label,
                         style = MaterialTheme.typography.labelMedium.copy(
+                            fontSize = 12.sp,
                             fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold
                         ),
                         color = if (active) FinBg else Color.White,
                         maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = false
+                    )
+                    // Indicador além da cor: barra sob o rótulo da aba ativa.
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 2.dp)
+                            .width(18.dp)
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (active) FinBg else Color.Transparent)
                     )
                 }
             }
@@ -1356,6 +1412,555 @@ private fun GoalProgressRing(
                 softWrap = false
             )
         }
+    }
+}
+
+
+// =========================================================================
+// RESUMO (dashboard por período)
+// =========================================================================
+
+@Composable
+private fun FinanceDashboardTab(
+    financePeriod: FinancePeriodFilter,
+    financeDashboard: FinanceDashboardSummary?,
+    onSelectFinancePeriod: (FinancePeriodFilter) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FinancePeriodChips(
+            selected = financePeriod,
+            onSelect = onSelectFinancePeriod
+        )
+        // B1/B3: AnimatedContent por financePeriod, crossfade curto +
+        // SizeTransform tween 220 sem spring/clip, alinhado ao topo;
+        // com redução de movimento, snap (helper compartilhado).
+        val reducedMotion = rememberReducedMotion()
+        AnimatedContent(
+            targetState = financePeriod,
+            transitionSpec = {
+                if (reducedMotion) {
+                    (fadeIn(animationSpec = snap()) togetherWith
+                        fadeOut(animationSpec = snap()))
+                        .using(
+                            SizeTransform(clip = false) { _, _ -> snap() }
+                        )
+                } else {
+                    (fadeIn(animationSpec = tween(220)) togetherWith
+                        fadeOut(animationSpec = tween(160)))
+                        .using(
+                            SizeTransform(clip = false) { _, _ -> tween(220) }
+                        )
+                }
+            },
+            contentAlignment = Alignment.TopStart,
+            label = "finance_dashboard_period"
+        ) { _ ->
+            val dashboard = financeDashboard
+            when {
+                dashboard == null -> FinanceLoadingCard("Carregando resumo financeiro...")
+                !dashboard.hasActivity -> FinanceDashboardEmpty(dashboard)
+                else -> FinanceDashboardContent(dashboard)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FinancePeriodChips(
+    selected: FinancePeriodFilter,
+    onSelect: (FinancePeriodFilter) -> Unit
+) {
+    val listState = rememberLazyListState()
+    val reducedMotion = rememberReducedMotion()
+    // Rolagem automática até o chip selecionado (com peek do anterior).
+    LaunchedEffect(selected) {
+        val index = FinancePeriodFilter.entries.indexOf(selected)
+        if (index >= 0) {
+            if (reducedMotion) {
+                listState.scrollToItem(index, scrollOffset = -56)
+            } else {
+                listState.animateScrollToItem(index, scrollOffset = -56)
+            }
+        }
+    }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        LazyRow(
+            state = listState,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(end = 24.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("finance_period_chips_row")
+        ) {
+            items(FinancePeriodFilter.entries) { filter ->
+                val active = filter == selected
+                // Cor animada em 200ms, sem salto de largura: check
+                // sempre reservado, peso da fonte e borda constantes.
+                val containerColor by animateColorAsState(
+                    targetValue = if (active) FinYellow else FinCard,
+                    animationSpec = if (reducedMotion) snap() else tween(200),
+                    label = "finance_chip_container_${filter.name}"
+                )
+                val borderColor by animateColorAsState(
+                    targetValue = if (active) FinYellow else FinBorder,
+                    animationSpec = if (reducedMotion) snap() else tween(200),
+                    label = "finance_chip_border_${filter.name}"
+                )
+                val labelColor by animateColorAsState(
+                    targetValue = if (active) FinBg else Color.White,
+                    animationSpec = if (reducedMotion) snap() else tween(200),
+                    label = "finance_chip_label_${filter.name}"
+                )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = containerColor,
+                    border = BorderStroke(width = 1.5.dp, color = borderColor),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable(role = Role.Button) { onSelect(filter) }
+                        .semantics { this.selected = active }
+                        .testTag("finance_period_chip_${filter.name.lowercase()}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        // Espaço do check sempre reservado: selecionar
+                        // não muda a largura do chip.
+                        Box(
+                            modifier = Modifier.size(16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (active) {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = FinBg,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = filter.label,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = labelColor,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+        // Fade nas duas bordas: o chip cortado dissolve no fundo da
+        // tela em vez de terminar seco, indicando que há mais períodos.
+        // Altura fixa igual à do chip: fillMaxHeight aqui mediria 0,
+        // pois o item da LazyColumn tem altura ilimitada (era o defeito
+        // do fade anterior, que nunca aparecia). Cada lado só surge
+        // quando dá para rolar para ele, para nunca cobrir o chip
+        // selecionado encostado no início/fim. Sem clickable nem
+        // pointerInput: o overlay não bloqueia o toque/rolagem.
+        val showStartFade by remember {
+            derivedStateOf {
+                listState.firstVisibleItemIndex > 0 ||
+                    listState.firstVisibleItemScrollOffset > 0
+            }
+        }
+        val showEndFade by remember {
+            derivedStateOf {
+                val info = listState.layoutInfo
+                val last = info.visibleItemsInfo.lastOrNull()
+                last != null && (last.index < info.totalItemsCount - 1 ||
+                    last.offset + last.size > info.viewportEndOffset)
+            }
+        }
+        if (showStartFade) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(24.dp)
+                    .height(48.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0f to FinBg,
+                                0.45f to FinBg.copy(alpha = 0.82f),
+                                1f to FinBg.copy(alpha = 0f)
+                            )
+                        )
+                    )
+                    .testTag("finance_period_chips_fade_start")
+            )
+        }
+        if (showEndFade) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(24.dp)
+                    .height(48.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            colorStops = arrayOf(
+                                0f to FinBg.copy(alpha = 0f),
+                                0.55f to FinBg.copy(alpha = 0.82f),
+                                1f to FinBg
+                            )
+                        )
+                    )
+                    .testTag("finance_period_chips_fade_end")
+            )
+        }
+    }
+}
+
+@Composable
+private fun FinanceDashboardEmpty(dashboard: FinanceDashboardSummary) {
+    FinanceCard(testTag = "finance_dashboard_empty_card") {
+        Text(
+            text = dashboard.periodLabel.uppercase(),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                letterSpacing = 0.8.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = FinTextSecondary
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Dashboard,
+                contentDescription = null,
+                tint = FinTextSecondary,
+                modifier = Modifier.size(22.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "Sem atividade neste período",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = Color.White
+                )
+                Text(
+                    text = "Nenhuma corrida, turno ou gasto registrado aqui. " +
+                        "Quando houver, o resumo aparece com os valores reais.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                    color = FinTextSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FinanceDashboardContent(dashboard: FinanceDashboardSummary) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FinanceDashboardHero(dashboard)
+
+        // Grade completa: 2 por linha, valor nunca cortado (quebra e cresce).
+        val tiles = listOf(
+            FinanceMetricTileData(
+                label = "Bruto",
+                value = RodaFormatters.brl(dashboard.grossRevenueBrl),
+                sub = "valor das plataformas"
+            ),
+            FinanceMetricTileData(
+                label = "Repasse",
+                value = RodaFormatters.brl(dashboard.netRideEarningsBrl),
+                sub = "líquido das plataformas"
+            ),
+            FinanceMetricTileData(
+                label = "Custos",
+                value = RodaFormatters.brl(dashboard.totalCostsBrl),
+                sub = "composição abaixo",
+                valueColor = FinAmber
+            ),
+            FinanceMetricTileData(
+                label = "Corridas",
+                value = dashboard.ridesCount.toString(),
+                sub = if (dashboard.ridesCount == 1) "corrida registrada" else "corridas registradas"
+            ),
+            FinanceMetricTileData(
+                label = "Km rodados",
+                value = RodaFormatters.km(dashboard.distanceKm),
+                sub = "distância do período"
+            ),
+            FinanceMetricTileData(
+                label = "Tempo ativo",
+                value = dashboard.tempoAtivoMillis?.let { financeActiveTime(it) } ?: "--",
+                sub = if (dashboard.tempoAtivoMillis == null) {
+                    "sem turno registrado"
+                } else {
+                    "turno sem pausas"
+                }
+            ),
+            FinanceMetricTileData(
+                label = "Lucro por hora",
+                value = dashboard.profitPerHourBrl?.let { "${RodaFormatters.brl(it)}/h" } ?: "--",
+                sub = if (dashboard.tempoAtivoMillis == null) {
+                    "sem turno registrado"
+                } else {
+                    "líquido real / tempo ativo"
+                },
+                valueColor = financeSignedColor(dashboard.profitPerHourBrl)
+            ),
+            FinanceMetricTileData(
+                label = "Lucro por km",
+                value = dashboard.profitPerKmBrl?.let { "${RodaFormatters.brl(it)}/km" } ?: "--",
+                sub = "líquido real / km",
+                valueColor = financeSignedColor(dashboard.profitPerKmBrl)
+            ),
+            FinanceMetricTileData(
+                label = "Lucro por corrida",
+                value = dashboard.profitPerRideBrl?.let { RodaFormatters.brl(it) } ?: "--",
+                sub = "líquido real / corridas",
+                valueColor = financeSignedColor(dashboard.profitPerRideBrl)
+            ),
+            FinanceMetricTileData(
+                label = "Corridas por dia",
+                value = financeDecimalPtBr(dashboard.ridesPerDay, 1),
+                sub = "média de ${dashboard.daysCount} dia(s)"
+            ),
+            FinanceMetricTileData(
+                label = "Lucro por dia",
+                value = RodaFormatters.brl(dashboard.profitPerDayBrl),
+                sub = "média de ${dashboard.daysCount} dia(s)",
+                valueColor = financeSignedColor(dashboard.profitPerDayBrl)
+            ),
+            FinanceMetricTileData(
+                label = "Variação",
+                value = dashboard.variationPercent?.let { financeSignedPercent(it) } ?: "--",
+                sub = "vs. ${dashboard.previousPeriodLabel}",
+                valueColor = financeSignedColor(dashboard.variationPercent)
+            )
+        )
+        tiles.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                pair.forEach { tile ->
+                    FinanceMetricTile(tile, Modifier.weight(1f).fillMaxHeight())
+                }
+                if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+
+        FinanceCostsBreakdown(dashboard)
+
+        Text(
+            text = "Abastecimento entra pelo custo por km, não como gasto de caixa do período.",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            color = FinTextSecondary
+        )
+    }
+}
+
+@Composable
+private fun FinanceDashboardHero(dashboard: FinanceDashboardSummary) {
+    FinanceCard(testTag = "finance_dashboard_hero_card", contentPadding = 14.dp, spacing = 6.dp) {
+        Text(
+            text = "LÍQUIDO REAL • ${dashboard.periodLabel.uppercase()}",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                letterSpacing = 0.8.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = FinTextSecondary
+        )
+        Text(
+            text = RodaFormatters.brl(dashboard.realNetProfitBrl),
+            style = MaterialTheme.typography.headlineMedium.copy(
+                fontSize = 30.sp,
+                fontWeight = FontWeight.ExtraBold
+            ),
+            color = financeSignedColor(dashboard.realNetProfitBrl)
+        )
+        val variation = dashboard.variationPercent
+        if (variation == null) {
+            Text(
+                text = "Sem base de comparação: ${dashboard.previousPeriodLabel} " +
+                    "não teve lucro positivo.",
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                color = FinTextSecondary
+            )
+        } else {
+            val positive = variation >= 0.0
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = if (positive) {
+                        Icons.Filled.TrendingUp
+                    } else {
+                        Icons.Filled.TrendingDown
+                    },
+                    contentDescription = if (positive) "Em alta" else "Em queda",
+                    tint = if (positive) FinGreen else FinRed,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "${financeSignedPercent(variation)} vs. ${dashboard.previousPeriodLabel}",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = if (positive) FinGreen else FinRed
+                )
+            }
+        }
+        if (dashboard.period == FinancePeriodFilter.HOJE) {
+            Text(
+                text = "Hoje ainda está em andamento; a comparação é com ontem inteiro.",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = FinTextSecondary
+            )
+        }
+    }
+}
+
+private data class FinanceMetricTileData(
+    val label: String,
+    val value: String,
+    val sub: String,
+    val valueColor: Color = Color.White
+)
+
+@Composable
+private fun FinanceMetricTile(tile: FinanceMetricTileData, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = FinCard,
+        border = BorderStroke(1.dp, FinBorder),
+        modifier = modifier.testTag("finance_metric_${tile.label.lowercase().replace(' ', '_')}")
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = tile.label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = FinTextSecondary
+            )
+            // Sem reticências: em 360dp/fonte ampliada o valor quebra e o
+            // card cresce, nunca corta número.
+            Text(
+                text = tile.value,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold
+                ),
+                color = tile.valueColor
+            )
+            Text(
+                text = tile.sub,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = FinTextSecondary
+            )
+        }
+    }
+}
+
+@Composable
+private fun FinanceCostsBreakdown(dashboard: FinanceDashboardSummary) {
+    FinanceCard(testTag = "finance_dashboard_costs_card", contentPadding = 14.dp, spacing = 8.dp) {
+        Text(
+            text = "COMPOSIÇÃO DOS CUSTOS",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 11.sp,
+                letterSpacing = 0.8.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = FinTextSecondary
+        )
+        FinanceCostRow("Variável por km", dashboard.variableCostsBrl)
+        FinanceCostRow("Fixo rateado", dashboard.fixedCostsBrl)
+        FinanceCostRow("Gastos extras", dashboard.extraExpensesBrl)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Total de custos",
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = Color.White,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = RodaFormatters.brl(dashboard.totalCostsBrl),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold
+                ),
+                color = FinAmber
+            )
+        }
+    }
+}
+
+@Composable
+private fun FinanceCostRow(label: String, valueBrl: Double) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+            color = FinTextSecondary,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = RodaFormatters.brl(valueBrl),
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = Color.White
+        )
+    }
+}
+
+private fun financeSignedColor(value: Double?): Color = when {
+    value == null -> FinTextSecondary
+    value > 0.0 -> FinGreen
+    value < 0.0 -> FinRed
+    else -> Color.White
+}
+
+private fun financeSignedPercent(value: Double): String =
+    String.format(Locale("pt", "BR"), "%+.1f%%", value)
+
+private fun financeDecimalPtBr(value: Double, digits: Int): String =
+    String.format(Locale("pt", "BR"), "%.${digits}f", value)
+
+private fun financeActiveTime(millis: Long): String {
+    val totalMinutes = (millis / 60_000L).toInt()
+    val hours = totalMinutes / 60
+    val minutes = totalMinutes % 60
+    return if (hours > 0) {
+        "${hours}h ${minutes.toString().padStart(2, '0')}min"
+    } else {
+        "${minutes}min"
     }
 }
 

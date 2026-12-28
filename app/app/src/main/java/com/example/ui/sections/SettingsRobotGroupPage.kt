@@ -43,6 +43,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,8 +66,10 @@ import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RobotConfig
 import com.example.domain.rides.RobotPlatformFilter
+import com.example.domain.rides.RobotProfiles
 import com.example.domain.rides.SemaphoreGrade
 import com.example.service.SystemPermissionsSnapshot
+import com.example.ui.components.PlatformMonogramTile
 import com.example.ui.components.RobotHardLockBanner
 import com.example.ui.components.neighborhoodRiskColor
 import com.example.ui.theme.AlertAmber
@@ -83,11 +86,10 @@ import com.example.ui.theme.TextSecondary
 import java.text.Normalizer
 
 /**
- * Grupo 4 · Robô de aceitação (Fases D+E): estado geral, chave geral,
- * plataformas, Robô 1/2, regra por plataforma, bairros e log numa
- * rolagem só, sem abas e sem botão Salvar (autosave imediato/debounce).
- * O cartão decorativo "Filtro de aceite" e os rascunhos legados sumiram:
- * a nota mínima mora em cada robô e na regra por plataforma.
+ * Grupo 4 · Robô de aceitação: estado geral, chave geral, plataformas,
+ * perfis de robô (editor oficial, múltiplos perfis), regra global por
+ * plataforma, bairros e log numa rolagem só, sem abas e sem botão Salvar
+ * (autosave imediato/debounce). Basta um perfil aprovar (OR).
  * Cabeçalho e voltar são da casca ([SettingsScreen]).
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -107,30 +109,47 @@ internal fun SettingsRobotGroupPage(
     var showAccessibilityDialog by rememberSaveable { mutableStateOf(false) }
     var bubbleWarning by rememberSaveable { mutableStateOf(false) }
 
-    val robots = remember(config.robots) {
-        val defaults = listOf(
-            RobotConfig.shortRidesDefault(),
-            RobotConfig.longRidesDefault()
-        )
-        defaults.mapIndexed { index, default ->
-            config.robots.firstOrNull { it.id == default.id }
-                ?: config.robots.getOrNull(index)
-                ?: default
-        }
+    // Lista real de perfis salvos, sem reconstrução fixa: o que está
+    // gravado é o que aparece (inclusive nenhum perfil).
+    val robots = config.robots
+    var expandedRobotId by rememberSaveable {
+        mutableStateOf(RobotEditorFocus.consume())
+    }
+    var pendingDeleteRobot by remember { mutableStateOf<RobotConfig?>(null) }
+
+    // A aba Robô pode pedir para abrir um perfil recém-criado/editado.
+    LaunchedEffect(Unit) {
+        RobotEditorFocus.consume()?.let { expandedRobotId = it }
     }
 
     fun updateRobot(robotId: String, transform: (RobotConfig) -> RobotConfig) {
         onUpdateOverlayConfig { current ->
-            val currentRobots = if (current.robots.any { it.id == robotId }) {
-                current.robots
-            } else {
-                robots
-            }
+            current.copy(robots = RobotProfiles.update(current.robots, robotId, transform))
+        }
+    }
+
+    fun addRobot() {
+        val profile = RobotProfiles.newProfile(robots) ?: return
+        expandedRobotId = profile.id
+        onUpdateOverlayConfig { current ->
+            current.copy(robots = RobotProfiles.add(current.robots, profile))
+        }
+    }
+
+    fun duplicateRobot(source: RobotConfig) {
+        val copy = RobotProfiles.duplicatedProfile(robots, source.id) ?: return
+        expandedRobotId = copy.id
+        onUpdateOverlayConfig { current ->
             current.copy(
-                robots = currentRobots.map { robot ->
-                    if (robot.id == robotId) transform(robot) else robot
-                }
+                robots = RobotProfiles.insertAfter(current.robots, source.id, copy)
             )
+        }
+    }
+
+    fun deleteRobot(robot: RobotConfig) {
+        if (expandedRobotId == robot.id) expandedRobotId = null
+        onUpdateOverlayConfig { current ->
+            current.copy(robots = RobotProfiles.remove(current.robots, robot.id))
         }
     }
 
@@ -187,24 +206,30 @@ internal fun SettingsRobotGroupPage(
                 }
             )
             RobotLockRow(
-                label = "Pelo menos um robô ligado",
+                label = "Pelo menos um perfil ligado",
                 ok = anyRobotOn,
                 okText = robots.firstOrNull { it.enabled }
-                    ?.let { robot ->
-                        val number = robots.indexOf(robot) + 1
-                        "Robô $number ligado"
-                    } ?: "OK",
-                missingText = "Nenhum robô ligado",
-                actionLabel = "Ligar o Robô 1",
+                    ?.let { robot -> "${robot.name} ligado" } ?: "OK",
+                missingText = if (robots.isEmpty()) {
+                    "Nenhum perfil criado"
+                } else {
+                    "Nenhum perfil ligado"
+                },
+                actionLabel = robots.firstOrNull()
+                    ?.let { first -> "Ligar ${first.name}" }
+                    ?: "Criar perfil",
                 onAction = {
-                    robots.firstOrNull()?.let { first ->
+                    val first = robots.firstOrNull()
+                    if (first != null) {
                         updateRobot(first.id) { it.copy(enabled = true) }
+                    } else {
+                        addRobot()
                     }
                 }
             )
             Text(
                 "O robô aceita quando todas as linhas acima estiverem OK e a " +
-                    "corrida passar nos limites do robô. Hoje: " +
+                    "corrida passar nos limites de pelo menos um perfil. Hoje: " +
                     "${uiState.robotRuntime.totalOffersSeenToday} ofertas vistas, " +
                     "${uiState.robotRuntime.totalAutoAcceptedToday} aceitas sozinho, " +
                     "${uiState.robotRuntime.totalBlockedByGatesToday} barradas.",
@@ -298,8 +323,16 @@ internal fun SettingsRobotGroupPage(
                                     .size(28.dp)
                                     .clip(RoundedCornerShape(8.dp))
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
+                        } else {
+                            // Sem logo do painel: monograma compartilhado
+                            // único (mesmo de Corridas/Robô).
+                            PlatformMonogramTile(
+                                platform = spec.platform,
+                                size = 28.dp,
+                                dimmed = !monitored
+                            )
                         }
+                        Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 spec.name,
@@ -359,24 +392,111 @@ internal fun SettingsRobotGroupPage(
             )
         }
 
-        // 4.5/4.6 Robô 1 e Robô 2 expansíveis.
-        Text(
-            "Basta um robô aprovar para aceitar. Os dois desligados = " +
-                "nada é aceito sozinho.",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextMuted
-        )
-        robots.forEachIndexed { index, robot ->
+        // 4.5 Perfis de robô: editor oficial da lista real.
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                "PERFIS DO ROBÔ (${robots.size}/${RobotProfiles.MAX_PROFILES})",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold
+                ),
+                color = TextSecondary
+            )
+            Text(
+                "Basta um perfil aprovar (OR) para aceitar. Todos " +
+                    "desligados = nada é aceito sozinho. Perfil com " +
+                    "plataforma vinculada só vale nela e ignora a regra " +
+                    "global daquela plataforma; perfil sem vínculo vale " +
+                    "para todas e continua sujeito à regra global.",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted
+            )
+        }
+        if (robots.isEmpty()) {
+            SettingsSectionCard(
+                modifier = Modifier.testTag("settings_robot_profiles_empty")
+            ) {
+                Text(
+                    "Nenhum perfil de robô ainda.",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = TextPrimary
+                )
+                Text(
+                    "Crie um perfil para o robô avaliar ofertas. Ele nasce " +
+                        "desligado, valendo para todas as plataformas e sem " +
+                        "limite de distância da viagem.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextMuted
+                )
+                Button(
+                    onClick = { addRobot() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("robot_profile_new_empty"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = RodaYellow,
+                        contentColor = MidnightBg
+                    )
+                ) {
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = null,
+                        tint = MidnightBg,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Novo Robô", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        robots.forEach { robot ->
             RobotRuleEditor(
-                title = if (index == 0) {
-                    "Robô 1 — Corridas curtas"
-                } else {
-                    "Robô 2 — Corridas longas"
-                },
                 robot = robot,
+                expanded = expandedRobotId == robot.id,
+                onExpandedChange = { expand ->
+                    expandedRobotId = if (expand) robot.id else null
+                },
                 onRobotChange = { transform -> updateRobot(robot.id, transform) },
+                onDuplicate = { duplicateRobot(robot) },
+                onDelete = { pendingDeleteRobot = robot },
+                canDuplicate = RobotProfiles.canAdd(robots),
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+        if (robots.isNotEmpty()) {
+            Button(
+                onClick = { addRobot() },
+                enabled = RobotProfiles.canAdd(robots),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("robot_profile_new"),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = RodaYellow,
+                    contentColor = MidnightBg
+                )
+            ) {
+                Icon(
+                    Icons.Filled.Add,
+                    contentDescription = null,
+                    tint = MidnightBg,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Novo Robô", fontWeight = FontWeight.Bold)
+            }
+            if (!RobotProfiles.canAdd(robots)) {
+                Text(
+                    "Limite de ${RobotProfiles.MAX_PROFILES} perfis atingido. " +
+                        "Exclua um perfil para criar outro.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+            }
         }
 
         // 4.7 Regra por plataforma (recolhida).
@@ -394,6 +514,17 @@ internal fun SettingsRobotGroupPage(
 
         // 4.9 Log do robô (recolhido, com filtro).
         RobotLogSection(events = uiState.robotRuntime.captureEvents)
+    }
+
+    pendingDeleteRobot?.let { robot ->
+        RobotProfileDeleteDialog(
+            robot = robot,
+            onDismiss = { pendingDeleteRobot = null },
+            onConfirm = {
+                deleteRobot(robot)
+                pendingDeleteRobot = null
+            }
+        )
     }
 
     if (showAccessibilityDialog) {
@@ -517,8 +648,8 @@ private fun PlatformRuleSection(
     }
 
     SettingsExpandableSection(
-        title = "Regra por plataforma (opcional)",
-        subtitle = "Substitui os limites dos robôs só nesta plataforma",
+        title = "Regra global por plataforma (opcional)",
+        subtitle = "Vale só para perfis sem vínculo com a plataforma",
         expanded = expanded,
         onToggle = { expanded = it },
         modifier = Modifier.testTag("settings_robot_platform_rules_card"),
@@ -549,9 +680,10 @@ private fun PlatformRuleSection(
             }
         }
         CostToggleRow(
-            title = "Regra própria para $selectedName",
-            subtitle = "Substitui R$/km, lucro, embarque e nota mínima dos " +
-                "robôs só nesta plataforma.",
+            title = "Regra global para $selectedName",
+            subtitle = "Substitui R$/km, lucro, embarque e nota mínima só " +
+                "dos perfis sem vínculo. Perfil vinculado a $selectedName " +
+                "ignora esta regra e usa as regras dele.",
             checked = filter.enabled,
             onCheckedChange = { enabled -> updateFilter { it.copy(enabled = enabled) } },
             modifier = Modifier.testTag("robot_platform_filter_enabled")

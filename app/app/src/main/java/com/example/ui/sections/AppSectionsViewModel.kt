@@ -36,6 +36,9 @@ import com.example.data.repository.DriverOperationsRepository
 import com.example.data.repository.OperationFeedback
 import com.example.domain.financial.DriverHeatmapAnalyticsEngine
 import com.example.domain.financial.DriverHeatmapReport
+import com.example.domain.financial.FinanceDashboardAggregator
+import com.example.domain.financial.FinanceDashboardSummary
+import com.example.domain.financial.FinancePeriodFilter
 import com.example.domain.financial.HeatmapMetricMode
 import com.example.domain.financial.HeatmapPeriodFilter
 import com.example.domain.financial.MonthCalendarReport
@@ -127,7 +130,10 @@ data class SectionsUiState(
     val isOnline: Boolean = true,
     val isSyncingMural: Boolean = false,
     val feedbackMessage: String? = null,
-    val feedbackIsError: Boolean = false
+    val feedbackIsError: Boolean = false,
+    /** Filtro e resumo do dashboard financeiro (sub-aba Resumo). */
+    val financePeriod: FinancePeriodFilter = FinancePeriodFilter.HOJE,
+    val financeDashboard: FinanceDashboardSummary? = null
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -163,6 +169,7 @@ class AppSectionsViewModel(
     }
 
     private val _selectedPeriod = MutableStateFlow(MetricsPeriod.DAILY)
+    private val _financePeriod = MutableStateFlow(FinancePeriodFilter.HOJE)
     private val _showRealMetricsMode = MutableStateFlow(true)
     private val _calendarMonthOffset = MutableStateFlow(0)
     private val _selectedCalendarDay = MutableStateFlow(
@@ -194,6 +201,8 @@ class AppSectionsViewModel(
     }
 
     private val calendarEngine = PerformanceCalendarEngine(operationsRepository.financialEngine)
+    private val financeDashboardAggregator =
+        FinanceDashboardAggregator(operationsRepository.financialEngine)
     private val heatmapEngine = DriverHeatmapAnalyticsEngine()
     private var cachedFuelings: List<FuelingEntity> = emptyList()
 
@@ -242,7 +251,8 @@ class AppSectionsViewModel(
                 _latestDetectedOutcome,
                 _feedback,
                 _calendarMonthOffset,
-                _selectedCalendarDay
+                _selectedCalendarDay,
+                _financePeriod
             ) { values ->
                 PrefsBundle(
                     httpsUrl = values[0] as String,
@@ -253,7 +263,8 @@ class AppSectionsViewModel(
                     detectedOutcome = values[5] as DetectedOfferOutcome?,
                     feedback = @Suppress("UNCHECKED_CAST") (values[6] as Pair<String, Boolean>?),
                     calendarMonthOffset = values[7] as Int,
-                    selectedCalendarDay = values[8] as Int
+                    selectedCalendarDay = values[8] as Int,
+                    financePeriod = values[9] as FinancePeriodFilter
                 )
             }
 
@@ -310,6 +321,17 @@ class AppSectionsViewModel(
                     costConfig = base.config,
                     nowMillis = now,
                     expenses = periodExpenses
+                )
+
+                val financeDashboard = financeDashboardAggregator.aggregate(
+                    period = prefs.financePeriod,
+                    rides = registeredRides,
+                    journeys = base.journeys,
+                    fuelings = base.fuelings,
+                    vehicleProfile = base.vehicleProfile,
+                    costConfig = base.config,
+                    expenses = maint.expenses,
+                    nowMillis = now
                 )
 
                 val monthlyAnalytics = operationsRepository.monthlyGoalEngine.calculate(
@@ -418,7 +440,9 @@ class AppSectionsViewModel(
                     isOnline = prefs.isOnline,
                     isSyncingMural = prefs.syncingMural,
                     feedbackMessage = prefs.feedback?.first,
-                    feedbackIsError = prefs.feedback?.second ?: false
+                    feedbackIsError = prefs.feedback?.second ?: false,
+                    financePeriod = prefs.financePeriod,
+                    financeDashboard = financeDashboard
                 )
             }
         }
@@ -456,7 +480,8 @@ class AppSectionsViewModel(
         val detectedOutcome: DetectedOfferOutcome?,
         val feedback: Pair<String, Boolean>?,
         val calendarMonthOffset: Int,
-        val selectedCalendarDay: Int
+        val selectedCalendarDay: Int,
+        val financePeriod: FinancePeriodFilter
     )
 
     private data class AnalyticsUiBundle(
@@ -517,6 +542,10 @@ class AppSectionsViewModel(
 
     fun selectPeriod(period: MetricsPeriod) {
         _selectedPeriod.value = period
+    }
+
+    fun selectFinancePeriod(filter: FinancePeriodFilter) {
+        _financePeriod.value = filter
     }
 
     fun toggleRealMetricsMode(real: Boolean) {
@@ -1312,8 +1341,13 @@ class AppSectionsViewModel(
                 _feedback.value = "Bloqueada pelo filtro anti-falso-positivo: ${gated.reason}" to true
             }
             is OfferGateResult.Allowed -> {
-                val parsed = gated.offer
-                val spec = PlatformCatalog.forPackage(sourcePackage) ?: PlatformCatalog.forPlatform(parsed.platform)
+                val spec = PlatformCatalog.forPackage(sourcePackage)
+                    ?: PlatformCatalog.forPlatform(gated.offer.platform)
+                // Carimba a plataforma do catálogo (spec.id), igual ao
+                // serviço de acessibilidade: perfis de robô vinculados só
+                // avaliam ofertas da própria plataforma. Sem spec, o motor
+                // usa o fallback canônico a partir de offer.platform.
+                val parsed = spec?.let { gated.offer.copy(platformId = it.id) } ?: gated.offer
                 viewModelScope.launch {
                     val config = uiState.value.overlayRobotConfig
                     if (spec != null && !config.isPlatformMonitored(spec.id)) {

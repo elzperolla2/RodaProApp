@@ -1,5 +1,7 @@
 package com.example.ui.home
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,10 +24,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.QuickActionIconBadge
 import com.example.ui.components.RodaNorteCard
-import com.example.ui.theme.BorderNavy
 import com.example.ui.theme.CardNavyElevated
 import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.ProfitGreen
@@ -193,6 +196,75 @@ fun HomeFirstStepsCard(
                     text = next.actionLabel,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Variante compacta de 1 linha (48dp) para a Início sem rolagem: mostra o
+ * progresso e o próximo passo; tocar abre a folha com o checklist completo
+ * ([HomeFirstStepsCard]) e o X oculta de vez (mesma preferência de antes).
+ * Nenhuma função se perde e a barra não empurra o restante da tela.
+ */
+@Composable
+fun HomeFirstStepsCompactBar(
+    steps: List<FirstStepItem>,
+    onOpenChecklist: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (steps.isEmpty()) return
+    val doneCount = steps.count { it.done }
+    if (doneCount >= steps.size) return
+    val next = steps.firstOrNull { !it.done } ?: return
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onOpenChecklist() }
+            .testTag("home_first_steps_bar"),
+        shape = RoundedCornerShape(14.dp),
+        color = CardNavyElevated,
+        border = BorderStroke(
+            1.dp,
+            RodaYellow.copy(alpha = 0.35f)
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Flag,
+                contentDescription = null,
+                tint = RodaYellow,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = "Primeiros passos: $doneCount de ${steps.size} • ${next.title}",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                ),
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Ocultar primeiros passos",
+                    tint = TextMuted,
+                    modifier = Modifier.size(17.dp)
                 )
             }
         }

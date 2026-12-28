@@ -48,6 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -299,12 +301,14 @@ fun PerformanceCalendarGridCard(
                 rows.forEach { week ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        // Espaço menor entre células: mais largura para o
+                        // valor do dia em 11sp não cortar em 360dp.
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         for (col in 0 until 7) {
                             val daySummary = week.getOrNull(col)
                             if (daySummary == null) {
-                                Spacer(modifier = Modifier.weight(1f).height(52.dp))
+                                Spacer(modifier = Modifier.weight(1f).height(58.dp))
                             } else {
                                 CalendarDayCell(
                                     day = daySummary,
@@ -367,7 +371,7 @@ fun CalendarDayQuickNavBar(
             border = BorderStroke(1.dp, BorderNavy)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier.height(48.dp).padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -398,7 +402,7 @@ fun CalendarDayQuickNavBar(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                modifier = Modifier.height(48.dp).padding(horizontal = 6.dp)
             ) {
                 Text(
                     text = "Ontem",
@@ -421,7 +425,7 @@ fun CalendarDayQuickNavBar(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp)
+                modifier = Modifier.height(48.dp).padding(horizontal = 6.dp)
             ) {
                 Text(
                     text = "Hoje",
@@ -443,7 +447,7 @@ fun CalendarDayQuickNavBar(
             border = BorderStroke(1.dp, BorderNavy)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier.height(48.dp).padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -499,7 +503,9 @@ private fun CalendarDayCell(
         selected -> RodaPurple.copy(alpha = 0.25f)
         day.status == CalendarDayStatus.GOAL_MET -> ProfitGreenContainer.copy(alpha = 0.55f)
         day.status == CalendarDayStatus.PARTIAL -> AlertAmberContainer.copy(alpha = 0.5f)
-        day.status == CalendarDayStatus.NEGATIVE -> AlertRedContainer.copy(alpha = 0.5f)
+        // Alpha menor no vermelho: o valor AlertRed sobre o fundo precisa
+        // ficar >= 4,5:1 (com 0,5 media 4,48:1).
+        day.status == CalendarDayStatus.NEGATIVE -> AlertRedContainer.copy(alpha = 0.35f)
         else -> MidnightBg.copy(alpha = 0.6f)
     }
     val borderColor = when {
@@ -511,19 +517,22 @@ private fun CalendarDayCell(
 
     Surface(
         modifier = modifier
-            .height(54.dp)
+            .height(58.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = !day.isFuture) { onClick() }
+            .semantics(mergeDescendants = true) {
+                contentDescription = calendarDayContentDescription(day, selected)
+            }
             .testTag("calendar_day_${day.dayOfMonth}"),
         shape = RoundedCornerShape(12.dp),
         color = when {
-            day.isFuture -> Color(0xFF0E1230)
-            day.status == CalendarDayStatus.NONE -> Color(0xFF15193E)
+            day.isFuture -> MidnightBg
+            day.status == CalendarDayStatus.NONE -> CardNavyElevated
             else -> cellBg
         },
         border = BorderStroke(
             width = if (selected) 1.5.dp else 1.dp,
-            color = if (day.status == CalendarDayStatus.NONE && !selected) Color(0xFF282E5C) else borderColor
+            color = if (day.status == CalendarDayStatus.NONE && !selected) BorderNavy else borderColor
         )
     ) {
         Column(
@@ -541,7 +550,7 @@ private fun CalendarDayCell(
                         fontWeight = if (selected || day.isToday) FontWeight.ExtraBold else FontWeight.Bold
                     ),
                     color = when {
-                        day.isFuture -> TextSecondary.copy(alpha = 0.65f)
+                        day.isFuture -> TextSecondary.copy(alpha = 0.85f)
                         selected -> RodaYellow
                         day.isToday -> TextPrimary
                         day.status == CalendarDayStatus.NONE -> TextPrimary.copy(alpha = 0.92f)
@@ -562,18 +571,20 @@ private fun CalendarDayCell(
                 Text(
                     text = compactBrl(day.selectedMetricValueBrl),
                     style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     ),
-                    color = statusColor,
+                    // Selecionado: branco (>= 12:1 sobre o fundo de seleção);
+                    // o status continua no ponto, na borda e no fundo.
+                    color = if (selected) TextPrimary else statusColor,
                     maxLines = 1,
-                    overflow = TextOverflow.Clip
+                    softWrap = false
                 )
             } else {
                 Text(
                     text = "·",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary.copy(alpha = 0.55f)
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                    color = TextMuted
                 )
             }
         }
@@ -986,6 +997,23 @@ private fun CalendarRideMiniRow(ride: RideEntity) {
             }
         }
     }
+}
+
+private fun calendarDayContentDescription(day: CalendarDaySummary, selected: Boolean): String {
+    val statusLabel = when (day.status) {
+        CalendarDayStatus.GOAL_MET -> "meta batida"
+        CalendarDayStatus.PARTIAL -> "parcial"
+        CalendarDayStatus.NEGATIVE -> "negativo"
+        CalendarDayStatus.NONE -> "sem registros"
+    }
+    val valueLabel = if (day.ridesCount > 0 || day.distanceKm > 0.0) {
+        ", valor do dia ${RodaFormatters.brl(day.selectedMetricValueBrl)}"
+    } else {
+        ""
+    }
+    val selectedLabel = if (selected) ", selecionado" else ""
+    val todayLabel = if (day.isToday) ", hoje" else ""
+    return "Dia ${day.dayOfMonth}, $statusLabel$valueLabel$todayLabel$selectedLabel"
 }
 
 private fun compactBrl(value: Double): String {

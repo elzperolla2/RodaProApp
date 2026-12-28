@@ -450,7 +450,16 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 if (lenient != null && looksLikeOffer) {
                     perf.detectAt = System.currentTimeMillis()
                     container.printUploadQueue.markP0Busy()
-                    recordAndShowLenientOffer(spec, lenient, duringRide, container, runtime, perf)
+                    // Carimba a plataforma do catálogo: o motor usa o id
+                    // para decidir quais perfis de robô valem nesta oferta.
+                    recordAndShowLenientOffer(
+                        spec,
+                        lenient.copy(platformId = spec.id),
+                        duringRide,
+                        container,
+                        runtime,
+                        perf
+                    )
                     return
                 }
                 if (!looksLikeOffer) {
@@ -494,7 +503,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             }
 
             is OfferGateResult.Allowed -> {
-                val offer = gated.offer
+                // Carimba a plataforma do catálogo (spec.id): perfis de
+                // robô vinculados só avaliam ofertas da própria plataforma.
+                val offer = gated.offer.copy(platformId = spec.id)
                 perf.detectAt = System.currentTimeMillis()
                 // Todo card de plataforma mostra a perna de embarque. Se ela não
                 // veio, o card ainda está montando: relê antes de exibir/

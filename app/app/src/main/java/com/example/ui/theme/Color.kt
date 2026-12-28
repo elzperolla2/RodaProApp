@@ -35,3 +35,15 @@ val AlertRedContainer = Color(0xFF3B1520)
 val TextPrimary = Color(0xFFFFFFFF)
 val TextSecondary = Color(0xFFCBD5E1)
 val TextMuted = Color(0xFF94A3B8)
+
+// Cockpit da Início (gauge de lucro/km) e acentos já usados na tela.
+// Nomes reutilizáveis; nenhum hex novo solto nos composables da Início.
+val GaugeOrange = Color(0xFFFF7A1A)
+val GaugeCyan = Color(0xFF22D3EE)
+val GaugeNeonGreen = Color(0xFF2EE66B)
+val SkyAccent = Color(0xFF38BDF8)
+val SkyAccentLight = Color(0xFF93C5FD)
+val RoseAccent = Color(0xFFFF6B81)
+val RoseAccentLight = Color(0xFFFF8A9B)
+val CockpitGradientStart = Color(0xFF191E48)
+val WeatherGradientStart = Color(0xFF0E1D3D)

@@ -10,15 +10,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,7 +30,7 @@ import androidx.compose.material.icons.filled.EvStation
 import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -42,41 +44,53 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.IconButton
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.core.location.DriverLocationHelper
-import com.example.core.location.LiveGpsTelemetry
 import com.example.data.local.ExpenseCategory
 import com.example.data.local.JourneyEntity
 import com.example.data.local.JourneyStatus
 import com.example.data.local.VehiclePropulsionType
 import com.example.service.RodaNorteLocationService
 import com.example.service.SystemPermissionsHelper
-import com.example.ui.components.QuickActionIconBadge
+import com.example.ui.components.AutoShrinkText
 import com.example.ui.components.RodaFormatters
-import com.example.ui.components.RodaNorteCard
+import com.example.ui.components.rememberReducedMotion
 import com.example.domain.maintenance.MaintenanceSummary
 import com.example.ui.sections.RadarUiState
 import com.example.ui.theme.AlertAmber
@@ -93,7 +107,7 @@ import com.example.ui.theme.RodaPurpleBorder
 import com.example.ui.theme.RodaYellow
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.ProfitGreenContainer
 import kotlinx.coroutines.delay
 import java.util.Calendar
 
@@ -356,202 +370,231 @@ fun HomeScreen(
         )
     )
 
-    val needsScroll = !firstStepsDismissed ||
-        (uiState.robotRuntime.isHardLocked && uiState.driver?.robotEnabled != false)
+    // ------------------------------------------------------------------
+    // Início SEM rolagem (regra dura): coluna fixa que cabe em 411x891 com
+    // e sem banner Hard-Lock. Orçamento com banner (~733dp): cabeçalho 48,
+    // banner 60, Cockpit ~248, Turno ~135, ações 48, clima 48,
+    // atalhos 66, clima 72, Pausar/Encerrar 48, respiros de 6dp. O espaço que sobra
+    // (sem banner / sem turno) vai para o espaçador flexível antes dos
+    // botões ancorados no rodapé, acima da navegação.
+    //
+    // Blocos condicionais sem empurrar a tela:
+    // - Primeiros passos: barra compacta de 48dp; checklist completo abre
+    //   em folha (HomeFirstStepsCard), X oculta de vez.
+    // - Pausa automática GPS: barra compacta de 48dp com Retomar.
+    // - Gastos do dia: fundidos no tile "+ Gasto" das ações rápidas.
+    // - Último abastecimento: terceiro tile na linha Manutenção/Financeiro.
+    // Degradação por prioridade (fonte ampliada, altura curta ou barras
+    // condicionais): somem períodos/subtítulos do clima, subtítulos dos
+    // atalhos e do Turno, temperatura do cabeçalho; gauge encolhe. Com
+    // primeiros passos + pausa GPS juntos, o clima sai (segue acessível
+    // pelo Radar na navegação). Valor nunca é cortado nem rola.
+    // ------------------------------------------------------------------
+    val showHardLockBanner = uiState.robotRuntime.isHardLocked &&
+        uiState.driver?.robotEnabled != false
+    val showFirstStepsBar = !firstStepsDismissed &&
+        firstSteps.any { !it.done }
+    val showGpsPauseBar = uiState.gpsAutoPaused
+    val fontScale = LocalDensity.current.fontScale
+    val reducedMotion = rememberReducedMotion()
 
-    val showJourneyBottomBar = uiState.journeyStatus == JourneyStatus.ACTIVE || uiState.journeyStatus == JourneyStatus.PAUSED
+    // ÚNICO infiniteTransition da tela: pulso de 1600ms (800 ida + 800
+    // volta) compartilhado entre ponto do cabeçalho, glow do gauge e ponto
+    // do Ritmo. Só existe com turno vivo e sem redução de movimento; fora
+    // disso o valor é constante e nada pulsa.
+    val animatePulse = uiState.journeyStatus == JourneyStatus.ACTIVE && !reducedMotion
+    val pulse: State<Float> = if (animatePulse) {
+        val transition = rememberInfiniteTransition(label = "home_pulse")
+        transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "home_pulse_alpha"
+        )
+    } else {
+        remember { mutableFloatStateOf(1f) }
+    }
 
-    Box(
+    var showFirstStepsSheet by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MidnightBg)
     ) {
+        val compact = fontScale > 1.15f || maxHeight < 810.dp ||
+            (showHardLockBanner && (showFirstStepsBar || showGpsPauseBar)) ||
+            (showFirstStepsBar && showGpsPauseBar)
+        val hideWeather = showFirstStepsBar && showGpsPauseBar
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = if (showJourneyBottomBar) 120.dp else 88.dp)
-                .then(if (needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
                 .testTag("home_column"),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-        // 1. Cabeçalho limpo sem "RodaNorte" e sem "Pronto"
-        HomeHeader(
-            driverName = uiState.driver?.fullName ?: "Motorista",
-            cityLabel = buildString {
-                append(uiState.driver?.city?.takeIf { it.isNotBlank() } ?: radarState.activeCity)
-                radarState.weather?.let { weather ->
-                    append(" • ")
-                    append(weather.currentTempC.toInt())
-                    append("°C")
-                }
-            },
-            journeyStatus = uiState.journeyStatus,
-            unreadNotifications = uiState.unreadNotificationsCount,
-            onSettingsClick = onNavigateToSettings,
-            // Sino abre o Mural direto (destino único de avisos).
-            onNotificationsClick = {
-                onMarkNotificationsRead()
-                onNavigateToMural()
-            }
-        )
-
-        if (uiState.robotRuntime.isHardLocked && uiState.driver?.robotEnabled != false) {
-            com.example.ui.components.RobotHardLockBanner(
-                runtime = uiState.robotRuntime,
-                onUnlockClick = onUnlockRobot
-            )
-        }
-
-        if (!firstStepsDismissed) {
-            HomeFirstStepsCard(
-                steps = firstSteps,
-                onDismiss = {
-                    firstStepsDismissed = true
-                    firstStepsPrefs.edit().putBoolean("first_steps_dismissed", true).apply()
-                }
-            )
-        }
-
-        // Banner de pausa automática por inatividade GPS.
-        if (uiState.gpsAutoPaused) {
-            GpsAutoPauseBanner(
-                stoppedMinutes = uiState.gpsInactivityMinutes,
-                onResumeClick = onResumeJourney
-            )
-        }
-
-        // 2. Painel Financeiro Hero com Estatísticas Extras e Gráfico de Meta Aprimorado
-        HeroTodayPanelCard(
-            uiState = uiState,
-            totalTodayWorkedMs = totalTodayWorkedMs,
-            onOpenMetrics = onNavigateToMetrics,
-            onEditGoalClick = onNavigateToGoals,
-            onCostPerKmClick = onNavigateToCarCosts
-        )
-
-        // 3. Controle de Turno, Timer ao Vivo & Monitor Dual de KM
-        JourneyControlCard(
-            status = uiState.journeyStatus,
-            openJourney = uiState.currentOpenJourney,
-            activeElapsedMillis = openJourneyActiveMs,
-            gpsTrackingEnabled = uiState.useGpsJourneyTracking,
-            gpsPermissionGranted = hasLocationPermission,
-            isLocationProviderEnabled = isLocationProviderEnabled,
-            liveGpsTelemetry = uiState.liveGpsTelemetry,
-            onRequestGpsPermission = ::requestLocationPermissionsSafely,
-            onOpenLocationSettings = { SystemPermissionsHelper.openLocationSettings(context) },
-            onStartClick = { showStartJourneyDialog = true },
-            onPauseClick = {
-                RodaNorteLocationService.stop(context, resetCounters = false)
-                onPauseJourney()
-            },
-            onResumeClick = {
-                onResumeJourney()
-                if (uiState.useGpsJourneyTracking && hasLocationPermission && isLocationProviderEnabled) {
-                    RodaNorteLocationService.start(context)
-                }
-            },
-            onFinishClick = { showFinishJourneyDialog = true },
-            onUpdateManualKmClick = { showManualOdoDialog = true },
-            onHistoryClick = { showJourneyHistorySheet = true }
-        )
-
-        // 4. Ações Rápidas (Gastos | Corridas | Métricas)
-        QuickActionsStrip(
-            isEv = uiState.vehicleProfile?.propulsionType == VehiclePropulsionType.ELECTRIC.name,
-            onFuelClick = { showFuelingDialog = true },
-            onExpenseClick = { showExpenseDialog = true },
-            onRidesClick = onNavigateToRides,
-            onMetricsClick = onNavigateToMetrics
-        )
-
-        // 4b. Radar de clima e demanda por cidade
-        HomeWeatherMiniCard(
-            radarState = radarState,
-            onOpenRadar = onNavigateToRadar
-        )
-
-        // 4c. Manutenção e Financeiro com caminho direto no celular
-        // (não estão na barra inferior).
-        HomeMaintenanceFinanceRow(
-            maintenanceSummary = maintenanceSummary,
-            onOpenMaintenance = onNavigateToMaintenance,
-            onOpenFinance = onNavigateToFinance
-        )
-
-        // 5. Gastos extras do dia (só mostra quando há lançamento)
-        uiState.todayExpenses.takeIf { it.isNotEmpty() }?.let { expenses ->
-            val total = expenses.sumOf { it.amountBrl }
-            DailyExpensesSummaryCard(
-                todayExpensesCount = expenses.size,
-                todayExpensesTotalBrl = total,
-                latestExpenseDescription = expenses.lastOrNull()?.description,
-                onAddExpenseClick = { showExpenseDialog = true },
-                onViewAllClick = { showExpenseDialog = true }
-            )
-        }
-
-        // 6. Último abastecimento/recarga em uma linha compacta (toque abre o histórico)
-        uiState.latestFueling?.let { latest ->
-            val unitSuffix = if (latest.isElectricCharge) "/kWh" else "/L"
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { showFuelingHistorySheet = true }
-                    .testTag("home_latest_fueling_pill"),
-                shape = RoundedCornerShape(14.dp),
-                color = CardNavy.copy(alpha = 0.72f),
-                border = BorderStroke(1.dp, BorderNavy)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = if (latest.isElectricCharge) Icons.Filled.EvStation else Icons.Filled.LocalGasStation,
-                            contentDescription = null,
-                            tint = if (latest.isElectricCharge) ProfitGreen else RodaYellow,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "Último: ${latest.fuelType} • ${RodaFormatters.brl(latest.totalPaid)} • " +
-                                RodaFormatters.energyAmount(latest.liters, latest.isElectricCharge),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+            HomeHeader(
+                driverName = uiState.driver?.fullName ?: "Motorista",
+                cityLabel = buildString {
+                    append(
+                        uiState.driver?.city?.takeIf { it.isNotBlank() }
+                            ?: radarState.activeCity
+                    )
+                    if (!compact) {
+                        radarState.weather?.let { weather ->
+                            append(" • ")
+                            append(weather.currentTempC.toInt())
+                            append("°C")
+                        }
                     }
-                    Text("Histórico", style = MaterialTheme.typography.labelSmall, color = RodaPurple)
+                },
+                journeyStatus = uiState.journeyStatus,
+                unreadNotifications = uiState.unreadNotificationsCount,
+                pulse = pulse,
+                compact = compact,
+                onSettingsClick = onNavigateToSettings,
+                // Sino abre o Mural direto (destino único de avisos).
+                onNotificationsClick = {
+                    onMarkNotificationsRead()
+                    onNavigateToMural()
                 }
-            }
-        }
-        }
+            )
 
-        // Barra fixa de controle de turno no rodapé (fora da Column rolável)
-        if (showJourneyBottomBar) {
+            if (showHardLockBanner) {
+                com.example.ui.components.RobotHardLockBanner(
+                    runtime = uiState.robotRuntime,
+                    onUnlockClick = onUnlockRobot
+                )
+            }
+
+            if (showFirstStepsBar) {
+                HomeFirstStepsCompactBar(
+                    steps = firstSteps,
+                    onOpenChecklist = { showFirstStepsSheet = true },
+                    onDismiss = {
+                        firstStepsDismissed = true
+                        firstStepsPrefs.edit()
+                            .putBoolean("first_steps_dismissed", true)
+                            .apply()
+                    }
+                )
+            }
+
+            if (showGpsPauseBar) {
+                GpsAutoPauseBanner(
+                    stoppedMinutes = uiState.gpsInactivityMinutes,
+                    onResumeClick = onResumeJourney
+                )
+            }
+
+            HomeSectionSpacer()
+
+            HeroTodayPanelCard(
+                uiState = uiState,
+                totalTodayWorkedMs = totalTodayWorkedMs,
+                pulse = pulse,
+                reducedMotion = reducedMotion,
+                compact = compact,
+                onOpenMetrics = onNavigateToMetrics,
+                onEditGoalClick = onNavigateToGoals,
+                onCostPerKmClick = onNavigateToCarCosts
+            )
+
+            HomeSectionSpacer()
+
+            JourneyControlCard(
+                status = uiState.journeyStatus,
+                openJourney = uiState.currentOpenJourney,
+                activeElapsedMillis = openJourneyActiveMs,
+                gpsTrackingEnabled = uiState.useGpsJourneyTracking,
+                gpsPermissionGranted = hasLocationPermission,
+                isLocationProviderEnabled = isLocationProviderEnabled,
+                liveGpsTelemetry = uiState.liveGpsTelemetry,
+                compact = compact,
+                onRequestGpsPermission = ::requestLocationPermissionsSafely,
+                onOpenLocationSettings = {
+                    SystemPermissionsHelper.openLocationSettings(context)
+                },
+                onUpdateManualKmClick = { showManualOdoDialog = true }
+            )
+
+            HomeSectionSpacer()
+
+            QuickActionsStrip(
+                todayExpensesTotalBrl = uiState.todayExpenses.sumOf { it.amountBrl },
+                compact = compact,
+                onExpenseClick = { showExpenseDialog = true },
+                onRidesClick = onNavigateToRides,
+                onMetricsClick = onNavigateToMetrics
+            )
+
+            HomeSectionSpacer()
+
+            if (!hideWeather) {
+                HomeWeatherMiniCard(
+                    radarState = radarState,
+                    compact = compact,
+                    onOpenRadar = onNavigateToRadar
+                )
+            }
+
+            HomeSectionSpacer()
+
+            HomeMaintenanceFinanceRow(
+                maintenanceSummary = maintenanceSummary,
+                latestFuelingLabel = uiState.latestFueling?.let { latest ->
+                    "${latest.fuelType} • ${RodaFormatters.brl(latest.totalPaid)}"
+                },
+                latestFuelingIsElectric = uiState.latestFueling?.isElectricCharge == true,
+                compact = compact,
+                onOpenMaintenance = onNavigateToMaintenance,
+                onOpenFinance = onNavigateToFinance,
+                onOpenFuelingHistory = { showFuelingHistorySheet = true }
+            )
+
+            // Último respiro flexível (mesma cota dos demais): ancora
+            // Pausar/Encerrar no rodapé sem concentrar o vão aqui.
+            HomeSectionSpacer()
+
             JourneyBottomBar(
                 status = uiState.journeyStatus,
+                onStartClick = { showStartJourneyDialog = true },
+                onHistoryClick = { showJourneyHistorySheet = true },
                 onPauseClick = {
                     RodaNorteLocationService.stop(context, resetCounters = false)
                     onPauseJourney()
                 },
                 onResumeClick = {
                     onResumeJourney()
-                    if (uiState.useGpsJourneyTracking && hasLocationPermission && isLocationProviderEnabled) {
+                    if (uiState.useGpsJourneyTracking &&
+                        hasLocationPermission &&
+                        isLocationProviderEnabled
+                    ) {
                         RodaNorteLocationService.start(context)
                     }
                 },
-                onFinishClick = { showFinishJourneyDialog = true },
-                modifier = Modifier.align(Alignment.BottomCenter)
+                onFinishClick = { showFinishJourneyDialog = true }
             )
+        }
+    }
+
+    if (showFirstStepsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showFirstStepsSheet = false },
+            containerColor = NightNavy,
+            contentColor = TextPrimary
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                HomeFirstStepsCard(
+                    steps = firstSteps,
+                    onDismiss = { showFirstStepsSheet = false }
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+            }
         }
     }
 
@@ -666,83 +709,123 @@ fun HomeScreen(
 
 }
 
-/** Barra persistente de controle de turno no rodapé da tela. */
+
+/**
+ * Botões ancorados no rodapé da Início (48dp, acima da navegação):
+ * Pausar/Retomar + Encerrar com turno aberto; Abrir Turno + histórico
+ * sem turno. Fazem parte da coluna sem rolagem (espaçador flexível
+ * acima), não são barra flutuante sobre o conteúdo.
+ */
 @Composable
 fun JourneyBottomBar(
     status: JourneyStatus,
+    onStartClick: () -> Unit,
+    onHistoryClick: () -> Unit,
     onPauseClick: () -> Unit,
     onResumeClick: () -> Unit,
     onFinishClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val pauseEnabled = status == JourneyStatus.ACTIVE || status == JourneyStatus.PAUSED
-    val pauseLabel = when (status) {
-        JourneyStatus.ACTIVE -> "Pausar"
-        JourneyStatus.PAUSED -> "Retomar"
-        else -> ""
-    }
-    val pauseColor = when (status) {
-        JourneyStatus.ACTIVE -> AlertAmber
-        JourneyStatus.PAUSED -> ProfitGreen
-        else -> TextMuted
-    }
-    val pauseIcon = when (status) {
-        JourneyStatus.ACTIVE -> Icons.Filled.Pause
-        JourneyStatus.PAUSED -> Icons.Filled.PlayArrow
-        else -> Icons.Filled.PlayArrow
-    }
-
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        color = CardNavy,
-        border = BorderStroke(1.dp, BorderNavy),
-        shadowElevation = 8.dp
+    Row(
+        modifier = modifier.fillMaxWidth().height(48.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (pauseEnabled) {
-                    OutlinedButton(
-                        onClick = if (status == JourneyStatus.ACTIVE) onPauseClick else onResumeClick,
-                        modifier = Modifier.weight(1f).height(48.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp),
-                        border = BorderStroke(1.2.dp, pauseColor),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (status == JourneyStatus.ACTIVE) AlertAmberContainer.copy(alpha = 0.35f) else ProfitGreen.copy(alpha = 0.35f),
-                            contentColor = pauseColor
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(pauseIcon, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(pauseLabel, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-                    }
+        when (status) {
+            JourneyStatus.ACTIVE, JourneyStatus.PAUSED -> {
+                val isActive = status == JourneyStatus.ACTIVE
+                OutlinedButton(
+                    onClick = if (isActive) onPauseClick else onResumeClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("home_pause_resume_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    border = BorderStroke(
+                        1.2.dp,
+                        if (isActive) AlertAmber else ProfitGreen
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (isActive) {
+                            AlertAmberContainer.copy(alpha = 0.35f)
+                        } else {
+                            ProfitGreenContainer.copy(alpha = 0.55f)
+                        },
+                        contentColor = if (isActive) AlertAmber else ProfitGreen
+                    )
+                ) {
+                    Icon(
+                        if (isActive) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        if (isActive) "Pausar" else "Retomar",
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                 }
                 Button(
                     onClick = onFinishClick,
-                    modifier = Modifier.weight(1f).height(48.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("home_finish_button"),
                     shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AlertRed, contentColor = TextPrimary)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AlertRed,
+                        contentColor = TextPrimary
+                    )
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
+                    Icon(
+                        Icons.Filled.Stop,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Encerrar", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+            JourneyStatus.IDLE, JourneyStatus.FINISHED -> {
+                Button(
+                    onClick = onStartClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("journey_start_button"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = RodaYellow,
+                        contentColor = MidnightBg
+                    )
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        "Abrir Turno",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        maxLines = 1
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = CardNavy,
+                    border = BorderStroke(1.dp, RodaPurpleBorder.copy(alpha = 0.6f))
+                ) {
+                    IconButton(
+                        onClick = onHistoryClick,
+                        modifier = Modifier.size(48.dp).testTag("journey_history_button")
                     ) {
-                        Icon(Icons.Filled.Stop, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Encerrar", fontWeight = FontWeight.Bold, maxLines = 1)
+                        Icon(
+                            Icons.Filled.History,
+                            contentDescription = "Histórico de turnos",
+                            tint = RodaPurple
+                        )
                     }
                 }
             }
@@ -750,9 +833,10 @@ fun JourneyBottomBar(
     }
 }
 
-/** Banner de pausa automática por inatividade de GPS.
- *  Aparece quando o turno está ativo e o celular fica parado (velocidade ≈ 0)
- *  por mais do que o limite configurado (padrão: 2 horas). */
+/**
+ * Pausa automática por inatividade de GPS, variante compacta de 1 linha
+ * (48dp) para a Início sem rolagem: texto + Retomar, sem empurrar a tela.
+ */
 @Composable
 fun GpsAutoPauseBanner(
     stoppedMinutes: Int,
@@ -766,76 +850,86 @@ fun GpsAutoPauseBanner(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .height(48.dp)
             .testTag("gps_auto_pause_banner"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = CardNavy,
         border = BorderStroke(1.5.dp, AlertAmber.copy(alpha = 0.7f))
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Icon(
-                        imageVector = Icons.Filled.Pause,
-                        contentDescription = null,
-                        tint = AlertAmber,
-                        modifier = Modifier.size(24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "Turno pausado automaticamente",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = "GPS parado há $timeLabel sem ofertas • o celular não se moveu",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary
-                        )
+        Row(
+            modifier = Modifier.padding(start = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Pause,
+                contentDescription = null,
+                tint = AlertAmber,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = "Turno pausado: GPS parado há $timeLabel",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                ),
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Box(
+                modifier = Modifier
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onResumeClick() }
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Retomar turno"
                     }
-                }
-            }
-
-            Button(
-                onClick = onResumeClick,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = ProfitGreen,
-                    contentColor = MidnightBg
-                )
+                    .padding(horizontal = 12.dp)
+                    .testTag("gps_auto_pause_resume_button"),
+                contentAlignment = Alignment.Center
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.PlayArrow,
+                        Icons.Filled.PlayArrow,
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp)
+                        tint = ProfitGreen,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Retomar turno", fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(
+                        "Retomar",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = ProfitGreen,
+                        maxLines = 1
+                    )
                 }
             }
         }
     }
 }
+
 /**
- * Acesso direto no celular à Manutenção (com resumo/alertas) e ao
- * Financeiro, que não cabem na barra inferior.
+ * Atalhos Manutenção | Financeiro (48dp). Com abastecimento registrado,
+ * o último abastecimento entra como terceiro tile na mesma linha (toque
+ * abre o histórico) em vez de empurrar a tela; nesse modo e no compacto
+ * os subtítulos somem antes de qualquer título/valor.
  */
 @Composable
 private fun HomeMaintenanceFinanceRow(
     maintenanceSummary: MaintenanceSummary,
+    latestFuelingLabel: String?,
+    latestFuelingIsElectric: Boolean,
+    compact: Boolean,
     onOpenMaintenance: () -> Unit,
-    onOpenFinance: () -> Unit
+    onOpenFinance: () -> Unit,
+    onOpenFuelingHistory: () -> Unit
 ) {
     val alertCount = maintenanceSummary.overdueCount + maintenanceSummary.warningCount
     val nextItem = maintenanceSummary.evaluatedItems.minByOrNull { it.kmRemaining }
@@ -850,131 +944,194 @@ private fun HomeMaintenanceFinanceRow(
         maintenanceSummary.warningCount > 0 ->
             "${maintenanceSummary.warningCount} próxima(s) do limite"
         nextItem != null ->
-            "${nextItem.item.title} em ${RodaFormatters.km(nextItem.kmRemaining.coerceAtLeast(0.0))}"
+            "${nextItem.item.title} em " +
+                RodaFormatters.km(nextItem.kmRemaining.coerceAtLeast(0.0))
         else -> "Óleo, pneus e revisões"
     }
+    val showSubtitles = !compact && latestFuelingLabel == null
+
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().height(if (compact) 64.dp else 66.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Surface(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(16.dp))
-                .clickable { onOpenMaintenance() }
-                .testTag("home_maintenance_card"),
-            shape = RoundedCornerShape(16.dp),
-            color = CardNavy,
-            border = BorderStroke(
-                1.dp,
-                if (maintenanceSummary.overdueCount > 0) {
-                    AlertRed.copy(alpha = 0.65f)
-                } else if (alertCount > 0) {
-                    AlertAmber.copy(alpha = 0.65f)
+        HomeShortcutTile(
+            icon = Icons.Filled.Build,
+            title = "Manutenção",
+            subtitle = if (showSubtitles) maintenanceSubtitle else null,
+            subtitleColor = if (alertCount > 0) AlertAmber else TextMuted,
+            tint = RodaYellow,
+            borderColor = when {
+                maintenanceSummary.overdueCount > 0 -> AlertRed.copy(alpha = 0.65f)
+                alertCount > 0 -> AlertAmber.copy(alpha = 0.65f)
+                else -> BorderNavy
+            },
+            badgeCount = alertCount,
+            badgeColor = if (maintenanceSummary.overdueCount > 0) AlertRed else AlertAmber,
+            contentDescription = "Abrir Manutenção. $maintenanceSubtitle",
+            onClick = onOpenMaintenance,
+            modifier = Modifier.weight(1f).testTag("home_maintenance_card")
+        )
+        HomeShortcutTile(
+            icon = Icons.Filled.CalendarMonth,
+            title = "Financeiro",
+            subtitle = if (showSubtitles) "Agenda, gastos e metas" else null,
+            subtitleColor = TextMuted,
+            tint = ProfitGreen,
+            borderColor = BorderNavy,
+            badgeCount = 0,
+            badgeColor = AlertAmber,
+            contentDescription = "Abrir Financeiro. Agenda, gastos e metas",
+            onClick = onOpenFinance,
+            modifier = Modifier.weight(1f).testTag("home_finance_card")
+        )
+        if (latestFuelingLabel != null) {
+            HomeShortcutTile(
+                icon = if (latestFuelingIsElectric) {
+                    Icons.Filled.EvStation
                 } else {
-                    BorderNavy
-                }
+                    Icons.Filled.LocalGasStation
+                },
+                title = "Abastecer",
+                subtitle = null,
+                badgeText = if (compact) {
+                    null
+                } else {
+                    latestFuelingLabel.substringAfter("• ").trim()
+                },
+                subtitleColor = TextMuted,
+                tint = if (latestFuelingIsElectric) ProfitGreen else RodaYellow,
+                borderColor = BorderNavy,
+                badgeCount = 0,
+                badgeColor = AlertAmber,
+                contentDescription =
+                    "Último abastecimento: $latestFuelingLabel. Abrir histórico",
+                onClick = onOpenFuelingHistory,
+                modifier = Modifier.weight(1f).testTag("home_latest_fueling_pill")
             )
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(contentAlignment = Alignment.TopEnd) {
-                    Icon(
-                        imageVector = Icons.Filled.Build,
-                        contentDescription = null,
-                        tint = RodaYellow,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    if (alertCount > 0) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = if (maintenanceSummary.overdueCount > 0) AlertRed else AlertAmber,
-                            modifier = Modifier.testTag("home_maintenance_badge")
-                        ) {
-                            Text(
-                                text = alertCount.toString(),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.ExtraBold
-                                ),
-                                color = MidnightBg,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                            )
-                        }
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Manutenção",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = TextPrimary,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = maintenanceSubtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (alertCount > 0) AlertAmber else TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Filled.ChevronRight,
-                    contentDescription = "Abrir Manutenção",
-                    tint = TextMuted,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
         }
-        Surface(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(16.dp))
-                .clickable { onOpenFinance() }
-                .testTag("home_finance_card"),
-            shape = RoundedCornerShape(16.dp),
-            color = CardNavy,
-            border = BorderStroke(1.dp, BorderNavy)
+    }
+}
+
+@Composable
+private fun HomeShortcutTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String?,
+    subtitleColor: Color,
+    tint: Color,
+    borderColor: Color,
+    badgeCount: Int,
+    badgeColor: Color,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badgeText: String? = null
+) {
+    Surface(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+            .semantics {
+                role = Role.Button
+                this.contentDescription = contentDescription
+            },
+        shape = RoundedCornerShape(14.dp),
+        color = CardNavy,
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        // Ícone sobre o rótulo, centralizado, sem chevron: o título
+        // inteiro ("Manutenção"/"Financeiro"/"Abastecer") cabe até
+        // 360dp; sub-rótulo só nos 2 tiles, senão vira badge.
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Box(contentAlignment = Alignment.TopEnd) {
                 Icon(
-                    imageVector = Icons.Filled.CalendarMonth,
+                    imageVector = icon,
                     contentDescription = null,
-                    tint = ProfitGreen,
+                    tint = tint,
                     modifier = Modifier.size(22.dp)
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Financeiro",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.Bold
+                if (badgeCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = badgeColor,
+                        modifier = Modifier
+                            .offset(x = 8.dp, y = (-4).dp)
+                            .testTag("home_maintenance_badge")
+                    ) {
+                        Text(
+                            text = badgeCount.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 9.sp,
+                                lineHeight = 11.sp
+                            ),
+                            color = MidnightBg,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(3.dp))
+            AutoShrinkText(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    lineHeight = 15.sp
+                ),
+                color = TextPrimary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (subtitle != null) {
+                AutoShrinkText(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.5.sp,
+                        lineHeight = 12.sp
+                    ),
+                    color = subtitleColor,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else if (badgeText != null) {
+                // Último abastecimento como badge compacto sob o rótulo,
+                // sem truncar o título nem o valor (auto-shrink).
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MidnightBg.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, BorderNavy)
+                ) {
+                    AutoShrinkText(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.5.sp,
+                            lineHeight = 11.sp,
+                            fontWeight = FontWeight.SemiBold
                         ),
-                        color = TextPrimary,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "Agenda, gastos e metas",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        color = subtitleColor,
+                        textAlign = TextAlign.Center,
+                        fillWidth = false,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                     )
                 }
-                Icon(
-                    imageVector = Icons.Filled.ChevronRight,
-                    contentDescription = "Abrir Financeiro",
-                    tint = TextMuted,
-                    modifier = Modifier.size(18.dp)
-                )
             }
         }
     }
+}
+
+/**
+ * Respiro flexível entre seções da Início: distribui o excedente
+ * vertical (vão antes concentrado acima dos botões) em gaps iguais
+ * entre as seções, sem esticar fonte nem card. Com banner/fonte
+ * ampliada o excedente some e resta só o espaçamento base da coluna.
+ */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.HomeSectionSpacer() {
+    Spacer(modifier = Modifier.weight(1f).heightIn(min = 0.dp))
 }

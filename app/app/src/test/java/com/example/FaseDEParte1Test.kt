@@ -150,6 +150,10 @@ class FaseDEParte1Test {
         val robots = adapter.fromJson(oldJson)!!
         assertEquals(1, robots.size)
         assertNull(robots[0].minAcceptGrade)
+        // Múltiplos perfis: JSON antigo também não tem vínculo nem teto de
+        // viagem — lê genérico (todas as plataformas) e sem teto.
+        assertTrue(robots[0].platformIds.isEmpty())
+        assertNull(robots[0].maxTripKm)
 
         // Ida e volta com trava e sem trava.
         val withGrade = listOf(
@@ -159,6 +163,39 @@ class FaseDEParte1Test {
         val restored = adapter.fromJson(adapter.toJson(withGrade))!!
         assertEquals(SemaphoreGrade.BOA, restored[0].minAcceptGrade)
         assertNull(restored[1].minAcceptGrade)
+
+        // Ida e volta dos campos aditivos de múltiplos perfis.
+        val withBinding = listOf(
+            RobotConfig.shortRidesDefault().copy(
+                platformIds = setOf("uber"),
+                maxTripKm = 12.0
+            )
+        )
+        val restoredBinding = adapter.fromJson(adapter.toJson(withBinding))!!
+        assertEquals(setOf("uber"), restoredBinding[0].platformIds)
+        assertEquals(12.0, restoredBinding[0].maxTripKm!!, 0.001)
+    }
+
+    @Test
+    fun `perfil vinculado ignora nota minima da regra global da plataforma`() {
+        // Regra global exigiria Excelente; o perfil vinculado à Uber usa
+        // só as regras dele (sem trava) e aprova a corrida Média.
+        val result = evaluate(
+            configWith(
+                robot = RobotConfig.shortRidesDefault().copy(platformIds = setOf("uber")),
+                platformFilters = mapOf(
+                    "uber" to RobotPlatformFilter(
+                        enabled = true,
+                        maxPickupKm = 3.5,
+                        maxPickupMinutes = 10,
+                        minPerKmBrl = 2.0,
+                        minProfitBrl = 5.0,
+                        minGrade = SemaphoreGrade.OTIMA
+                    )
+                )
+            )
+        )
+        assertTrue(result.autoAcceptReason, result.autoAcceptApproved)
     }
 
     @Test

@@ -779,11 +779,13 @@ private fun EvaluationGroup(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = if (robotForPickup != null) {
-                    val robotNumber = config.robots.indexOf(robotForPickup) + 1
+                    // Resumo pelo nome do perfil (sem número fixo): cada
+                    // perfil pode ter o próprio limite de embarque.
                     "Embarque máximo: ${settingsDecimal(robotForPickup.maxPickupKm, 1)} km " +
-                        "(limite do Robô $robotNumber)"
+                        "(perfil ${robotForPickup.name}; outros perfis podem " +
+                        "ter limite próprio)"
                 } else {
-                    "Embarque máximo em km: limite definido no robô."
+                    "Embarque máximo em km: limite definido em cada perfil do robô."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary,

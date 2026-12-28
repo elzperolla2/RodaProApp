@@ -165,7 +165,25 @@ data class RobotConfig(
      * anterior: valem só os limites numéricos acima. Snapshot/JSON antigo
      * sem o campo lê `null` (padrão do construtor, via Moshi).
      */
-    val minAcceptGrade: SemaphoreGrade? = null
+    val minAcceptGrade: SemaphoreGrade? = null,
+    /**
+     * Plataformas vinculadas a este perfil (ids canônicos do catálogo,
+     * ex.: "uber", "99", "indrive", "rapidocar"). Campo aditivo no JSON
+     * `robots_json`/backup: ausente lê conjunto vazio. Vazio = perfil
+     * genérico, vale para TODAS as plataformas (migração idêntica ao
+     * comportamento anterior) e continua sujeito à regra global da
+     * plataforma ([RideEvaluationConfig.platformRobotFilters]). Com
+     * vínculo explícito, o perfil só avalia ofertas daquelas plataformas
+     * e ignora a regra global delas.
+     */
+    val platformIds: Set<String> = emptySet(),
+    /**
+     * Distância máxima da VIAGEM (km, sem o embarque). Campo aditivo:
+     * `null` (ou valor inválido) = sem teto, comportamento anterior.
+     * Viagem igual ao teto passa; acima recusa. Não confundir com
+     * [maxPickupKm], que limita o deslocamento até o passageiro.
+     */
+    val maxTripKm: Double? = null
 ) {
     companion object {
         /** Cria robô padrão para corridas curtas (perfil atual). */
@@ -216,6 +234,263 @@ data class RobotConfig(
             customMaxPickupMinutes = 10
         )
     }
+}
+
+/**
+ * CRUD e saneamento puros dos perfis de robô (múltiplos perfis).
+ *
+ * Regras: teto de [MAX_PROFILES] perfis para criar/duplicar; perfil novo
+ * e cópia nascem DESLIGADOS (nunca aceitam sozinhos sem o motorista
+ * ligar); editar preserva id e ordem; ids são únicos. A leitura de dados
+ * salvos ([sanitize]) não colapsa nem descarta perfis existentes — só
+ * deduplica id repetido, garante nome não vazio e coage faixas — para a
+ * migração dos perfis atuais ser idêntica.
+ */
+object RobotProfiles {
+
+    const val MAX_PROFILES: Int = 10
+
+    /** Teto de sanidade da distância máxima da viagem (km). */
+    const val MAX_TRIP_KM: Double = 500.0
+
+    /**
+     * Id canônico de plataforma: minúsculas, sem espaços e com os apelidos
+     * conhecidos resolvidos para o id do catálogo (ex.: "nine_nine" e
+     * "taxis99" viram "99"; "rapidoc" vira "rapidocar"; "urbano" e
+     * "urbano-norte" viram "urbanonorte"). Id desconhecido passa como veio
+     * (só aparado/minúsculo), para plataforma nova do painel funcionar sem
+     * atualizar o app.
+     */
+    fun normalizePlatformId(raw: String?): String {
+        val clean = raw?.trim()?.lowercase()?.replace(" ", "").orEmpty()
+        return when (clean) {
+            "nine_nine", "ninenine", "taxis99", "didi", "99pop" -> "99"
+            "indriver", "in_driver", "in-drive" -> "indrive"
+            "rapidoc", "rapido_car", "rapido-car", "rápidocar", "rapidoccar" -> "rapidocar"
+            "urbano", "urbano_norte", "urbano-norte", "urbanonorte" -> "urbanonorte"
+            "urban_66", "urban-66" -> "urban66"
+            "la_move", "la-move" -> "lamove"
+            else -> clean
+        }
+    }
+
+    /**
+     * Id canônico a partir do enum, usado quando a oferta não veio
+     * carimbada com o id do catálogo ([ParsedRideOffer.platformId]).
+     */
+    fun canonicalPlatformId(platform: RidePlatform): String = when (platform) {
+        RidePlatform.UBER -> "uber"
+        RidePlatform.NINE_NINE -> "99"
+        RidePlatform.INDRIVE -> "indrive"
+        RidePlatform.LAMOVE -> "lamove"
+        RidePlatform.URBAN66 -> "urban66"
+        RidePlatform.RAPIDOC -> "rapidocar"
+        RidePlatform.URBANO -> "urbanonorte"
+        RidePlatform.WAZE -> "waze"
+        RidePlatform.PARTICULAR -> "particular"
+        RidePlatform.OUTRA -> "outra"
+    }
+
+    /** Id da plataforma da oferta: carimbo do serviço ou fallback do enum. */
+    fun offerPlatformId(offer: ParsedRideOffer): String {
+        val stamped = normalizePlatformId(offer.platformId)
+        return stamped.ifBlank { canonicalPlatformId(offer.platform) }
+    }
+
+    /**
+     * Teto de viagem válido ou `null` (sem teto): nulo, zero/negativo,
+     * NaN e infinito não limitam nada.
+     */
+    fun normalizeMaxTripKm(value: Double?): Double? =
+        value?.takeIf { it.isFinite() && it > 0.0 }?.coerceAtMost(MAX_TRIP_KM)
+
+    /** Vínculos normalizados: canônicos, sem vazios nem repetidos. */
+    fun normalizePlatformIds(ids: Set<String>): Set<String> =
+        ids.map { normalizePlatformId(it) }.filter { it.isNotEmpty() }.toSet()
+
+    /**
+     * Perfil elegível para a plataforma: genérico (sem vínculo) vale para
+     * todas; vinculado só vale nas plataformas marcadas.
+     */
+    fun isEligibleFor(robot: RobotConfig, platformId: String): Boolean {
+        val bound = normalizePlatformIds(robot.platformIds)
+        return bound.isEmpty() || normalizePlatformId(platformId) in bound
+    }
+
+    private fun finiteOr(value: Double, fallback: Double): Double =
+        if (value.isFinite()) value else fallback
+
+    /**
+     * Normaliza um perfil sem mudar a intenção: nome aparado (vazio usa
+     * [fallbackName]), vínculos canônicos, teto de viagem válido e faixas
+     * numéricas dentro dos limites que a interface já impõe.
+     */
+    fun normalize(robot: RobotConfig, fallbackName: String = "Robô"): RobotConfig =
+        robot.copy(
+            name = robot.name.trim().take(60).ifBlank { fallbackName.trim().ifBlank { "Robô" } },
+            minPerKmBrl = finiteOr(robot.minPerKmBrl, 2.20).coerceIn(0.0, 20.0),
+            minPerHourBrl = finiteOr(robot.minPerHourBrl, 40.0).coerceIn(0.0, 500.0),
+            minProfitBrl = finiteOr(robot.minProfitBrl, 5.0).coerceIn(0.0, 500.0),
+            minFareBrl = finiteOr(robot.minFareBrl, 10.0).coerceIn(0.0, 500.0),
+            maxPickupKm = finiteOr(robot.maxPickupKm, 3.0).coerceIn(0.1, 30.0),
+            maxPickupMinutes = robot.maxPickupMinutes.coerceIn(1, 60),
+            minPassengerRating = finiteOr(robot.minPassengerRating, 4.50).coerceIn(0.0, 5.0),
+            customMinPerKmBrl = finiteOr(robot.customMinPerKmBrl, 2.50).coerceIn(0.0, 20.0),
+            customMinPerHourBrl = finiteOr(robot.customMinPerHourBrl, 45.0).coerceIn(0.0, 500.0),
+            customMinProfitBrl = finiteOr(robot.customMinProfitBrl, 8.0).coerceIn(0.0, 500.0),
+            customMaxPickupKm = finiteOr(robot.customMaxPickupKm, 2.0).coerceIn(0.1, 30.0),
+            customMaxPickupMinutes = robot.customMaxPickupMinutes.coerceIn(1, 60),
+            platformIds = normalizePlatformIds(robot.platformIds),
+            maxTripKm = normalizeMaxTripKm(robot.maxTripKm)
+        )
+
+    /**
+     * Saneamento de leitura (JSON/backup): preserva todos os perfis e a
+     * ordem (não colapsa o segundo robô nem corta acima do teto de
+     * criação), mas garante id único e não vazio, nome não vazio e faixas
+     * válidas. Id repetido mantém o primeiro e gera id novo para os
+     * seguintes, sem perder as regras deles.
+     */
+    fun sanitize(
+        robots: List<RobotConfig>,
+        idGenerator: () -> String = { java.util.UUID.randomUUID().toString() }
+    ): List<RobotConfig> {
+        val seenIds = mutableSetOf<String>()
+        return robots.mapIndexed { index, robot ->
+            val cleanId = robot.id.trim()
+            val uniqueId = if (cleanId.isNotEmpty() && seenIds.add(cleanId)) {
+                cleanId
+            } else {
+                uniqueId(seenIds, idGenerator).also { seenIds.add(it) }
+            }
+            normalize(
+                robot.copy(id = uniqueId),
+                fallbackName = "Robô ${index + 1}"
+            )
+        }
+    }
+
+    private fun uniqueId(
+        taken: Set<String>,
+        idGenerator: () -> String
+    ): String {
+        repeat(100) {
+            val candidate = idGenerator().trim()
+            if (candidate.isNotEmpty() && candidate !in taken) return candidate
+        }
+        var suffix = taken.size + 1
+        while ("robot_$suffix" in taken) suffix++
+        return "robot_$suffix"
+    }
+
+    fun canAdd(robots: List<RobotConfig>): Boolean = robots.size < MAX_PROFILES
+
+    private fun uniqueName(robots: List<RobotConfig>, base: String): String {
+        val names = robots.map { it.name.trim().lowercase() }.toSet()
+        if (base.lowercase() !in names) return base
+        var suffix = 2
+        while ("$base $suffix".lowercase() in names) suffix++
+        return "$base $suffix"
+    }
+
+    /**
+     * Perfil novo pronto para entrar na lista: DESLIGADO, genérico (sem
+     * vínculo = todas as plataformas) e sem teto de viagem. `null` no
+     * teto de perfis.
+     */
+    fun newProfile(
+        robots: List<RobotConfig>,
+        idGenerator: () -> String = { java.util.UUID.randomUUID().toString() }
+    ): RobotConfig? {
+        if (!canAdd(robots)) return null
+        return normalize(
+            RobotConfig(
+                id = uniqueId(robots.map { it.id }.toSet(), idGenerator),
+                name = uniqueName(robots, "Novo robô"),
+                enabled = false,
+                platformIds = emptySet(),
+                maxTripKm = null
+            )
+        )
+    }
+
+    /** Acrescenta [profile] se houver vaga e o id ainda não existir. */
+    fun add(robots: List<RobotConfig>, profile: RobotConfig): List<RobotConfig> {
+        if (!canAdd(robots) || robots.any { it.id == profile.id }) return robots
+        return robots + normalize(profile)
+    }
+
+    /** Cria e acrescenta; devolve a lista e o perfil criado (ou `null`). */
+    fun create(
+        robots: List<RobotConfig>,
+        idGenerator: () -> String = { java.util.UUID.randomUUID().toString() }
+    ): Pair<List<RobotConfig>, RobotConfig?> {
+        val profile = newProfile(robots, idGenerator) ?: return robots to null
+        return add(robots, profile) to profile
+    }
+
+    /**
+     * Cópia de um perfil existente: mesmas regras e vínculos, id novo,
+     * nome com "(cópia)" e DESLIGADA. `null` sem vaga ou sem origem.
+     */
+    fun duplicatedProfile(
+        robots: List<RobotConfig>,
+        sourceId: String,
+        idGenerator: () -> String = { java.util.UUID.randomUUID().toString() }
+    ): RobotConfig? {
+        if (!canAdd(robots)) return null
+        val source = robots.firstOrNull { it.id == sourceId } ?: return null
+        return normalize(
+            source.copy(
+                id = uniqueId(robots.map { it.id }.toSet(), idGenerator),
+                name = uniqueName(robots, "${source.name.trim()} (cópia)"),
+                enabled = false
+            )
+        )
+    }
+
+    /** Insere [profile] logo depois do perfil [sourceId] (ou no fim). */
+    fun insertAfter(
+        robots: List<RobotConfig>,
+        sourceId: String,
+        profile: RobotConfig
+    ): List<RobotConfig> {
+        if (!canAdd(robots) || robots.any { it.id == profile.id }) return robots
+        val index = robots.indexOfFirst { it.id == sourceId }
+        if (index < 0) return robots + normalize(profile)
+        return robots.toMutableList().apply { add(index + 1, normalize(profile)) }
+    }
+
+    /** Duplica e insere depois da origem; devolve lista e cópia. */
+    fun duplicate(
+        robots: List<RobotConfig>,
+        sourceId: String,
+        idGenerator: () -> String = { java.util.UUID.randomUUID().toString() }
+    ): Pair<List<RobotConfig>, RobotConfig?> {
+        val copy = duplicatedProfile(robots, sourceId, idGenerator)
+            ?: return robots to null
+        return insertAfter(robots, sourceId, copy) to copy
+    }
+
+    /**
+     * Edita um perfil preservando id e posição na lista. Nome em branco
+     * mantém o nome atual (a interface também valida antes de salvar).
+     */
+    fun update(
+        robots: List<RobotConfig>,
+        robotId: String,
+        transform: (RobotConfig) -> RobotConfig
+    ): List<RobotConfig> = robots.map { robot ->
+        if (robot.id != robotId) {
+            robot
+        } else {
+            normalize(transform(robot).copy(id = robot.id), fallbackName = robot.name)
+        }
+    }
+
+    /** Exclui um perfil pelo id; os demais mantêm ordem e regras. */
+    fun remove(robots: List<RobotConfig>, robotId: String): List<RobotConfig> =
+        robots.filterNot { it.id == robotId }
 }
 
 data class RideEvaluationConfig(
@@ -468,7 +743,14 @@ data class ParsedRideOffer(
     /** Nota do passageiro lida no card da oferta (quando disponível). */
     val passengerRating: Double? = null,
     /** Tempo só do deslocamento até o embarque, quando o card informa. */
-    val pickupDurationMinutes: Int = 0
+    val pickupDurationMinutes: Int = 0,
+    /**
+     * Id da plataforma no catálogo (`PlatformSpec.id`), carimbado pelo
+     * serviço de acessibilidade ao ler a oferta. `null` (simulador,
+     * histórico, testes) faz o motor cair no id canônico do enum
+     * [platform] — ver [RobotProfiles.canonicalPlatformId].
+     */
+    val platformId: String? = null
 )
 
 data class MatchedNeighborhood(
@@ -1305,7 +1587,8 @@ class RideEvaluationEngine {
         destinationName: String,
         dataConsistent: Boolean,
         dataQuality: EvaluationDataQuality,
-        config: RideEvaluationConfig
+        config: RideEvaluationConfig,
+        platformId: String
     ): Triple<Boolean, String, String?> {
         val ruleLabel = robot.name
         if (robot.requireExactCardRead && !dataConsistent) {
@@ -1334,10 +1617,37 @@ class RideEvaluationEngine {
         if (offer.fareBrl < robot.minFareBrl) {
             return Triple(false, "[$ruleLabel] Recusada: valor R$ ${"%.2f".format(offer.fareBrl)} abaixo do mínimo (R$ ${"%.2f".format(robot.minFareBrl)}).", robot.id)
         }
+        // Distância máxima da viagem deste perfil (sem o embarque). Igual
+        // ao teto passa; teto inválido/ausente não limita.
+        val maxTripKm = RobotProfiles.normalizeMaxTripKm(robot.maxTripKm)
+        if (maxTripKm != null && offer.tripDistanceKm > maxTripKm) {
+            val ptBr = Locale("pt", "BR")
+            return Triple(
+                false,
+                "[$ruleLabel] Recusada: viagem de " +
+                    "${"%.1f".format(ptBr, offer.tripDistanceKm)} km acima do máximo " +
+                    "deste perfil (${"%.1f".format(ptBr, maxTripKm)} km).",
+                robot.id
+            )
+        }
 
-        val platformKey = PlatformCatalog.forPlatform(offer.platform)?.id
-            ?: offer.platform.name.lowercase()
-        val platformFilter = config.platformRobotFilters[platformKey]?.takeIf { it.enabled }
+        // Precedência da regra global da plataforma: perfil com vínculo
+        // explícito a esta plataforma ignora a regra global dela (as
+        // regras do perfil são a decisão do motorista para aquela
+        // plataforma). Perfil genérico continua sujeito à regra global,
+        // como antes dos múltiplos perfis.
+        val explicitlyBound = RobotProfiles.normalizePlatformIds(robot.platformIds)
+            .isNotEmpty()
+        val platformFilter = if (explicitlyBound) {
+            null
+        } else {
+            config.platformRobotFilters.entries
+                .firstOrNull { (key, _) ->
+                    RobotProfiles.normalizePlatformId(key) == platformId
+                }
+                ?.value
+                ?.takeIf { it.enabled }
+        }
         val custom = platformFilter != null || robot.useCustomFilters
         val effMinPerKm = platformFilter?.minPerKmBrl
             ?: if (robot.useCustomFilters) robot.customMinPerKmBrl else robot.minPerKmBrl
@@ -1411,9 +1721,24 @@ class RideEvaluationEngine {
             return Triple(false, "Nenhum robô habilitado para aceite automático.", null)
         }
 
+        // OR entre perfis: basta UM perfil ligado e elegível para esta
+        // plataforma aprovar. Perfil vinculado a outra plataforma nem
+        // entra na avaliação nem polui o motivo da recusa.
+        val platformId = RobotProfiles.offerPlatformId(offer)
+        val eligibleRobots = enabledRobots.filter {
+            RobotProfiles.isEligibleFor(it, platformId)
+        }
+        if (eligibleRobots.isEmpty()) {
+            return Triple(
+                false,
+                "Nenhum perfil de robô ligado vale para ${offer.platform.displayName}.",
+                null
+            )
+        }
+
         val rejectionReasons = mutableListOf<String>()
 
-        for (robot in enabledRobots) {
+        for (robot in eligibleRobots) {
             val result = evaluateRobot(
                 robot = robot,
                 offer = offer,
@@ -1426,7 +1751,8 @@ class RideEvaluationEngine {
                 destinationName = destinationName,
                 dataConsistent = dataConsistent,
                 dataQuality = dataQuality,
-                config = config
+                config = config,
+                platformId = platformId
             )
             if (result.first) {
                 return Triple(result.first, result.second, result.third)

@@ -81,6 +81,9 @@ data class HomeUiState(
     val routeCalculator: RouteCalculatorUiState = RouteCalculatorUiState(),
     val robotRuntime: RobotRuntimeState = RobotRuntimeState(),
     val todayRideMinutes: Int = 0,
+    // Corridas do dia (mesma janela da visão do dia), em ordem cronológica:
+    // alimenta o sparkline de R$/h do Cockpit com pontos reais.
+    val dayRides: List<RideEntity> = emptyList(),
     val feedbackMessage: String? = null,
     val feedbackIsError: Boolean = false,
     // Minutos consecutivos com GPS parado (velocidade ≈ 0) enquanto o turno está ativo.
@@ -286,6 +289,7 @@ class HomeViewModel(
                     routeCalculator = meta.routeCalculator,
                     robotRuntime = runtimeState,
                     todayRideMinutes = todayRideMins,
+                    dayRides = dayRides.sortedBy { it.timestampMillis },
                     feedbackMessage = meta.feedback?.first,
                     feedbackIsError = meta.feedback?.second ?: false,
                     gpsInactivityMinutes = meta.gpsInactivityState.stoppedMinutes,

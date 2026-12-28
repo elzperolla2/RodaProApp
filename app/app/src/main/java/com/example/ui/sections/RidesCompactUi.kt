@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.network.PlatformIconCache
 import com.example.core.network.PlatformLogoCache
 import com.example.data.local.RideEntity
 import com.example.data.local.RidePlatform
@@ -81,7 +82,7 @@ import com.example.domain.rides.SmartRideAdvisor
 import com.example.domain.rides.SmartRideBaseline
 import com.example.ui.components.RodaFormatters
 import com.example.ui.components.neighborhoodRiskColor
-import com.example.ui.components.platformBadgeColor
+import com.example.ui.components.PlatformMonogramBadge
 import java.util.Locale
 
 /**
@@ -95,8 +96,6 @@ internal object RidesPalette {
     val Purple = Color(0xFF241C40)
     val Green = Color(0xFF17C964)
     val GreenBright = Color(0xFF1BD160)
-    val BannerBackground = Color(0xFF2A1218)
-    val BannerBorder = Color(0xFFA82E3A)
     val NavBackground = Color(0xFF0E0D18)
     val TextPrimary = Color(0xFFFFFFFF)
     val TextMuted = Color(0xFF9A97AD)
@@ -428,62 +427,57 @@ internal fun RideGradeBadge(
 }
 
 /**
- * Logo circular da plataforma (cache do painel), sem contorno. Sem logo,
- * círculo na cor da plataforma com monograma/iniciais (offline).
+ * Logo circular da plataforma, nesta ordem:
+ * 1. ícone oficial do app instalado, pelo package da spec do catálogo
+ *    remoto (PlatformIconCache, com respiro p/ adaptive icon não cortar);
+ * 2. logo cadastrada no painel (PlatformLogoCache);
+ * 3. monograma colorido (offline / sem spec).
+ *
+ * OUTRA e PARTICULAR nunca usam spec: não têm plataforma própria no
+ * catálogo, e pegar a spec de outra plataforma exibiria a logo errada —
+ * sem spec exata, monograma. Nenhum package é embutido no app.
  */
 @Composable
 internal fun PlatformLogoCircle(
     platform: RidePlatform,
     size: androidx.compose.ui.unit.Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // false quando o nome já é anunciado ao lado (detalhes da corrida),
+    // para o leitor de tela não repetir a plataforma.
+    announcePlatform: Boolean = true
 ) {
-    val packageName = PlatformCatalog.forPlatform(platform)?.packageName
-    val logo = remember(packageName) { PlatformLogoCache.bitmapFor(packageName) }
+    val context = LocalContext.current
+    val spec = if (platform == RidePlatform.OUTRA || platform == RidePlatform.PARTICULAR) {
+        null
+    } else {
+        PlatformCatalog.forPlatform(platform)
+    }
+    val packageName = spec?.packageName
+    // (bitmap, é ícone oficial?) — o oficial já traz respiro e entra com
+    // Fit; a logo do painel preenche o círculo com Crop, como antes.
+    val logo = remember(packageName) {
+        PlatformIconCache.bitmapFor(context, packageName)?.let { it to true }
+            ?: PlatformLogoCache.bitmapFor(packageName)?.let { it to false }
+    }
+    val description = if (announcePlatform) "Plataforma ${platform.displayName}" else null
     if (logo != null) {
         Image(
-            bitmap = logo.asImageBitmap(),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
+            bitmap = logo.first.asImageBitmap(),
+            contentDescription = description,
+            contentScale = if (logo.second) ContentScale.Fit else ContentScale.Crop,
             modifier = modifier
                 .size(size)
                 .clip(CircleShape)
         )
     } else {
-        val bg = platformBadgeColor(platform)
-        val fg = when (platform) {
-            RidePlatform.NINE_NINE, RidePlatform.INDRIVE -> RidesPalette.OnYellow
-            else -> RidesPalette.TextPrimary
-        }
-        Box(
-            modifier = modifier
-                .size(size)
-                .clip(CircleShape)
-                .background(bg),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = monogramOf(platform),
-                fontSize = if (size >= 44.dp) 15.sp else 13.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = fg,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
+        // Monograma compartilhado único (mesmo mapa/cor do Robô e grupo 4).
+        PlatformMonogramBadge(
+            platform = platform,
+            size = size,
+            modifier = modifier,
+            announcePlatform = announcePlatform
+        )
     }
-}
-
-private fun monogramOf(platform: RidePlatform): String = when (platform) {
-    RidePlatform.UBER -> "U"
-    RidePlatform.NINE_NINE -> "99"
-    RidePlatform.INDRIVE -> "iD"
-    RidePlatform.LAMOVE -> "LM"
-    RidePlatform.RAPIDOC -> "RC"
-    RidePlatform.URBAN66 -> "66"
-    RidePlatform.URBANO -> "U"
-    RidePlatform.WAZE -> "W"
-    RidePlatform.PARTICULAR -> "P"
-    RidePlatform.OUTRA -> "?"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -557,7 +551,7 @@ internal fun RideDetailsBottomSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                PlatformLogoCircle(platform = platform, size = 40.dp)
+                PlatformLogoCircle(platform = platform, size = 40.dp, announcePlatform = false)
                 Column {
                     Text(
                         text = platform.displayName,

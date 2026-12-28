@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.OverlayRobotConfigStore
 import com.example.domain.rides.EvaluationCriterion
@@ -97,7 +98,14 @@ class OverlayRobotConfigStoreTest {
                         enabled = true,
                         minPerKmBrl = 2.60,
                         minProfitBrl = 7.0,
-                        minAcceptGrade = SemaphoreGrade.BOA
+                        minAcceptGrade = SemaphoreGrade.BOA,
+                        platformIds = setOf("uber", "99"),
+                        maxTripKm = 12.5
+                    ),
+                    RobotConfig(
+                        id = "robot_long",
+                        name = "Robô 2 - Corridas Longas",
+                        enabled = false
                     )
                 ),
                 floatingBotBubbleEnabled = true,
@@ -160,9 +168,16 @@ class OverlayRobotConfigStoreTest {
         assertEquals(12.0, read.platformFeePercent, 0.001)
         assertFalse(read.requirePositiveProfit)
         assertFalse(read.enforcePickupLimits)
-        assertEquals(1, read.robots.size)
+        // Múltiplos perfis: os dois persistem, com vínculo e teto de viagem.
+        assertEquals(2, read.robots.size)
         assertEquals(2.60, read.robots[0].minPerKmBrl, 0.001)
         assertEquals(SemaphoreGrade.BOA, read.robots[0].minAcceptGrade)
+        assertEquals(setOf("uber", "99"), read.robots[0].platformIds)
+        assertEquals(12.5, read.robots[0].maxTripKm!!, 0.001)
+        assertEquals("robot_long", read.robots[1].id)
+        assertFalse(read.robots[1].enabled)
+        assertTrue(read.robots[1].platformIds.isEmpty())
+        assertTrue(read.robots[1].maxTripKm == null)
         // min_profit_per_ride é do grupo 2 (9,50), não o lucro do robô (7,0):
         // a gravação dupla legada não pode sobrescrever.
         assertEquals(9.50, read.minProfitPerRideBrl, 0.001)
@@ -249,5 +264,43 @@ class OverlayRobotConfigStoreTest {
 
         store.update { it.copy(overlayScalePercent = 200) }
         assertEquals(110, store.getCurrent().overlayScalePercent)
+    }
+
+    @Test
+    fun `robots_json antigo e saneamento de leitura dos perfis`() {
+        val store = store()
+        // Backup/JSON anterior aos múltiplos perfis: sem platformIds e sem
+        // maxTripKm, os dois perfis leem genéricos e sem teto.
+        val oldJson = """
+            [{"id":"robot_short","name":"Robô 1 - Corridas Curtas","enabled":true},
+             {"id":"robot_long","name":"Robô 2 - Corridas Longas","enabled":false}]
+        """.trimIndent()
+        val migrated = store.parsePreferences(
+            preferencesOf(stringPreferencesKey("robots_json") to oldJson)
+        ).robots
+        assertEquals(2, migrated.size)
+        assertEquals("robot_long", migrated[1].id)
+        assertFalse(migrated[1].enabled)
+        migrated.forEach { robot ->
+            assertTrue(robot.platformIds.isEmpty())
+            assertTrue(robot.maxTripKm == null)
+        }
+
+        // Saneamento: id repetido não descarta perfil, nome vazio ganha
+        // nome, vínculo é canonicalizado e teto inválido vira sem teto.
+        val dirtyJson = """
+            [{"id":"a","name":"Um","enabled":true,"platformIds":["UBER","uber"],
+              "maxTripKm":10.0},
+             {"id":"a","name":"","enabled":false,"maxTripKm":-2.0}]
+        """.trimIndent()
+        val clean = store.parsePreferences(
+            preferencesOf(stringPreferencesKey("robots_json") to dirtyJson)
+        ).robots
+        assertEquals(2, clean.size)
+        assertEquals(2, clean.map { it.id }.toSet().size)
+        assertEquals(setOf("uber"), clean[0].platformIds)
+        assertEquals(10.0, clean[0].maxTripKm!!, 0.001)
+        assertTrue(clean[1].name.isNotBlank())
+        assertTrue(clean[1].maxTripKm == null)
     }
 }

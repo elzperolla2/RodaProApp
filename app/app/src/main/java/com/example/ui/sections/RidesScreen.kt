@@ -132,13 +132,11 @@ fun RidesScreen(
 
             if (uiState.robotRuntime.isHardLocked) {
                 item {
+                    // Banner único, idêntico ao das outras telas (sem cor
+                    // própria da Corridas, por especificação nova).
                     RobotHardLockBanner(
                         runtime = uiState.robotRuntime,
-                        onUnlockClick = onUnlockRobot,
-                        containerColor = RidesPalette.BannerBackground,
-                        borderColor = RidesPalette.BannerBorder,
-                        unlockButtonColor = RidesPalette.Green,
-                        compact = true
+                        onUnlockClick = onUnlockRobot
                     )
                 }
             }
