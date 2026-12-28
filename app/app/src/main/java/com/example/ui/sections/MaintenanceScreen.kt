@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
@@ -97,7 +98,11 @@ fun MaintenanceScreen(
     onRecordMaintenanceService: (MaintenanceItemEntity, Double, Double, String) -> Unit,
     onDeleteMaintenanceItem: (Long) -> Unit,
     onLoadSuggestedTemplates: () -> Unit,
-    onNavigateToSettings: () -> Unit,
+    // "Editar veículo" é atalho exato para o grupo 1 de Ajustes.
+    onNavigateToCarGroup: () -> Unit,
+    // Seta de voltar quando empilhada (Início/grupo 1) ou no celular;
+    // nulo na aba do rail (tablet).
+    onNavigateBack: (() -> Unit)? = null,
     onClearFeedback: () -> Unit
 ) {
     val summary = uiState.maintenanceSummary
@@ -125,8 +130,22 @@ fun MaintenanceScreen(
     ) {
         // Header + Live GPS Odometer
         item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onNavigateBack != null) {
+                    IconButton(
+                        onClick = onNavigateBack,
+                        modifier = Modifier.size(48.dp).testTag("maintenance_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Voltar",
+                            tint = TextPrimary
+                        )
+                    }
+                }
+                Box(modifier = Modifier.weight(1f)) {
             RodaScreenHeader(
-                title = "Manutenção & EV",
+                title = "Manutenção",
                 subtitle = "Odômetro GPS: ${RodaFormatters.km(summary.liveVehicleOdometerKm)}",
                 icon = Icons.Filled.Build,
                 iconTint = RodaYellow,
@@ -139,10 +158,12 @@ fun MaintenanceScreen(
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Novo Item")
+                        Text("Novo", maxLines = 1)
                     }
                 }
             )
+                }
+            }
         }
 
         // Alert Banner when items are due or soon
@@ -207,8 +228,8 @@ fun MaintenanceScreen(
                             )
                         }
                     }
-                    TextButton(onClick = onNavigateToSettings) {
-                        Text("Editar EV/Veículo", color = RodaYellow)
+                    TextButton(onClick = onNavigateToCarGroup, modifier = Modifier.testTag("maintenance_edit_vehicle_button")) {
+                        Text("Editar veículo", color = RodaYellow)
                     }
                 }
 

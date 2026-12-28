@@ -134,12 +134,6 @@ private val CardCardBorder = BorderNavy
 private val CardAccent = RodaYellow
 private val CardGreen = Color(0xFF00C853)
 
-/** Abas da tela do Cartão da corrida. */
-private enum class CardTab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    APARÊNCIA("Aparência", Icons.Filled.Layers),
-    POSIÇÃO("Posição", Icons.Filled.LocationOn),
-    COMPORTAMENTO("Comportamento", Icons.Filled.Tune)
-}
 
 /** Estado da prévia (Recusar/Atenção/Aceitar). */
 private enum class PreviewGrade(val label: String, val grade: SemaphoreGrade) {
@@ -148,22 +142,24 @@ private enum class PreviewGrade(val label: String, val grade: SemaphoreGrade) {
     ACEITAR("Aceitar", SemaphoreGrade.OTIMA)
 }
 
+/**
+ * Grupo 5 · Cartão da corrida (Fases D+E): rolagem única sem abas, prévia
+ * fixa no topo e autosave — sliders gravam ao soltar
+ * (`onValueChangeFinished`), com prévia local durante o arrasto.
+ * Cabeçalho e voltar são da casca ([SettingsScreen]).
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CardSettingsScreen(
     config: RideEvaluationConfig,
     overlayPermissionGranted: Boolean,
     onUpdateConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
-    onBack: () -> Unit
+    onNavigateToPermissions: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
 
-    // Estado das abas
-    var selectedTab by rememberSaveable { mutableStateOf(CardTab.APARÊNCIA) }
-
-    // Estado da prévia fixa
-    var previewGrade by remember { mutableStateOf(PreviewGrade.ACEITAR) }
+    // Estado da prévia fixa (padrão: Atenção)
+    var previewGrade by remember { mutableStateOf(PreviewGrade.ATENCAO) }
 
     // Estado para área de arrasto (Posição)
     var dragAreaSize by remember { mutableStateOf(IntSize.Zero) }
@@ -174,115 +170,137 @@ fun CardSettingsScreen(
     // Estado para dialog de confirmação "Restaurar padrão"
     var showRestoreConfirm by remember { mutableStateOf(false) }
 
-    // Estado para debounce de sliders (salvar ao soltar)
+    // Valores locais durante o arrasto (prévia); grava só ao soltar.
     var pendingOpacity by remember { mutableStateOf<Int?>(null) }
     var pendingSize by remember { mutableStateOf<Int?>(null) }
     var pendingDuration by remember { mutableStateOf<Int?>(null) }
-    var pendingQuietStart by remember { mutableStateOf<Int?>(null) }
-    var pendingQuietEnd by remember { mutableStateOf<Int?>(null) }
+    var pendingPosX by remember { mutableStateOf<Int?>(null) }
+    var pendingPosY by remember { mutableStateOf<Int?>(null) }
 
-    BackHandler { onBack() }
+    val previewConfig = config.copy(
+        overlayOpacityPercent = pendingOpacity ?: config.overlayOpacityPercent,
+        overlayScalePercent = pendingSize ?: config.overlayScalePercent,
+        overlayDurationSeconds = pendingDuration ?: config.overlayDurationSeconds,
+        overlayPositionXPercent = pendingPosX ?: config.overlayPositionXPercent,
+        overlayPositionYPercent = pendingPosY ?: config.overlayPositionYPercent
+    )
 
-    Scaffold(
-        containerColor = CardScreenBg,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            TopAppBar(
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                title = {
-                    Text(
-                        text = "Cartão da corrida",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CardScreenBg)
+            .padding(top = 12.dp)
+    ) {
+        // ========== PRÉVIA FIXA NO TOPO ==========
+        StickyPreviewSection(
+            config = previewConfig,
+            previewGrade = previewGrade,
+            onGradeChange = { previewGrade = it },
+            overlayPermissionGranted = overlayPermissionGranted,
+            onTestOverlay = {
+                if (overlayPermissionGranted) {
+                    RodaNorteOverlayService.showPreviewSample(
+                        context,
+                        previewConfig,
+                        previewGrade.grade
                     )
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("card_settings_back")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Voltar",
-                            tint = TextPrimary
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = CardScreenBg)
-            )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .background(CardScreenBg)
-        ) {
-            // ========== PRÉVIA FIXA NO TOPO (STICKY) ==========
-            StickyPreviewSection(
-                config = config,
-                previewGrade = previewGrade,
-                onGradeChange = { previewGrade = it },
-                overlayPermissionGranted = overlayPermissionGranted,
-                onTestOverlay = {
-                    if (overlayPermissionGranted) {
-                        RodaNorteOverlayService.showPreviewSample(context, config, previewGrade.grade)
-                    } else {
-                        SystemPermissionsHelper.openOverlaySettings(context)
-                    }
+                } else {
+                    onNavigateToPermissions()
                 }
-            )
+            }
+        )
 
-            Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
-            // ========== ABAS ==========
-            TabRowSection(
-                tabs = CardTab.values(),
-                selectedTab = selectedTab,
-                onTabChange = { selectedTab = it }
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // ========== CONTEÚDO DA ABA SELECIONADA ==========
-            when (selectedTab) {
-                CardTab.APARÊNCIA -> AparenciaTabContent(
-                    config = config,
+        // ========== ROLAGEM ÚNICA (sem abas) ==========
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .background(CardScreenBg),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                bottom = SettingsBottomPadding
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                AparenciaSectionContent(
+                    config = previewConfig,
                     onUpdate = onUpdateConfig,
-                    previewGrade = previewGrade.grade,
-                    onPreviewGradeChange = { sg: SemaphoreGrade -> previewGrade = PreviewGrade.values().first { it.grade == sg } },
-                    showRestoreConfirm = { showRestoreConfirm = true },
-                    pendingOpacity = pendingOpacity,
                     onPendingOpacityChange = { pendingOpacity = it },
-                    pendingSize = pendingSize,
-                    onPendingSizeChange = { pendingSize = it }
+                    onCommitOpacity = { value ->
+                        onUpdateConfig { it.copy(overlayOpacityPercent = value) }
+                    },
+                    onPendingSizeChange = { pendingSize = it },
+                    onCommitSize = { value ->
+                        onUpdateConfig { it.copy(overlayScalePercent = value) }
+                    }
                 )
-
-                CardTab.POSIÇÃO -> PosicaoTabContent(
-                    config = config,
-                    onUpdatePosition = { x, y ->
-                        onUpdateConfig { it.copy(overlayPositionXPercent = x, overlayPositionYPercent = y) }
+            }
+            item {
+                PosicaoSectionContent(
+                    config = previewConfig,
+                    onPreviewPosition = { x, y ->
+                        pendingPosX = x
+                        pendingPosY = y
+                    },
+                    onCommitPosition = { x, y ->
+                        pendingPosX = x
+                        pendingPosY = y
+                        onUpdateConfig {
+                            it.copy(
+                                overlayPositionXPercent = x,
+                                overlayPositionYPercent = y
+                            )
+                        }
                     },
                     dragAreaSize = dragAreaSize,
                     onDragAreaSizeChange = { dragAreaSize = it },
                     showFineAdjustment = showFineAdjustment,
                     onShowFineAdjustmentChange = { showFineAdjustment = it }
                 )
-
-                CardTab.COMPORTAMENTO -> ComportamentoTabContent(
-                    config = config,
+            }
+            item {
+                ComportamentoSectionContent(
+                    config = previewConfig,
                     onUpdate = onUpdateConfig,
-                    previewGrade = previewGrade.grade,
-                    onPreviewGradeChange = { sg: SemaphoreGrade -> previewGrade = PreviewGrade.values().first { it.grade == sg } },
-                    pendingDuration = pendingDuration,
                     onPendingDurationChange = { pendingDuration = it },
-                    pendingQuietStart = pendingQuietStart,
-                    onPendingQuietStartChange = { pendingQuietStart = it },
-                    pendingQuietEnd = pendingQuietEnd,
-                    onPendingQuietEndChange = { pendingQuietEnd = it }
+                    onCommitDuration = { value ->
+                        onUpdateConfig { it.copy(overlayDurationSeconds = value) }
+                    }
                 )
+            }
+            item {
+                OutlinedButton(
+                    onClick = { showRestoreConfirm = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("card_restore_defaults"),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, AlertRed.copy(alpha = 0.6f))
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.Restore,
+                            contentDescription = null,
+                            tint = AlertRed,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            "Restaurar padrão do cartão",
+                            color = AlertRed,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
     }
@@ -292,10 +310,10 @@ fun CardSettingsScreen(
         AlertDialog(
             onDismissRequest = { showRestoreConfirm = false },
             containerColor = NightNavy,
-            title = { Text("Restaurar padrão", color = TextPrimary) },
+            title = { Text("Restaurar padrão do cartão?", color = TextPrimary) },
             text = {
                 Text(
-                    text = "Isso vai voltar o modelo, opacidade, tamanho, métricas e exibição do lucro para os valores de fábrica. Sua posição e comportamentos (duração, vibração, silêncio) não mudam.",
+                    text = "Modelo, tamanho, posição e comportamento do cartão voltam ao padrão de fábrica.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )
@@ -303,21 +321,34 @@ fun CardSettingsScreen(
             confirmButton = {
                 Button(
                     onClick = {
+                        pendingOpacity = null
+                        pendingSize = null
+                        pendingDuration = null
+                        pendingPosX = null
+                        pendingPosY = null
                         onUpdateConfig { it.copy(
-                            overlayStyle = SemaphoreOverlayStyle.PAINEL_VELOCIMETRO,
-                            overlayOpacityPercent = 85,
-                            overlayScalePercent = 75,
+                            overlayStyle = SemaphoreOverlayStyle.CLASSICO_VERTICAL,
+                            overlayOpacityPercent = 94,
+                            overlayScalePercent = 100,
+                            overlayPositionXPercent = 50,
+                            overlayPositionYPercent = 14,
+                            overlayDurationSeconds = 25,
                             overlayShowPerKm = true,
                             overlayShowPerHour = true,
                             overlayShowProfit = true,
                             overlayShowPerMinute = false,
-                            profitDisplayMode = ProfitDisplayMode.NET_VALUE
+                            profitDisplayMode = ProfitDisplayMode.NET_VALUE,
+                            registrationMode = OverlayRegistrationMode.AUTO_REGISTER,
+                            overlayVibrate = true,
+                            notificationQuietEnabled = true,
+                            notificationQuietStartHour = 22,
+                            notificationQuietEndHour = 7
                         ) }
                         showRestoreConfirm = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CardAccent, contentColor = MidnightBg)
                 ) {
-                    Text("Confirmar", fontWeight = FontWeight.Bold)
+                    Text("Restaurar", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -424,6 +455,15 @@ private fun StickyPreviewSection(
                 animateCountdown = false
             )
 
+            if (!overlayPermissionGranted) {
+                Text(
+                    text = "Para testar, ative 'Sobrepor outros apps' em " +
+                        "Permissões do aparelho.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AlertAmber
+                )
+            }
+
             // Botão "Testar na tela"
             Button(
                 onClick = onTestOverlay,
@@ -450,7 +490,7 @@ private fun StickyPreviewSection(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (overlayPermissionGranted) "Testar na tela" else "Permitir sobreposição para testar",
+                        text = if (overlayPermissionGranted) "Testar na tela" else "Ativar sobreposição",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                         color = if (overlayPermissionGranted) Color.White else TextPrimary,
                         maxLines = 1
@@ -461,178 +501,75 @@ private fun StickyPreviewSection(
     }
 }
 
-/* ==================== LINHA DE ABAS ==================== */
-
-@Composable
-private fun TabRowSection(
-    tabs: Array<CardTab>,
-    selectedTab: CardTab,
-    onTabChange: (CardTab) -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = CardCardBg,
-        border = BorderStroke(1.dp, CardCardBorder),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .testTag("card_tab_row")
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            tabs.forEach { tab ->
-                val selected = selectedTab == tab
-                val tint by animateColorAsState(
-                    targetValue = if (selected) CardAccent else TextMuted,
-                    animationSpec = spring(dampingRatio = 0.8f, stiffness = 200f)
-                )
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onTabChange(tab) }
-                        .testTag("card_tab_${tab.name.lowercase()}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = null,
-                            tint = tint,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
-                            ),
-                            color = tint,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/* ==================== ABA: APARÊNCIA ==================== */
+/* ==================== MODELO, OPACIDADE, TAMANHO, O QUE MOSTRAR ==================== */
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AparenciaTabContent(
+private fun AparenciaSectionContent(
     config: RideEvaluationConfig,
     onUpdate: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
-    previewGrade: SemaphoreGrade,
-    onPreviewGradeChange: (SemaphoreGrade) -> Unit,
-    showRestoreConfirm: () -> Unit,
-    pendingOpacity: Int?,
     onPendingOpacityChange: (Int?) -> Unit,
-    pendingSize: Int?,
-    onPendingSizeChange: (Int?) -> Unit
+    onCommitOpacity: (Int) -> Unit,
+    onPendingSizeChange: (Int?) -> Unit,
+    onCommitSize: (Int) -> Unit
 ) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .background(CardScreenBg),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        // Modelo do cartão
-        item { CardSectionTitle("MODELO DO CARTÃO") }
-        item {
-            CardModelSelector(
-                config = config,
-                onUpdate = onUpdate,
-                previewGrade = previewGrade,
-                onPreviewGradeChange = onPreviewGradeChange
-            )
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        CardSectionTitle("MODELO DO CARTÃO")
+        CardModelSelector(config = config, onUpdate = onUpdate)
 
-        // Opacidade e Tamanho (sliders)
-        item { CardSectionTitle("APARÊNCIA") }
-        item {
-            CardSlider(
-                label = "Opacidade",
-                value = config.overlayOpacityPercent,
-                min = 65,
-                max = 100,
-                step = 5,
-                unit = "%",
-                showValue = true,
-                onValueChange = { v ->
-                    onUpdate { it.copy(overlayOpacityPercent = v) }
-                    onPendingOpacityChange(v)
-                },
-                testTag = "card_opacity_slider"
-            )
-        }
-        item {
-            CardSlider(
-                label = "Tamanho",
-                value = config.overlayScalePercent,
-                min = 40,
-                max = 110,
-                step = 5,
-                unit = "%",
-                showValue = true,
-                onValueChange = { v ->
-                    onUpdate { it.copy(overlayScalePercent = v) }
-                    onPendingSizeChange(v)
-                },
-                testTag = "card_size_slider"
-            )
-        }
+        CardSlider(
+            label = "Opacidade",
+            value = config.overlayOpacityPercent,
+            min = 65,
+            max = 100,
+            step = 1,
+            unit = "%",
+            showValue = true,
+            onValueChange = { v -> onPendingOpacityChange(v) },
+            onValueChangeFinished = { value -> onCommitOpacity(value) },
+            testTag = "card_opacity_slider"
+        )
+        CardSlider(
+            label = "Tamanho",
+            value = config.overlayScalePercent.coerceIn(60, 110),
+            min = 60,
+            max = 110,
+            step = 5,
+            unit = "%",
+            showValue = true,
+            onValueChange = { v -> onPendingSizeChange(v) },
+            onValueChangeFinished = { value -> onCommitSize(value) },
+            testTag = "card_size_slider"
+        )
 
-        // O que mostrar no cartão
-        item { CardSectionTitle("O QUE MOSTRAR NO CARTÃO") }
-        item {
-            CardToggleRow(
+        CardSectionTitle("O QUE MOSTRAR")
+        CardToggleRow(
                 title = "Ganho por km (R$/km)",
                 checked = config.overlayShowPerKm,
                 onCheckedChange = { enabled -> onUpdate { cfg -> cfg.copy(overlayShowPerKm = enabled) } },
                 testTag = "card_toggle_per_km"
             )
-        }
-        item {
-            CardToggleRow(
+        CardToggleRow(
                 title = "Ganho por hora (R$/h)",
                 checked = config.overlayShowPerHour,
                 onCheckedChange = { enabled -> onUpdate { cfg -> cfg.copy(overlayShowPerHour = enabled) } },
                 testTag = "card_toggle_per_hour"
             )
-        }
-        item {
-            CardToggleRow(
+        CardToggleRow(
                 title = "Lucro líquido",
                 checked = config.overlayShowProfit,
                 onCheckedChange = { enabled -> onUpdate { cfg -> cfg.copy(overlayShowProfit = enabled) } },
                 testTag = "card_toggle_profit"
             )
-        }
-        item {
-            CardToggleRow(
+        CardToggleRow(
                 title = "Ganho por minuto (R$/min)",
                 checked = config.overlayShowPerMinute,
                 onCheckedChange = { enabled -> onUpdate { cfg -> cfg.copy(overlayShowPerMinute = enabled) } },
                 testTag = "card_toggle_per_minute"
             )
-        }
 
-        // Exibição do lucro
-        item { CardSectionTitle("EXIBIÇÃO DO LUCRO") }
-        item {
-            CardChipGroup(
+        CardSectionTitle("EXIBIÇÃO DO LUCRO")
+        CardChipGroup(
                 options = ProfitDisplayMode.entries.map { it.label },
                 selectedIndex = ProfitDisplayMode.entries.indexOf(config.profitDisplayMode),
                 onSelect = { idx ->
@@ -640,31 +577,7 @@ private fun AparenciaTabContent(
                 },
                 testTagPrefix = "card_profit_display"
             )
-        }
 
-        // Restaurar padrão
-        item { CardSectionTitle("RESTAURAR") }
-        item {
-            OutlinedButton(
-                onClick = showRestoreConfirm,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .testTag("card_restore_defaults"),
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, CardCardBorder)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Filled.Restore, contentDescription = null, tint = CardAccent, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Restaurar padrão", color = CardAccent, fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-            }
-        }
     }
 }
 
@@ -687,9 +600,7 @@ private fun CardSectionTitle(title: String) {
 @Composable
 private fun CardModelSelector(
     config: RideEvaluationConfig,
-    onUpdate: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
-    previewGrade: SemaphoreGrade,
-    onPreviewGradeChange: (SemaphoreGrade) -> Unit
+    onUpdate: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SemaphoreOverlayStyle.entries.chunked(2).forEach { pair ->
@@ -716,7 +627,8 @@ private fun CardModelSelector(
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
                             ) {
                                 Text(
                                     text = style.shortLabel,
@@ -757,8 +669,13 @@ private fun CardSlider(
     unit: String,
     showValue: Boolean,
     onValueChange: (Int) -> Unit,
-    testTag: String
+    testTag: String,
+    onValueChangeFinished: (Int) -> Unit = {}
 ) {
+    // Último valor do gesto: grava esse ao soltar, sem depender de
+    // recomposição entre o último movimento e o fim do arrasto.
+    var latestValue by remember { mutableStateOf(value) }
+    LaunchedEffect(value) { latestValue = value }
     val displayValue = "$value$unit"
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -787,10 +704,12 @@ private fun CardSlider(
                 value = (value - min).toFloat(),
                 onValueChange = { f ->
                     val stepped = (min + Math.round(f / step) * step).coerceIn(min, max)
+                    latestValue = stepped
                     onValueChange(stepped)
                 },
                 valueRange = 0f..(max - min).toFloat(),
-                steps = ((max - min) / step),
+                steps = (((max - min) / step) - 1).coerceAtLeast(0),
+                onValueChangeFinished = { onValueChangeFinished(latestValue) },
                 colors = SliderDefaults.colors(
                     thumbColor = CardAccent,
                     activeTrackColor = CardAccent,
@@ -862,13 +781,14 @@ private fun CardChipGroup(
     }
 }
 
-/* ==================== ABA: POSIÇÃO ==================== */
+/* ==================== POSIÇÃO NA TELA ==================== */
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PosicaoTabContent(
+private fun PosicaoSectionContent(
     config: RideEvaluationConfig,
-    onUpdatePosition: (Int, Int) -> Unit,
+    onPreviewPosition: (Int, Int) -> Unit,
+    onCommitPosition: (Int, Int) -> Unit,
     dragAreaSize: IntSize,
     onDragAreaSizeChange: (IntSize) -> Unit,
     showFineAdjustment: Boolean,
@@ -877,63 +797,55 @@ private fun PosicaoTabContent(
     val posX = config.overlayPositionXPercent
     val posY = config.overlayPositionYPercent
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .background(CardScreenBg),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        // Presets rápidos
-        item { CardSectionTitle("PRESETS RÁPIDOS") }
-        item {
-            CardPresetChips(
-                currentX = posX,
-                currentY = posY,
-                onSelect = onUpdatePosition
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        CardSectionTitle("POSIÇÃO NA TELA")
+        CardPresetChips(
+            currentX = posX,
+            currentY = posY,
+            onSelect = onCommitPosition
+        )
+        Text(
+            "Arraste ou toque onde o cartão deve ficar.",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted
+        )
+        CardDragArea(
+            config = config,
+            currentX = posX,
+            currentY = posY,
+            onPositionPreview = onPreviewPosition,
+            onPositionCommit = onCommitPosition,
+            onSizeChange = onDragAreaSizeChange
+        )
+        CardCollapsibleSection(
+            title = "Ajuste fino (X $posX% · Y $posY%)",
+            expanded = showFineAdjustment,
+            onToggle = onShowFineAdjustmentChange
+        ) {
+            CardSlider(
+                label = "Horizontal (X)",
+                value = posX,
+                min = 0,
+                max = 100,
+                step = 1,
+                unit = "%",
+                showValue = true,
+                onValueChange = { v -> onPreviewPosition(v, posY) },
+                onValueChangeFinished = { value -> onCommitPosition(value, posY) },
+                testTag = "card_fine_x_slider"
             )
-        }
-
-        // Área visual arrastável
-        item { CardSectionTitle("ARRASTAR NA TELA") }
-        item {
-            CardDragArea(
-                config = config,
-                currentX = posX,
-                currentY = posY,
-                onPositionChange = onUpdatePosition,
-                onSizeChange = onDragAreaSizeChange
+            CardSlider(
+                label = "Vertical (Y)",
+                value = posY,
+                min = 0,
+                max = 100,
+                step = 1,
+                unit = "%",
+                showValue = true,
+                onValueChange = { v -> onPreviewPosition(posX, v) },
+                onValueChangeFinished = { value -> onCommitPosition(posX, value) },
+                testTag = "card_fine_y_slider"
             )
-        }
-
-        // Ajuste fino (recolhível)
-        item {
-            CardCollapsibleSection(
-                title = "Ajuste fino (X / Y %)",
-                expanded = showFineAdjustment,
-                onToggle = onShowFineAdjustmentChange
-            ) {
-                CardStepper(
-                    label = "Horizontal (X)",
-                    value = posX,
-                    unit = "%",
-                    min = 0,
-                    max = 100,
-                    step = 5,
-                    onValueChange = { v -> onUpdatePosition(v, posY) }
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                CardStepper(
-                    label = "Vertical (Y)",
-                    value = posY,
-                    unit = "%",
-                    min = 0,
-                    max = 100,
-                    step = 5,
-                    onValueChange = { v -> onUpdatePosition(posX, v) }
-                )
-            }
         }
     }
 }
@@ -982,7 +894,8 @@ private fun CardDragArea(
     config: RideEvaluationConfig,
     currentX: Int,
     currentY: Int,
-    onPositionChange: (Int, Int) -> Unit,
+    onPositionPreview: (Int, Int) -> Unit,
+    onPositionCommit: (Int, Int) -> Unit,
     onSizeChange: (IntSize) -> Unit
 ) {
     val overlayFractionW = when (config.overlayStyle) {
@@ -1005,9 +918,15 @@ private fun CardDragArea(
     var dragStartY by remember { mutableStateOf(0) }
     var dragAccX by remember { mutableStateOf(0f) }
     var dragAccY by remember { mutableStateOf(0f) }
-    val scaleFactor = config.overlayScalePercent.coerceIn(40, 110) / 100f
+    val scaleFactor = config.overlayScalePercent.coerceIn(60, 110) / 100f
 
-    fun updateFromOffset(offsetX: Float, offsetY: Float, widthPx: Int, heightPx: Int) {
+    fun updateFromOffset(
+        offsetX: Float,
+        offsetY: Float,
+        widthPx: Int,
+        heightPx: Int,
+        commit: Boolean
+    ) {
         if (widthPx <= 0 || heightPx <= 0) return
         val boxW = widthPx * overlayFractionW * scaleFactor
         val boxH = heightPx * overlayFractionH * scaleFactor
@@ -1015,7 +934,7 @@ private fun CardDragArea(
         val availH = (heightPx - boxH).coerceAtLeast(1f)
         val xPct = (((offsetX - boxW / 2f) / availW) * 100f).roundToInt().coerceIn(0, 100)
         val yPct = (((offsetY - boxH / 2f) / availH) * 100f).roundToInt().coerceIn(0, 100)
-        onPositionChange(xPct, yPct)
+        if (commit) onPositionCommit(xPct, yPct) else onPositionPreview(xPct, yPct)
     }
 
     Surface(
@@ -1037,10 +956,19 @@ private fun CardDragArea(
                     onSizeChange(size)
                 }
                 .pointerInput(config.overlayStyle) {
-                    detectTapGestures { tap -> updateFromOffset(tap.x, tap.y, dragSize.width, dragSize.height) }
+                    detectTapGestures { tap ->
+                        updateFromOffset(tap.x, tap.y, dragSize.width, dragSize.height, commit = true)
+                    }
                 }
                 .pointerInput(config.overlayStyle) {
                     detectDragGestures(
+                        onDragEnd = {
+                            // Grava só ao soltar; durante o arrasto é prévia local.
+                            onPositionCommit(currentXState, currentYState)
+                        },
+                        onDragCancel = {
+                            onPositionCommit(currentXState, currentYState)
+                        },
                         onDragStart = {
                             dragStartX = currentXState
                             dragStartY = currentYState
@@ -1056,7 +984,7 @@ private fun CardDragArea(
                             val availH = (dragSize.height * (1f - overlayFractionH * scaleFactor)).coerceAtLeast(1f)
                             val nx = (dragStartX + dragAccX / availW * 100f).roundToInt().coerceIn(0, 100)
                             val ny = (dragStartY + dragAccY / availH * 100f).roundToInt().coerceIn(0, 100)
-                            onPositionChange(nx, ny)
+                            onPositionPreview(nx, ny)
                         }
                     )
                 }
@@ -1184,10 +1112,14 @@ private fun CardStepper(
     min: Int,
     max: Int,
     step: Int,
-    onValueChange: (Int) -> Unit
+    onValueChange: (Int) -> Unit,
+    wrap: Boolean = false,
+    testTag: String? = null
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1202,13 +1134,18 @@ private fun CardStepper(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             IconButton(
-                onClick = { if (value > min) onValueChange(value - step) },
-                modifier = Modifier.size(32.dp)
+                onClick = {
+                    when {
+                        value > min -> onValueChange(value - step)
+                        wrap -> onValueChange(max)
+                    }
+                },
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.Remove,
-                    contentDescription = "Diminuir",
-                    tint = if (value > min) CardAccent else TextMuted
+                    contentDescription = "Diminuir $label",
+                    tint = if (value > min || wrap) CardAccent else TextMuted
                 )
             }
             Text(
@@ -1219,140 +1156,130 @@ private fun CardStepper(
                 textAlign = TextAlign.Center
             )
             IconButton(
-                onClick = { if (value < max) onValueChange(value + step) },
-                modifier = Modifier.size(32.dp)
+                onClick = {
+                    when {
+                        value < max -> onValueChange(value + step)
+                        wrap -> onValueChange(min)
+                    }
+                },
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.Add,
-                    contentDescription = "Aumentar",
-                    tint = if (value < max) CardAccent else TextMuted
+                    contentDescription = "Aumentar $label",
+                    tint = if (value < max || wrap) CardAccent else TextMuted
                 )
             }
         }
     }
 }
 
-/* ==================== ABA: COMPORTAMENTO ==================== */
+/* ==================== COMPORTAMENTO ==================== */
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ComportamentoTabContent(
+private fun ComportamentoSectionContent(
     config: RideEvaluationConfig,
     onUpdate: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
-    previewGrade: SemaphoreGrade,
-    onPreviewGradeChange: (SemaphoreGrade) -> Unit,
-    pendingDuration: Int?,
     onPendingDurationChange: (Int?) -> Unit,
-    pendingQuietStart: Int?,
-    onPendingQuietStartChange: (Int?) -> Unit,
-    pendingQuietEnd: Int?,
-    onPendingQuietEndChange: (Int?) -> Unit
+    onCommitDuration: (Int) -> Unit
 ) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .background(CardScreenBg),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        // Duração do cartão
-        item { CardSectionTitle("DURAÇÃO DO CARTÃO") }
-        item {
-            CardSlider(
-                label = "Tempo na tela",
-                value = config.overlayDurationSeconds,
-                min = 5,
-                max = 60,
-                step = 5,
-                unit = "s",
-                showValue = true,
-                onValueChange = { v ->
-                    onUpdate { it.copy(overlayDurationSeconds = v) }
-                    onPendingDurationChange(v)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        CardSectionTitle("COMPORTAMENTO")
+        CardSlider(
+            label = "Tempo na tela",
+            value = config.overlayDurationSeconds,
+            min = 5,
+            max = 60,
+            step = 5,
+            unit = "s",
+            showValue = true,
+            onValueChange = { v -> onPendingDurationChange(v) },
+            onValueChangeFinished = { value -> onCommitDuration(value) },
+            testTag = "card_duration_slider"
+        )
+        Text(
+            "Quanto tempo o cartão fica visível.",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted
+        )
+
+        CardSectionTitle("MODO DE REGISTRO")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            RegistrationModeChip(
+                title = "Auto-registrar",
+                subtitle = "Registra a corrida ao aceitar",
+                icon = Icons.Filled.Bolt,
+                selected = config.registrationMode == OverlayRegistrationMode.AUTO_REGISTER,
+                onClick = {
+                    onUpdate { it.copy(registrationMode = OverlayRegistrationMode.AUTO_REGISTER) }
                 },
-                testTag = "card_duration_slider"
+                modifier = Modifier.weight(1f).testTag("card_mode_auto")
+            )
+            RegistrationModeChip(
+                title = "Por toque",
+                subtitle = "Registra só se você tocar no cartão",
+                icon = Icons.Filled.DragIndicator,
+                selected = config.registrationMode == OverlayRegistrationMode.TAP_TO_REGISTER,
+                onClick = {
+                    onUpdate { it.copy(registrationMode = OverlayRegistrationMode.TAP_TO_REGISTER) }
+                },
+                modifier = Modifier.weight(1f).testTag("card_mode_tap")
             )
         }
 
-        // Modo de registro
-        item { CardSectionTitle("MODO DE REGISTRO") }
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                RegistrationModeChip(
-                    title = "Auto-registrar",
-                    subtitle = "Ao aceitar a corrida",
-                    icon = Icons.Filled.Bolt,
-                    selected = config.registrationMode == OverlayRegistrationMode.AUTO_REGISTER,
-                    onClick = { onUpdate { it.copy(registrationMode = OverlayRegistrationMode.AUTO_REGISTER) } },
-                    modifier = Modifier.weight(1f).testTag("card_mode_auto")
+        CardToggleRow(
+            title = "Vibrar ao aparecer",
+            checked = config.overlayVibrate,
+            onCheckedChange = { enabled ->
+                onUpdate { cfg -> cfg.copy(overlayVibrate = enabled) }
+            },
+            testTag = "card_toggle_vibrate"
+        )
+        CardToggleRow(
+            title = "Horário silencioso",
+            checked = config.notificationQuietEnabled,
+            onCheckedChange = { enabled ->
+                onUpdate { cfg -> cfg.copy(notificationQuietEnabled = enabled) }
+            },
+            testTag = "card_toggle_quiet_hours"
+        )
+        AnimatedVisibility(visible = config.notificationQuietEnabled) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CardStepper(
+                    label = "Início do silêncio",
+                    value = config.notificationQuietStartHour,
+                    unit = "h",
+                    min = 0,
+                    max = 23,
+                    step = 1,
+                    wrap = true,
+                    onValueChange = { v ->
+                        onUpdate { it.copy(notificationQuietStartHour = v) }
+                    },
+                    testTag = "card_quiet_start_stepper"
                 )
-                RegistrationModeChip(
-                    title = "Por toque",
-                    subtitle = "Toque no cartão para registrar",
-                    icon = Icons.Filled.DragIndicator,
-                    selected = config.registrationMode == OverlayRegistrationMode.TAP_TO_REGISTER,
-                    onClick = { onUpdate { it.copy(registrationMode = OverlayRegistrationMode.TAP_TO_REGISTER) } },
-                    modifier = Modifier.weight(1f).testTag("card_mode_tap")
+                CardStepper(
+                    label = "Fim do silêncio",
+                    value = config.notificationQuietEndHour,
+                    unit = "h",
+                    min = 0,
+                    max = 23,
+                    step = 1,
+                    wrap = true,
+                    onValueChange = { v ->
+                        onUpdate { it.copy(notificationQuietEndHour = v) }
+                    },
+                    testTag = "card_quiet_end_stepper"
                 )
-            }
-        }
-
-        // Feedback
-        item { CardSectionTitle("FEEDBACK") }
-        item {
-            CardToggleRow(
-                title = "Vibrar ao aparecer",
-                checked = config.overlayVibrate,
-                onCheckedChange = { enabled -> onUpdate { cfg -> cfg.copy(overlayVibrate = enabled) } },
-                testTag = "card_toggle_vibrate"
-            )
-        }
-
-        // Horário silencioso
-        item {
-            CardToggleRow(
-                title = "Horário silencioso",
-                checked = config.notificationQuietEnabled,
-                onCheckedChange = { enabled -> onUpdate { cfg -> cfg.copy(notificationQuietEnabled = enabled) } },
-                testTag = "card_toggle_quiet_hours"
-            )
-        }
-        item {
-            AnimatedVisibility(visible = config.notificationQuietEnabled) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CardSlider(
-                        label = "Início do silêncio",
-                        value = config.notificationQuietStartHour,
-                        min = 0,
-                        max = 23,
-                        step = 1,
-                        unit = "h",
-                        showValue = true,
-                        onValueChange = { v ->
-                            onUpdate { it.copy(notificationQuietStartHour = v) }
-                            onPendingQuietStartChange(v)
-                        },
-                        testTag = "card_quiet_start_slider"
-                    )
-                    CardSlider(
-                        label = "Fim do silêncio",
-                        value = config.notificationQuietEndHour,
-                        min = 0,
-                        max = 23,
-                        step = 1,
-                        unit = "h",
-                        showValue = true,
-                        onValueChange = { v ->
-                            onUpdate { it.copy(notificationQuietEndHour = v) }
-                            onPendingQuietEndChange(v)
-                        },
-                        testTag = "card_quiet_end_slider"
-                    )
-                }
+                Text(
+                    "Silencia só a notificação de oferta; o cartão continua aparecendo.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
             }
         }
     }
@@ -1372,7 +1299,7 @@ private fun RegistrationModeChip(
         color = if (selected) CardCardBorder else CardScreenBg,
         border = BorderStroke(1.2.dp, if (selected) CardAccent else CardCardBorder),
         modifier = modifier
-            .height(48.dp)
+            .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(10.dp))
             .clickable { onClick() }
     ) {
@@ -1389,7 +1316,7 @@ private fun RegistrationModeChip(
                     color = TextPrimary,
                     maxLines = 1
                 )
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 1)
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = TextMuted, maxLines = 2)
             }
         }
     }

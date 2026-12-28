@@ -66,7 +66,7 @@ class AppUpdateManager(
         val baseUrl = sessionStore.getConfiguredHttpsBaseUrl().trim()
         if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) {
             return@withContext AppUpdateStatus.Error(
-                "Configure a URL do servidor em Configurações → Conexão Backend HTTPS."
+                "Servidor não configurado neste aparelho; atualização indisponível."
             )
         }
 

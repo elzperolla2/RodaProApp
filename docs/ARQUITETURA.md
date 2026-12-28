@@ -47,7 +47,7 @@ Dois artefatos independentes, no mesmo repositório:
   ao aparelho.
 - **Rede**: toda comunicação é HTTPS; `usesCleartextTraffic=false`. A URL base vem do
   `BuildConfig.RODANORTE_API_BASE_URL` (definida no build, sem padrão) e pode ser
-  trocada em Configurações → Conexão Backend.
+  trocada só nos fluxos de login/administração; Ajustes → Minha conta e aplicativo mostra o estado.
 - **Atualização**: `AppUpdateManager` consulta `/api/v1/app/latest`, baixa o APK por HTTPS,
   valida SHA-256 e abre o instalador via `FileProvider`.
 
