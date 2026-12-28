@@ -151,10 +151,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     @Volatile
     private var adminCaptureAuthorizedCache: Boolean = true
 
-    /** null = ainda não carregado; vazio = todas as plataformas. */
-    @Volatile
-    private var monitoredPlatformIdsCache: Set<String>? = null
-
     /**
      * Configuração completa em memória, atualizada pelo collector. Evita uma
      * leitura de DataStore no caminho crítico de cada oferta.
@@ -173,7 +169,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         scope.launch {
             app.container.overlayRobotConfigStore.configFlow.collect { cfg ->
                 adminCaptureAuthorizedCache = cfg.adminScreenCaptureAuthorized
-                monitoredPlatformIdsCache = cfg.monitoredPlatforms
                 robotConfigCache = cfg
             }
         }
@@ -188,10 +183,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun isMonitoredNow(platformId: String): Boolean {
-        val selected = monitoredPlatformIdsCache ?: return true
-        return selected.isEmpty() || selected.contains(platformId.lowercase())
-    }
+    private fun isMonitoredNow(platformId: String): Boolean =
+        // Fase C: respeita também as plataformas explicitamente desligadas.
+        robotConfigCache?.isPlatformMonitored(platformId) ?: true
 
     /**
      * Só estes eventos podem anunciar oferta nova. Scroll, foco, hover e

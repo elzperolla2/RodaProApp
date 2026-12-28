@@ -59,6 +59,8 @@ import com.example.domain.rides.ProfitDisplayMode
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RideEvaluationEngine
 import com.example.domain.rides.RideEvaluationResult
+import com.example.domain.PtBrNumber
+import com.example.domain.financial.VehicleCostPreservation
 import com.example.domain.rides.SemaphoreGrade
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertRed
@@ -85,17 +87,8 @@ private enum class EvalTab(val label: String) {
     PREFERENCES("Preferências")
 }
 
-private fun parseEvalNumber(text: String): Double {
-    val trimmed = text.trim()
-    if (trimmed.isBlank()) return 0.0
-    val normalized = when {
-        trimmed.contains(',') && trimmed.contains('.') ->
-            trimmed.replace(".", "").replace(',', '.')
-        trimmed.contains(',') -> trimmed.replace(',', '.')
-        else -> trimmed
-    }
-    return normalized.toDoubleOrNull() ?: 0.0
-}
+/** Leitor pt-BR único (Fase C): "5.200,00" e "5.200" valem 5200. */
+private fun parseEvalNumber(text: String): Double = PtBrNumber.parseOrZero(text)
 
 private fun evalInput(value: Double, digits: Int = 2): String =
     if (value > 0.0) String.format(Locale("pt", "BR"), "%.${digits}f", value) else ""
@@ -155,28 +148,23 @@ fun SettingsCostsAndEvaluationPage(
         mutableStateOf(evalInput(profile?.fuelPricePerLiterBrl ?: 0.0))
     }
     var consumption by rememberSaveable(profile) {
-        mutableStateOf(evalInput(profile?.referenceConsumptionKmPerL ?: 0.0))
+        // Fase C: elétrico reabre com km/kWh, combustão com km/L.
+        mutableStateOf(evalInput(VehicleCostPreservation.initialConsumption(profile)))
     }
     var maintenancePerKm by rememberSaveable(profile) {
-        val monthlyKmBase = (profile?.monthlyKm ?: 0.0).takeIf { it >= 100.0 }
-        val direct = (profile?.maintenanceCostPerKmBrl ?: 0.0).takeIf { it > 0.0 }
-        val fromMonthly = if (monthlyKmBase != null) {
-            (profile?.maintenanceMonthlyBrl ?: 0.0) / monthlyKmBase
-        } else {
-            0.0
-        }
-        mutableStateOf(evalInput(direct ?: fromMonthly))
+        // Mesma precedência do motor: mensal gravado vence o valor por km.
+        val monthlyKmBase = (profile?.monthlyKm ?: 0.0).takeIf { it > 0.0 } ?: 3000.0
+        val fromMonthly = (profile?.maintenanceMonthlyBrl ?: 0.0)
+            .takeIf { it > 0.0 }?.div(monthlyKmBase)
+        mutableStateOf(evalInput(fromMonthly ?: (profile?.maintenanceCostPerKmBrl ?: 0.0)))
     }
     var tiresWearPerKm by rememberSaveable(profile) {
-        val monthlyKmBase = (profile?.monthlyKm ?: 0.0).takeIf { it >= 100.0 }
-        val direct = ((profile?.tireCostPerKmBrl ?: 0.0) +
-            (profile?.depreciationPerKmBrl ?: 0.0)).takeIf { it > 0.0 }
-        val fromYearly = if (monthlyKmBase != null) {
-            (profile?.tiresYearlyBrl ?: 0.0) / 12.0 / monthlyKmBase
-        } else {
-            0.0
-        }
-        mutableStateOf(evalInput(direct ?: fromYearly))
+        // Mesma conta do motor: pneus/ano vence pneus/km; depreciação soma.
+        val monthlyKmBase = (profile?.monthlyKm ?: 0.0).takeIf { it > 0.0 } ?: 3000.0
+        val tirePerKm = (profile?.tiresYearlyBrl ?: 0.0)
+            .takeIf { it > 0.0 }?.div(12.0)?.div(monthlyKmBase)
+            ?: (profile?.tireCostPerKmBrl ?: 0.0)
+        mutableStateOf(evalInput(tirePerKm + (profile?.depreciationPerKmBrl ?: 0.0)))
     }
     var otherVariablePerKm by rememberSaveable(config) {
         mutableStateOf(evalInput(config.otherVariableCostPerKmBrl))
@@ -338,27 +326,36 @@ fun SettingsCostsAndEvaluationPage(
         } else {
             (profile?.referenceEfficiencyKmPerKwh ?: 6.5).coerceAtLeast(0.1)
         }
+        // Fase C: preservar detalhe não editado (seguro, IPVA, manutenção
+        // mensal, pneus/ano, depreciação, km mensal) em vez de zerar.
+        val resolvedCosts = VehicleCostPreservation.resolve(
+            profile = profile,
+            maintenancePerKmDraft = maintenance,
+            tiresWearPerKmDraft = tiresWear,
+            fixedMonthlyDraft = monthlyFixed,
+            estimatedMonthlyKm = estimatedMonthlyKm
+        )
         onSave(
             model.trim(),
             plate.trim().uppercase(),
             parseEvalNumber(tankLiters).coerceAtLeast(1.0),
             combustionConsumption,
             (monthlyFixed / days).coerceAtLeast(0.0),
-            maintenance.coerceAtLeast(0.0),
+            resolvedCosts.maintenancePerKmBrl,
             propulsion,
             parseEvalNumber(odometer),
             parseEvalNumber(batteryCapacity).coerceAtLeast(1.0),
             electricEfficiency,
-            tiresWear.coerceAtLeast(0.0),
-            0.0,
+            resolvedCosts.tireCostPerKmBrl,
+            resolvedCosts.depreciationPerKmBrl,
             parseEvalNumber(fuelPrice).coerceAtLeast(0.0),
-            monthlyFixed.coerceAtLeast(0.0),
-            0.0,
-            0.0,
+            resolvedCosts.financingMonthlyBrl,
+            resolvedCosts.insuranceYearlyBrl,
+            resolvedCosts.ipvaYearlyBrl,
             days,
-            0.0,
-            0.0,
-            estimatedMonthlyKm
+            resolvedCosts.maintenanceMonthlyBrl,
+            resolvedCosts.tiresYearlyBrl,
+            resolvedCosts.monthlyKm
         )
         onUpdateOverlayConfig { current -> draftConfig(current) }
     }

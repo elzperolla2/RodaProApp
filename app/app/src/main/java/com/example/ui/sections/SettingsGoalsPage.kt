@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.domain.PtBrNumber
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.ui.theme.BorderNavy
 import com.example.ui.theme.CardNavy
@@ -389,8 +390,8 @@ private fun GoalSummary(label: String, value: String, modifier: Modifier = Modif
 @Composable
 private fun goalFieldColors() = com.example.ui.theme.rodaFieldColors()
 
-private fun parseMoney(text: String): Double? =
-    text.replace('.', ',').replace(",", ".").toDoubleOrNull()
+/** Leitor pt-BR único (Fase C): "5.200,00" vale 5200, não inválido. */
+private fun parseMoney(text: String): Double? = PtBrNumber.parseOrNull(text)
 
 private fun formatMoney(value: Double): String =
     String.format(Locale("pt", "BR"), "%.2f", value)

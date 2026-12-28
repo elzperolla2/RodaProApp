@@ -274,6 +274,7 @@ fun RobotScreen(
                     item {
                         PlatformsTabContent(
                             config = config,
+                            onUpdateOverlayConfig = onUpdateOverlayConfig,
                             onTogglePlatformMode = onTogglePlatformMode,
                             onNavigateToPlatforms = onNavigateToPlatforms
                         )
@@ -487,6 +488,7 @@ private fun RobotStatusCard(
 @Composable
 private fun PlatformsTabContent(
     config: RideEvaluationConfig,
+    onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
     onTogglePlatformMode: (String, PlatformBotMode) -> Unit,
     onNavigateToPlatforms: () -> Unit
 ) {
@@ -589,7 +591,9 @@ private fun PlatformsTabContent(
                     Switch(
                         checked = monitored,
                         onCheckedChange = { enabled ->
-                            onTogglePlatformMode(spec.id, if (enabled) mode else PlatformBotMode.MANUAL)
+                            // Fase C: a chave liga/desliga o monitoramento de
+                            // verdade; AUTO/MANUAL continua no chip ao lado.
+                            onUpdateOverlayConfig { it.withPlatformMonitored(spec.id, enabled) }
                         },
                         colors = SwitchDefaults.colors(checkedThumbColor = MidnightBg, checkedTrackColor = if (isAuto) ProfitGreen else RodaYellow),
                         modifier = Modifier.testTag("platform_monitored_${spec.id}")

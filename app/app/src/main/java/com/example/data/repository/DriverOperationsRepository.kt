@@ -108,6 +108,22 @@ data class AccountSnapshot(
     val config: RideEvaluationConfig? = null
 )
 
+/**
+ * Fase C: conta que só configurou robô/cartão/metas (sem corridas nem
+ * veículo) também tem o que preservar — a configuração conta como conteúdo
+ * de backup. Snapshot totalmente vazio continua sem subir.
+ */
+internal fun AccountSnapshot.hasBackupContent(): Boolean =
+    journeys.isNotEmpty() ||
+        rides.isNotEmpty() ||
+        fuelings.isNotEmpty() ||
+        expenses.isNotEmpty() ||
+        maintenanceItems.isNotEmpty() ||
+        maintenanceLogs.isNotEmpty() ||
+        neighborhoods.isNotEmpty() ||
+        vehicleProfile != null ||
+        config != null
+
 // P2 (sync, mural, prints de candidato, backup) roda com concorrência
 // limitada: nunca disputa as threads de IO com o caminho crítico.
 @kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -258,10 +274,12 @@ class DriverOperationsRepository(
 
     suspend fun updateOverlayRobotConfig(
         transform: (RideEvaluationConfig) -> RideEvaluationConfig
-    ): OperationFeedback {
+    ): OperationFeedback = runCatching {
         overlayRobotConfigStore.update(transform)
         markBackupPending("settings")
-        return OperationFeedback.Success("Configurações do semáforo e robô salvas.")
+        OperationFeedback.Success("Configurações do semáforo e robô salvas.")
+    }.getOrElse {
+        OperationFeedback.Error("Não foi possível salvar a configuração: ${it.message ?: "erro de gravação"}.")
     }
 
     suspend fun startJourney(
@@ -1193,7 +1211,13 @@ class DriverOperationsRepository(
             val api = httpsClientFactory.createService(baseUrl)
             val push = flushPendingToServer(driverId = driverId, baseUrl = baseUrl)
 
+            // Fase C: falha de mural/notificações (rede ou formato) nunca
+            // bloqueia fechamento de turno nem backup pendente abaixo.
+            var muralOk = false
+            var notificationsOk = false
+            runCatching {
             val muralResp = api.getMuralPosts()
+            muralOk = muralResp.isSuccessful
             if (muralResp.isSuccessful) {
                 val posts = muralResp.body().orEmpty().map {
                     MuralPostEntity(
@@ -1208,7 +1232,10 @@ class DriverOperationsRepository(
                 }
                 if (posts.isNotEmpty()) muralDao.insertAll(posts)
             }
+            }
+            runCatching {
             val notifResp = api.getNotifications()
+            notificationsOk = notifResp.isSuccessful
             if (notifResp.isSuccessful) {
                 val items = notifResp.body().orEmpty().map {
                     NotificationEntity(
@@ -1224,6 +1251,7 @@ class DriverOperationsRepository(
                 if (items.isNotEmpty()) {
                     notificationDao.insertAll(items)
                 }
+            }
             }
             val pendingShift = daySessionStore?.getPendingShiftClose() ?: 0L
             if (pendingShift > 0L) {
@@ -1253,10 +1281,10 @@ class DriverOperationsRepository(
                     "Sincronização parcial: ${push.synced} registro(s) enviados, " +
                         "${push.failed} pendente(s) continuam na fila para a próxima tentativa."
                 )
-            } else if (!muralResp.isSuccessful || !notifResp.isSuccessful) {
+            } else if (!muralOk || !notificationsOk) {
                 OperationFeedback.Error(
                     "Pendências do turno enviadas, mas mural/notificações não atualizaram " +
-                        "(HTTP ${if (!muralResp.isSuccessful) muralResp.code() else notifResp.code()})."
+                        "Tente novamente mais tarde."
                 )
             } else if (push.synced > 0) {
                 OperationFeedback.Success("Servidor sincronizado (${push.synced} registros pendentes enviados).")
@@ -1317,14 +1345,7 @@ class DriverOperationsRepository(
         }
         return runCatching {
             val snapshot = buildAccountSnapshot(driverId)
-            if (snapshot.journeys.isEmpty() &&
-                snapshot.rides.isEmpty() &&
-                snapshot.fuelings.isEmpty() &&
-                snapshot.expenses.isEmpty() &&
-                snapshot.maintenanceItems.isEmpty() &&
-                snapshot.maintenanceLogs.isEmpty() &&
-                snapshot.vehicleProfile == null
-            ) {
+            if (!snapshot.hasBackupContent()) {
                 return@runCatching OperationFeedback.Error("Sem dados locais para backup.")
             }
             val json = snapshotAdapter.toJson(snapshot)
@@ -1416,9 +1437,13 @@ class DriverOperationsRepository(
             }
             snapshot.config?.let { restored ->
                 // Segurança: restaurar preferências nunca pode religar o
-                // auto-aceite sem uma ação explícita do motorista.
-                overlayRobotConfigStore.update {
-                    restored.copy(autoAcceptEnabled = false)
+                // auto-aceite sem uma ação explícita do motorista, nem
+                // reverter a autorização de captura atual do painel.
+                overlayRobotConfigStore.update { current ->
+                    restored.copy(
+                        autoAcceptEnabled = false,
+                        adminScreenCaptureAuthorized = current.adminScreenCaptureAuthorized
+                    )
                 }
             }
             OperationFeedback.Success(

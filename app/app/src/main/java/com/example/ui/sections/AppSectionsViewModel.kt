@@ -1105,7 +1105,9 @@ class AppSectionsViewModel(
 
     fun updateOverlayConfig(transform: (RideEvaluationConfig) -> RideEvaluationConfig) {
         viewModelScope.launch {
-            operationsRepository.updateOverlayRobotConfig(transform)
+            val result = operationsRepository.updateOverlayRobotConfig(transform)
+            // Sucesso é silencioso (salvamento automático); erro aparece.
+            if (result is OperationFeedback.Error) applyFeedback(result)
         }
     }
 
@@ -1155,15 +1157,10 @@ class AppSectionsViewModel(
         viewModelScope.launch {
             var enabledNow = false
             operationsRepository.updateOverlayRobotConfig { curr ->
-                val next = curr.monitoredPlatforms.toMutableSet()
-                enabledNow = if (next.contains(cleanId)) {
-                    next.remove(cleanId)
-                    false
-                } else {
-                    next.add(cleanId)
-                    true
-                }
-                curr.copy(monitoredPlatforms = next)
+                // Fase C: conjunto vazio antigo significa "todas"; desligar
+                // uma plataforma não pode passar a monitorar só ela.
+                enabledNow = !curr.isPlatformMonitored(cleanId)
+                curr.withPlatformMonitored(cleanId, enabledNow)
             }
             _feedback.value = if (enabledNow) {
                 "$label ativado no Semáforo e Robô." to false
