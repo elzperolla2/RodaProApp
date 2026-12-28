@@ -2,6 +2,7 @@ package com.example.data.local
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
@@ -24,6 +25,8 @@ import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private val Context.overlayRobotConfigStore: DataStore<Preferences> by preferencesDataStore(
     name = "rodanorte_overlay_robot_config"
@@ -101,6 +104,8 @@ class OverlayRobotConfigStore(private val context: Context) {
         val PLATFORM_MODE_OVERRIDES = stringPreferencesKey("platform_mode_overrides")
         val PLATFORM_ROBOT_FILTERS = stringPreferencesKey("platform_robot_filters")
         val MONITORED_PLATFORMS = stringPreferencesKey("monitored_platforms")
+        /** Plataformas desligadas explicitamente (Fase C, chave aditiva). */
+        val DISABLED_PLATFORMS = stringPreferencesKey("disabled_platforms")
         /** Robôs configurados (JSON). Versão 3+. */
         val ROBOTS_JSON = stringPreferencesKey("robots_json")
         /** Log avançado do robô (JSON, últimos 200 eventos). */
@@ -125,7 +130,17 @@ class OverlayRobotConfigStore(private val context: Context) {
     )
     private val robotLogAdapter = backupMoshi.adapter<List<com.example.domain.rides.RobotCaptureEvent>>(robotLogType)
 
-    val configFlow: Flow<RideEvaluationConfig> = context.overlayRobotConfigStore.data.map { p ->
+    /**
+     * Serializa todas as gravações da configuração. Sem isso, duas escritas
+     * simultâneas liam o mesmo snapshot e a segunda apagava a primeira
+     * (inclusive revertendo a liberação de captura vinda do painel).
+     */
+    private val writeMutex = Mutex()
+
+    val configFlow: Flow<RideEvaluationConfig> =
+        context.overlayRobotConfigStore.data.map { p -> parsePreferences(p) }
+
+    private fun parsePreferences(p: Preferences): RideEvaluationConfig {
         val rawTargetKm = p[Keys.TARGET_PER_KM] ?: 2.20
         val rawGoodKm = p[Keys.GOOD_PER_KM] ?: 2.50
         val rawGreatKm = p[Keys.GREAT_PER_KM] ?: 3.00
@@ -146,7 +161,7 @@ class OverlayRobotConfigStore(private val context: Context) {
             ?.let { text -> runCatching { robotConfigAdapter.fromJson(text) }.getOrNull() }
             ?: migrateFromLegacyRobots(p, targetKm, goodKm, greatKm)
 
-        RideEvaluationConfig(
+        return RideEvaluationConfig(
             overlayDurationSeconds = (p[Keys.OVERLAY_DURATION_SEC] ?: 25).coerceIn(5, 60),
             overlayStyle = p[Keys.OVERLAY_STYLE]
                 ?.let { runCatching { SemaphoreOverlayStyle.valueOf(it) }.getOrNull() }
@@ -193,7 +208,17 @@ class OverlayRobotConfigStore(private val context: Context) {
             notificationQuietEnabled = p[Keys.NOTIFICATION_QUIET_ENABLED] ?: true,
             notificationQuietStartHour = (p[Keys.NOTIFICATION_QUIET_START] ?: 22).coerceIn(0, 23),
             notificationQuietEndHour = (p[Keys.NOTIFICATION_QUIET_END] ?: 7).coerceIn(0, 23),
-            targetProfitMarginPercent = p[Keys.TARGET_PROFIT_MARGIN_PCT] ?: 30.0,
+            targetProfitMarginPercent = (p[Keys.TARGET_PROFIT_MARGIN_PCT] ?: 30.0).coerceIn(1.0, 90.0),
+            // Fase C: estes 8 campos eram gravados mas nunca relidos; o valor
+            // salvo voltava ao padrão a cada abertura do app.
+            maxPickupMinutes = (p[Keys.MAX_PICKUP_MINUTES] ?: 10).coerceIn(1, 60),
+            estimatedTimeSpeedKmh = (p[Keys.ESTIMATED_TIME_SPEED_KMH] ?: 30.0).coerceIn(0.0, 80.0),
+            minProfitPerRideBrl = (p[Keys.MIN_PROFIT_PER_RIDE] ?: 5.0).coerceIn(0.0, 200.0),
+            hoursWorkedPerDay = (p[Keys.HOURS_WORKED_PER_DAY] ?: 8).coerceIn(1, 24),
+            otherVariableCostPerKmBrl = (p[Keys.OTHER_VARIABLE_COST_PER_KM] ?: 0.0).coerceIn(0.0, 10.0),
+            platformFeePercent = (p[Keys.PLATFORM_FEE_PERCENT] ?: 0.0).coerceIn(0.0, 30.0),
+            requirePositiveProfit = p[Keys.REQUIRE_POSITIVE_PROFIT] ?: true,
+            enforcePickupLimits = p[Keys.ENFORCE_PICKUP_LIMITS] ?: true,
             robots = robots,
             floatingBotBubbleEnabled = p[Keys.FLOATING_BOT_BUBBLE_ENABLED] ?: false,
             // Prod: so o painel autoriza (login/heartbeat). Dev: sempre liberado local
@@ -204,14 +229,23 @@ class OverlayRobotConfigStore(private val context: Context) {
             platformRobotFilters = p[Keys.PLATFORM_ROBOT_FILTERS]
                 ?.let { text -> runCatching { platformFilterAdapter.fromJson(text) }.getOrNull() }
                 ?: emptyMap(),
-            monitoredPlatforms = p[Keys.MONITORED_PLATFORMS]
-                ?.split(',')
-                ?.map { it.trim().lowercase() }
-                ?.filter { it.isNotEmpty() }
-                ?.toSet()
-                ?: emptySet()
+            monitoredPlatforms = parsePlatformIdSet(p[Keys.MONITORED_PLATFORMS]),
+            disabledPlatforms = parsePlatformIdSet(p[Keys.DISABLED_PLATFORMS])
         )
     }
+
+    private fun parsePlatformIdSet(raw: String?): Set<String> = raw
+        ?.split(',')
+        ?.map { it.trim().lowercase() }
+        ?.filter { it.isNotEmpty() }
+        ?.toSet()
+        ?: emptySet()
+
+    private fun serializePlatformIdSet(ids: Set<String>): String = ids
+        .map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() }
+        .toSortedSet()
+        .joinToString(",")
 
     suspend fun loadRobotLog(): List<com.example.domain.rides.RobotCaptureEvent> =
         context.overlayRobotConfigStore.data.first()[Keys.ROBOT_LOG_JSON]
@@ -219,17 +253,21 @@ class OverlayRobotConfigStore(private val context: Context) {
             ?: emptyList()
 
     suspend fun saveRobotLog(events: List<com.example.domain.rides.RobotCaptureEvent>) {
+        writeMutex.withLock {
         context.overlayRobotConfigStore.edit { prefs ->
             prefs[Keys.ROBOT_LOG_JSON] = robotLogAdapter.toJson(
                 events.take(com.example.domain.rides.RobotRuntimeController.MAX_RING_EVENTS)
             )
         }
+        }
     }
 
     /** Politica de captura vinda do painel (login/heartbeat): grava o gate local do robo. */
     suspend fun setAdminScreenCaptureAuthorized(authorized: Boolean) {
-        context.overlayRobotConfigStore.edit { prefs ->
-            prefs[Keys.ADMIN_SCREEN_CAPTURE_AUTHORIZED] = authorized
+        writeMutex.withLock {
+            context.overlayRobotConfigStore.edit { prefs ->
+                prefs[Keys.ADMIN_SCREEN_CAPTURE_AUTHORIZED] = authorized
+            }
         }
     }
 
@@ -291,94 +329,108 @@ class OverlayRobotConfigStore(private val context: Context) {
 
     suspend fun getCurrent(): RideEvaluationConfig = configFlow.first()
 
+    /**
+     * Gravação atômica, parcial e serializada (Fase C):
+     * - o Mutex impede duas escritas simultâneas de se sobrescreverem;
+     * - a transformação parte das Preferences atuais, lidas dentro do edit,
+     *   nunca de um snapshot velho (a liberação de captura do painel, por
+     *   exemplo, não é revertida por um ajuste concorrente do motorista);
+     * - só as chaves cujo valor mudou são escritas.
+     * Erros de escrita propagam para o chamador em vez de sumir.
+     */
     suspend fun update(transform: (RideEvaluationConfig) -> RideEvaluationConfig) {
-        val current = getCurrent()
-        val next = transform(current)
-        context.overlayRobotConfigStore.edit { p ->
-            p[Keys.CONFIG_VERSION] = 2
-            p[Keys.OVERLAY_DURATION_SEC] = next.overlayDurationSeconds.coerceIn(5, 60)
-            p[Keys.OVERLAY_STYLE] = next.overlayStyle.name
-            p[Keys.OVERLAY_OPACITY_PERCENT] = next.overlayOpacityPercent.coerceIn(65, 100)
-            p[Keys.OVERLAY_POS_X] = next.overlayPositionXPercent.coerceIn(0, 100)
-            p[Keys.OVERLAY_POS_Y] = next.overlayPositionYPercent.coerceIn(0, 100)
-            p[Keys.OVERLAY_SCALE_PERCENT] = next.overlayScalePercent.coerceIn(40, 110)
-            p[Keys.OVERLAY_SHOW_PER_KM] = next.overlayShowPerKm
-            p[Keys.OVERLAY_SHOW_PER_HOUR] = next.overlayShowPerHour
-            p[Keys.OVERLAY_SHOW_PROFIT] = next.overlayShowProfit
-            p[Keys.OVERLAY_SHOW_PER_MINUTE] = next.overlayShowPerMinute
-            p[Keys.OVERLAY_VIBRATE] = next.overlayVibrate
-            p[Keys.SHORT_MAX_KM] = next.shortMaxKm.coerceIn(1.0, 30.0)
-            p[Keys.LONG_MIN_KM] = next.longMinKm.coerceIn(2.0, 80.0)
-            p[Keys.SHORT_REF_PER_KM] = next.shortReferencePerKm.coerceIn(0.0, 50.0)
-            p[Keys.SHORT_REF_PER_HOUR] = next.shortReferencePerHour.coerceIn(0.0, 500.0)
-            p[Keys.LONG_REF_PER_KM] = next.longReferencePerKm.coerceIn(0.0, 50.0)
-            p[Keys.LONG_REF_PER_HOUR] = next.longReferencePerHour.coerceIn(0.0, 500.0)
-            p[Keys.REGISTRATION_MODE] = next.registrationMode.name
-            p[Keys.PROFIT_DISPLAY_MODE] = next.profitDisplayMode.name
-            p[Keys.EVALUATION_CRITERION] = next.evaluationCriterion.name
-            p[Keys.INCLUDE_FUEL] = next.includeFuelCost
-            p[Keys.INCLUDE_MAINTENANCE] = next.includeMaintenanceCost
-            p[Keys.INCLUDE_FIXED] = next.includeFixedCost
+        writeMutex.withLock {
+            context.overlayRobotConfigStore.edit { p ->
+                val current = parsePreferences(p)
+                val next = transform(current)
+            putChanged(p, Keys.OVERLAY_DURATION_SEC, next.overlayDurationSeconds.coerceIn(5, 60))
+            putChanged(p, Keys.OVERLAY_STYLE, next.overlayStyle.name)
+            putChanged(p, Keys.OVERLAY_OPACITY_PERCENT, next.overlayOpacityPercent.coerceIn(65, 100))
+            putChanged(p, Keys.OVERLAY_POS_X, next.overlayPositionXPercent.coerceIn(0, 100))
+            putChanged(p, Keys.OVERLAY_POS_Y, next.overlayPositionYPercent.coerceIn(0, 100))
+            putChanged(p, Keys.OVERLAY_SCALE_PERCENT, next.overlayScalePercent.coerceIn(40, 110))
+            putChanged(p, Keys.OVERLAY_SHOW_PER_KM, next.overlayShowPerKm)
+            putChanged(p, Keys.OVERLAY_SHOW_PER_HOUR, next.overlayShowPerHour)
+            putChanged(p, Keys.OVERLAY_SHOW_PROFIT, next.overlayShowProfit)
+            putChanged(p, Keys.OVERLAY_SHOW_PER_MINUTE, next.overlayShowPerMinute)
+            putChanged(p, Keys.OVERLAY_VIBRATE, next.overlayVibrate)
+            putChanged(p, Keys.SHORT_MAX_KM, next.shortMaxKm.coerceIn(1.0, 30.0))
+            putChanged(p, Keys.LONG_MIN_KM, next.longMinKm.coerceIn(2.0, 80.0))
+            putChanged(p, Keys.SHORT_REF_PER_KM, next.shortReferencePerKm.coerceIn(0.0, 50.0))
+            putChanged(p, Keys.SHORT_REF_PER_HOUR, next.shortReferencePerHour.coerceIn(0.0, 500.0))
+            putChanged(p, Keys.LONG_REF_PER_KM, next.longReferencePerKm.coerceIn(0.0, 50.0))
+            putChanged(p, Keys.LONG_REF_PER_HOUR, next.longReferencePerHour.coerceIn(0.0, 500.0))
+            putChanged(p, Keys.REGISTRATION_MODE, next.registrationMode.name)
+            putChanged(p, Keys.PROFIT_DISPLAY_MODE, next.profitDisplayMode.name)
+            putChanged(p, Keys.EVALUATION_CRITERION, next.evaluationCriterion.name)
+            putChanged(p, Keys.INCLUDE_FUEL, next.includeFuelCost)
+            putChanged(p, Keys.INCLUDE_MAINTENANCE, next.includeMaintenanceCost)
+            putChanged(p, Keys.INCLUDE_FIXED, next.includeFixedCost)
             val safeTargetKm = next.targetPerKmBrl.coerceIn(0.50, 20.0)
             val safeGoodKm = maxOf(next.goodPerKmBrl, safeTargetKm).coerceIn(0.50, 30.0)
             val safeGreatKm = maxOf(next.greatPerKmBrl, safeGoodKm).coerceIn(0.50, 50.0)
-            p[Keys.TARGET_PER_KM] = safeTargetKm
-            p[Keys.GOOD_PER_KM] = safeGoodKm
-            p[Keys.GREAT_PER_KM] = safeGreatKm
-            p[Keys.BAD_PER_KM] = next.badPerKmBrl.coerceIn(0.0, safeTargetKm)
-            p[Keys.TARGET_PER_HOUR] = next.targetPerHourBrl.coerceIn(1.0, 500.0)
-            p[Keys.DAILY_GOAL] = next.dailyGoalBrl
-            p[Keys.MONTHLY_GOAL] = next.monthlyGoalBrl
-            p[Keys.PLANNED_WORK_DAYS] = next.plannedWorkDaysPerMonth.coerceIn(1, 31)
-            p[Keys.ENABLE_GOAL_CARRYOVER] = next.enableGoalCarryover
-            p[Keys.USE_GPS_JOURNEY] = next.useGpsJourneyTracking
-            p[Keys.AUTO_ACCEPT_ENABLED] = next.autoAcceptEnabled
-            p[Keys.ONLY_GOOD_OFFERS] = next.onlyGoodOffers
-            p[Keys.NOTIFICATION_QUIET_ENABLED] = next.notificationQuietEnabled
-            p[Keys.NOTIFICATION_QUIET_START] = next.notificationQuietStartHour.coerceIn(0, 23)
-            p[Keys.NOTIFICATION_QUIET_END] = next.notificationQuietEndHour.coerceIn(0, 23)
-            p[Keys.TARGET_PROFIT_MARGIN_PCT] = next.targetProfitMarginPercent.coerceIn(1.0, 90.0)
+            putChanged(p, Keys.TARGET_PER_KM, safeTargetKm)
+            putChanged(p, Keys.GOOD_PER_KM, safeGoodKm)
+            putChanged(p, Keys.GREAT_PER_KM, safeGreatKm)
+            putChanged(p, Keys.BAD_PER_KM, next.badPerKmBrl.coerceIn(0.0, safeTargetKm))
+            putChanged(p, Keys.TARGET_PER_HOUR, next.targetPerHourBrl.coerceIn(1.0, 500.0))
+            putChanged(p, Keys.DAILY_GOAL, next.dailyGoalBrl)
+            putChanged(p, Keys.MONTHLY_GOAL, next.monthlyGoalBrl)
+            putChanged(p, Keys.PLANNED_WORK_DAYS, next.plannedWorkDaysPerMonth.coerceIn(1, 31))
+            putChanged(p, Keys.ENABLE_GOAL_CARRYOVER, next.enableGoalCarryover)
+            putChanged(p, Keys.USE_GPS_JOURNEY, next.useGpsJourneyTracking)
+            putChanged(p, Keys.AUTO_ACCEPT_ENABLED, next.autoAcceptEnabled)
+            putChanged(p, Keys.ONLY_GOOD_OFFERS, next.onlyGoodOffers)
+            putChanged(p, Keys.NOTIFICATION_QUIET_ENABLED, next.notificationQuietEnabled)
+            putChanged(p, Keys.NOTIFICATION_QUIET_START, next.notificationQuietStartHour.coerceIn(0, 23))
+            putChanged(p, Keys.NOTIFICATION_QUIET_END, next.notificationQuietEndHour.coerceIn(0, 23))
+            putChanged(p, Keys.TARGET_PROFIT_MARGIN_PCT, next.targetProfitMarginPercent.coerceIn(1.0, 90.0))
             // Robôs (versão 3+): salva como JSON
-            p[Keys.ROBOTS_JSON] = robotConfigAdapter.toJson(next.robots)
+            putChanged(p, Keys.ROBOTS_JSON, robotConfigAdapter.toJson(next.robots))
             // Mantém campos legados para compatibilidade (usa primeiro robô habilitado)
             val firstRobot = next.robots.firstOrNull { it.enabled } ?: next.robots.firstOrNull()
-            p[Keys.ROBOT_MIN_PER_KM] = safeTargetKm
-            p[Keys.ROBOT_MIN_PER_HOUR] = next.targetPerHourBrl.coerceIn(1.0, 500.0)
-            p[Keys.ROBOT_MIN_FARE] = firstRobot?.minFareBrl ?: 10.0
-            p[Keys.ROBOT_MAX_PICKUP_KM] = firstRobot?.maxPickupKm ?: 3.0
+            putChanged(p, Keys.ROBOT_MIN_PER_KM, safeTargetKm)
+            putChanged(p, Keys.ROBOT_MIN_PER_HOUR, next.targetPerHourBrl.coerceIn(1.0, 500.0))
+            putChanged(p, Keys.ROBOT_MIN_FARE, firstRobot?.minFareBrl ?: 10.0)
+            putChanged(p, Keys.ROBOT_MAX_PICKUP_KM, firstRobot?.maxPickupKm ?: 3.0)
             // Salvando minPerHourBrl e minProfitBrl dos robôs para compatibilidade com código legado
-            p[Keys.ROBOT_MIN_PER_HOUR] = firstRobot?.minPerHourBrl ?: 40.0
-            p[Keys.MIN_PROFIT_PER_RIDE] = firstRobot?.minProfitBrl ?: 5.0
-            p[Keys.ROBOT_USE_CUSTOM_FILTERS] = firstRobot?.useCustomFilters ?: false
-            p[Keys.ROBOT_ACCEPT_MAX_PICKUP_KM] = firstRobot?.customMaxPickupKm ?: 2.0
-            p[Keys.ROBOT_ACCEPT_MAX_PICKUP_MINUTES] = firstRobot?.customMaxPickupMinutes ?: 8
-            p[Keys.ROBOT_ACCEPT_MIN_PER_KM] = firstRobot?.customMinPerKmBrl ?: 2.50
-            p[Keys.ROBOT_ACCEPT_MIN_PER_HOUR] = firstRobot?.customMinPerHourBrl ?: 45.0
-            p[Keys.ROBOT_ACCEPT_MIN_PROFIT] = firstRobot?.customMinProfitBrl ?: 8.0
-            p[Keys.ROBOT_MIN_ACCEPT_GRADE] = SemaphoreGrade.BOA.name
-            p[Keys.ROBOT_MIN_PASSENGER_RATING] = firstRobot?.minPassengerRating ?: 4.50
-            p[Keys.ROBOT_BLOCK_UNKNOWN_NEIGHBORHOOD] = firstRobot?.blockUnknownNeighborhood ?: false
-            p[Keys.ROBOT_REQUIRE_COMPLETE_DATA] = firstRobot?.requireCompleteOfferData ?: true
-            p[Keys.MAX_PICKUP_MINUTES] = next.maxPickupMinutes.coerceIn(1, 60)
-            p[Keys.ESTIMATED_TIME_SPEED_KMH] = next.estimatedTimeSpeedKmh.coerceIn(0.0, 80.0)
-            p[Keys.MIN_PROFIT_PER_RIDE] = next.minProfitPerRideBrl.coerceIn(0.0, 200.0)
-            p[Keys.HOURS_WORKED_PER_DAY] = next.hoursWorkedPerDay.coerceIn(1, 24)
-            p[Keys.OTHER_VARIABLE_COST_PER_KM] = next.otherVariableCostPerKmBrl.coerceIn(0.0, 10.0)
-            p[Keys.PLATFORM_FEE_PERCENT] = next.platformFeePercent.coerceIn(0.0, 30.0)
-            p[Keys.REQUIRE_POSITIVE_PROFIT] = next.requirePositiveProfit
-            p[Keys.ENFORCE_PICKUP_LIMITS] = next.enforcePickupLimits
-            p[Keys.ROBOT_BLOCK_BAD_NEIGHBORHOOD] = firstRobot?.blockBadNeighborhood ?: true
-            p[Keys.FLOATING_BOT_BUBBLE_ENABLED] = next.floatingBotBubbleEnabled
-            p[Keys.ADMIN_SCREEN_CAPTURE_AUTHORIZED] = next.adminScreenCaptureAuthorized
-            p[Keys.PLATFORM_MODE_OVERRIDES] = PlatformCatalog.serializeOverrides(next.platformModeOverrides)
-            p[Keys.PLATFORM_ROBOT_FILTERS] = platformFilterAdapter.toJson(next.platformRobotFilters)
-            p[Keys.MONITORED_PLATFORMS] = next.monitoredPlatforms
-                .map { it.trim().lowercase() }
-                .filter { it.isNotEmpty() }
-                .toSortedSet()
-                .joinToString(",")
+            putChanged(p, Keys.ROBOT_MIN_PER_HOUR, firstRobot?.minPerHourBrl ?: 40.0)
+            putChanged(p, Keys.MIN_PROFIT_PER_RIDE, firstRobot?.minProfitBrl ?: 5.0)
+            putChanged(p, Keys.ROBOT_USE_CUSTOM_FILTERS, firstRobot?.useCustomFilters ?: false)
+            putChanged(p, Keys.ROBOT_ACCEPT_MAX_PICKUP_KM, firstRobot?.customMaxPickupKm ?: 2.0)
+            putChanged(p, Keys.ROBOT_ACCEPT_MAX_PICKUP_MINUTES, firstRobot?.customMaxPickupMinutes ?: 8)
+            putChanged(p, Keys.ROBOT_ACCEPT_MIN_PER_KM, firstRobot?.customMinPerKmBrl ?: 2.50)
+            putChanged(p, Keys.ROBOT_ACCEPT_MIN_PER_HOUR, firstRobot?.customMinPerHourBrl ?: 45.0)
+            putChanged(p, Keys.ROBOT_ACCEPT_MIN_PROFIT, firstRobot?.customMinProfitBrl ?: 8.0)
+            putChanged(p, Keys.ROBOT_MIN_ACCEPT_GRADE, SemaphoreGrade.BOA.name)
+            putChanged(p, Keys.ROBOT_MIN_PASSENGER_RATING, firstRobot?.minPassengerRating ?: 4.50)
+            putChanged(p, Keys.ROBOT_BLOCK_UNKNOWN_NEIGHBORHOOD, firstRobot?.blockUnknownNeighborhood ?: false)
+            putChanged(p, Keys.ROBOT_REQUIRE_COMPLETE_DATA, firstRobot?.requireCompleteOfferData ?: true)
+            putChanged(p, Keys.MAX_PICKUP_MINUTES, next.maxPickupMinutes.coerceIn(1, 60))
+            putChanged(p, Keys.ESTIMATED_TIME_SPEED_KMH, next.estimatedTimeSpeedKmh.coerceIn(0.0, 80.0))
+            putChanged(p, Keys.MIN_PROFIT_PER_RIDE, next.minProfitPerRideBrl.coerceIn(0.0, 200.0))
+            putChanged(p, Keys.HOURS_WORKED_PER_DAY, next.hoursWorkedPerDay.coerceIn(1, 24))
+            putChanged(p, Keys.OTHER_VARIABLE_COST_PER_KM, next.otherVariableCostPerKmBrl.coerceIn(0.0, 10.0))
+            putChanged(p, Keys.PLATFORM_FEE_PERCENT, next.platformFeePercent.coerceIn(0.0, 30.0))
+            putChanged(p, Keys.REQUIRE_POSITIVE_PROFIT, next.requirePositiveProfit)
+            putChanged(p, Keys.ENFORCE_PICKUP_LIMITS, next.enforcePickupLimits)
+            putChanged(p, Keys.ROBOT_BLOCK_BAD_NEIGHBORHOOD, firstRobot?.blockBadNeighborhood ?: true)
+            putChanged(p, Keys.FLOATING_BOT_BUBBLE_ENABLED, next.floatingBotBubbleEnabled)
+            putChanged(p, Keys.ADMIN_SCREEN_CAPTURE_AUTHORIZED, next.adminScreenCaptureAuthorized)
+            putChanged(p, Keys.PLATFORM_MODE_OVERRIDES, PlatformCatalog.serializeOverrides(next.platformModeOverrides))
+            putChanged(p, Keys.PLATFORM_ROBOT_FILTERS, platformFilterAdapter.toJson(next.platformRobotFilters))
+            putChanged(p, Keys.MONITORED_PLATFORMS, serializePlatformIdSet(next.monitoredPlatforms))
+            putChanged(p, Keys.DISABLED_PLATFORMS, serializePlatformIdSet(next.disabledPlatforms))
             // Versão 3 = suporte a múltiplos robôs
-            p[Keys.CONFIG_VERSION] = 3
+            putChanged(p, Keys.CONFIG_VERSION, 3)
+            }
+        }
+    }
+
+    /** Escreve a chave só quando o valor realmente mudou. */
+    private fun <T> putChanged(prefs: MutablePreferences, key: Preferences.Key<T>, value: T) {
+        if (prefs[key] != value) {
+            prefs[key] = value
         }
     }
 }

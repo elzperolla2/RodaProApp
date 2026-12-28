@@ -297,6 +297,14 @@ data class RideEvaluationConfig(
     val badPassengerRating: Double = 4.30,
     val goodPassengerRating: Double = 4.80,
     val monitoredPlatforms: Set<String> = emptySet(),
+    /**
+     * Plataformas explicitamente desligadas pelo motorista (Fase C).
+     * Campo aditivo: snapshot antigo sem ele restaura com conjunto vazio.
+     * Separado de [monitoredPlatforms] porque, nas instalações antigas,
+     * conjunto monitorado vazio significa "todas" — desligar uma plataforma
+     * não pode inverter esse sentido.
+     */
+    val disabledPlatforms: Set<String> = emptySet(),
     val platformModeOverrides: Map<String, PlatformBotMode> = emptyMap(),
     val platformRobotFilters: Map<String, RobotPlatformFilter> = emptyMap(),
     // ===== CAMPOS LEGADOS NO CONSTRUTOR (para compatibilidade com copy()) =====
@@ -394,8 +402,35 @@ data class RideEvaluationConfig(
 
     /** Verifica se uma plataforma está habilitada no monitoramento do semáforo/robô. */
     fun isPlatformMonitored(platformId: String): Boolean {
+        val cleanId = platformId.trim().lowercase()
+        if (disabledPlatforms.contains(cleanId)) return false
         if (monitoredPlatforms.isEmpty()) return true
-        return monitoredPlatforms.contains(platformId.trim().lowercase())
+        return monitoredPlatforms.contains(cleanId)
+    }
+
+    /**
+     * Liga/desliga o monitoramento de uma plataforma sem inverter o sentido
+     * legado de [monitoredPlatforms] vazio (= todas). AUTO/MANUAL é outro
+     * controle e não é tocado aqui.
+     */
+    fun withPlatformMonitored(platformId: String, enabled: Boolean): RideEvaluationConfig {
+        val cleanId = platformId.trim().lowercase()
+        if (cleanId.isEmpty()) return this
+        return if (enabled) {
+            copy(
+                disabledPlatforms = disabledPlatforms - cleanId,
+                monitoredPlatforms = if (monitoredPlatforms.isEmpty()) {
+                    monitoredPlatforms
+                } else {
+                    monitoredPlatforms + cleanId
+                }
+            )
+        } else {
+            copy(
+                disabledPlatforms = disabledPlatforms + cleanId,
+                monitoredPlatforms = monitoredPlatforms - cleanId
+            )
+        }
     }
 }
 
