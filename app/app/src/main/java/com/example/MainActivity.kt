@@ -8,8 +8,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.fragment.app.FragmentActivity
 import com.example.core.ai.configureAppCheck
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.example.core.update.AppUpdatePolicy
 import com.example.core.update.AppUpdateStatus
 import com.example.core.update.UpdateNotificationHelper
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import com.example.service.RodaNorteOverlayService
 import com.example.ui.navigation.RodaNorteRoot
 import com.example.ui.theme.RodaNorteTheme
@@ -41,24 +47,33 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        val container = (application as RodaNorteApp).container
+        // Checagem OTA ao abrir/voltar ao app, igual no DEV e na final.
+        // (Antes ela ficava depois do retorno por falta de permissão de
+        // sobreposição: sem overlay, a atualização nunca era checada aqui.)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (isActive) {
+                    val status = runCatching {
+                        container.appUpdateManager.checkForUpdate()
+                    }.getOrNull()
+                    if (status is AppUpdateStatus.Available) {
+                        UpdateNotificationHelper.notifyAvailable(
+                            applicationContext, status.info
+                        )
+                    }
+                    // App aberto: a atualização aparece em poucos minutos.
+                    delay(AppUpdatePolicy.FOREGROUND_CHECK_INTERVAL_MS)
+                }
+            }
+        }
         // Aquece o servico do overlay ENQUANTO o app esta visivel. No Android
         // 15+, iniciar um foreground service em segundo plano e bloqueado,
         // entao o app precisa deixar o serviço vivo com o app aberto para o
         // card do semaforo aparecer na rua sem falhar.
         if (!Settings.canDrawOverlays(this)) return
-        val container = (application as RodaNorteApp).container
         CoroutineScope(Dispatchers.IO).launch {
-            // Aquece o overlay sempre que a permissão existe: o primeiro card
-            // aparece mais rápido, mesmo com o aceite automático desligado.
             runCatching { RodaNorteOverlayService.warmUp(applicationContext) }
-        }
-        // Checagem ao abrir o app: se o painel publicou versão nova, notifica
-        // imediatamente (a notificação abre a UpdateActivity).
-        CoroutineScope(Dispatchers.IO).launch {
-            val status = container.appUpdateManager.checkForUpdate()
-            if (status is AppUpdateStatus.Available) {
-                UpdateNotificationHelper.notifyAvailable(applicationContext, status.info)
-            }
         }
     }
 }

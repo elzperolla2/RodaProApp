@@ -56,7 +56,11 @@ fun AppUpdateSettingsCard(manager: AppUpdateManager) {
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var checking by remember { mutableStateOf(true) }
+    // Estado compartilhado: se a checagem em segundo plano já achou versão
+    // nova, o card mostra na hora, sem esperar nova consulta.
+    val sharedStatus by manager.updateStatus.collectAsStateWithLifecycle()
     var status by remember { mutableStateOf<AppUpdateStatus?>(null) }
+    val effectiveStatus = status ?: sharedStatus
     var downloading by remember { mutableStateOf(false) }
     var downloadedFile by remember { mutableStateOf<File?>(null) }
     var actionError by remember { mutableStateOf<String?>(null) }
@@ -65,23 +69,28 @@ fun AppUpdateSettingsCard(manager: AppUpdateManager) {
     val progress by manager.downloadProgress.collectAsStateWithLifecycle()
     val canInstall = remember(permissionTick) { manager.canInstallPackages() }
 
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) permissionTick++
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    fun checkNow() {
+    fun checkNow(force: Boolean = false) {
         if (checking || downloading) return
         scope.launch {
             checking = true
             actionError = null
             downloadedFile = null
-            status = manager.checkForUpdate()
+            status = manager.checkForUpdate(force = force)
             checking = false
         }
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionTick++
+                // Voltar para a tela/app recheca (antes só relia a permissão,
+                // e a atualização publicada com a tela aberta não aparecia).
+                checkNow()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(Unit) {
@@ -130,7 +139,7 @@ fun AppUpdateSettingsCard(manager: AppUpdateManager) {
                 }
             }
 
-            status is AppUpdateStatus.UpToDate -> {
+            effectiveStatus is AppUpdateStatus.UpToDate -> {
                 Text(
                     "Você está na versão mais recente. ✅",
                     color = ProfitGreen,
@@ -138,18 +147,18 @@ fun AppUpdateSettingsCard(manager: AppUpdateManager) {
                 )
             }
 
-            status is AppUpdateStatus.Error -> {
+            effectiveStatus is AppUpdateStatus.Error -> {
                 Text(
-                    (status as AppUpdateStatus.Error).message,
+                    (effectiveStatus as AppUpdateStatus.Error).message,
                     color = AlertRed,
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
 
-            status is AppUpdateStatus.Available -> {
-                val info = (status as AppUpdateStatus.Available).info
+            effectiveStatus is AppUpdateStatus.Available -> {
+                val info = (effectiveStatus as AppUpdateStatus.Available).info
                 Text(
-                    "Nova versão v${info.version} disponível",
+                    "Nova versão ${info.versionName.ifBlank { info.version.toString() }} (${info.version}) disponível",
                     color = RodaYellow,
                     style = MaterialTheme.typography.titleSmall
                 )
@@ -283,10 +292,10 @@ fun AppUpdateSettingsCard(manager: AppUpdateManager) {
             horizontalArrangement = Arrangement.End
         ) {
             TextButton(
-                onClick = { checkNow() },
+                onClick = { checkNow(force = true) },
                 enabled = !checking && !downloading
             ) {
-                Text("Verificar novamente", color = RodaYellow)
+                Text("Verificar atualização", color = RodaYellow)
             }
         }
     }

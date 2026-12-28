@@ -19,6 +19,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.ui.sections.FinanceCalendarScreen
 import com.example.ui.sections.MaintenanceScreen
 import com.example.ui.sections.SettingsGroup
+import com.example.core.update.AppReleaseInfo
+import com.example.core.update.AppUpdateStatus
 import com.example.ui.sections.SettingsScreen
 import com.example.ui.theme.RodaNorteTheme
 import java.io.File
@@ -136,6 +138,51 @@ class SettingsScreenshotTest {
             Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         }
 
+    }
+
+    @Test
+    fun captureUpdateAvailableBanner() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val updateManager = SettingsTestFixtures.updateManager(context)
+        updateManager.seedStatusForTest(
+            AppUpdateStatus.Available(
+                AppReleaseInfo(
+                    version = 459,
+                    versionName = "3.7.35",
+                    fileName = "RodaNorte-DEV-459.apk",
+                    sizeBytes = 26_500_000L,
+                    sha256 = "0".repeat(64),
+                    changelog = "Nova versão disponível.",
+                    forceUpdate = false,
+                    downloadUrl = "/api/v1/app/latest-dev.apk"
+                )
+            )
+        )
+        val uiState = SettingsTestFixtures.uiState()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            RodaNorteTheme {
+                Box(Modifier.fillMaxSize().background(Color(0xFF0B1021))) {
+                    SettingsScreen(
+                        uiState = uiState,
+                        snackbarHostState = remember { SnackbarHostState() },
+                        onUpdateOverlayConfig = {},
+                        onUpsertNeighborhoodRule = { _, _, _, _ -> },
+                        onDeleteNeighborhoodRule = {},
+                        onSaveVehicleProfile = { _, _, _, _, _, _ -> },
+                        onClearFeedback = {},
+                        appUpdateManager = updateManager,
+                        onNavigateToMaintenance = {}
+                    )
+                }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(500)
+        capture("depois-ota-ajustes-com-aviso")
+        composeRule.onNodeWithTag("settings_update_banner").performClick()
+        composeRule.mainClock.advanceTimeBy(500)
+        scrollDown(3)
+        capture("depois-ota-grupo7-atualizacoes")
     }
 
     @Test

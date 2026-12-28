@@ -21,6 +21,7 @@ object UpdateNotificationHelper {
     private const val CHANNEL_ID = "rodanorte_updates"
     private const val PREFS = "rodanorte_update_notify"
     private const val KEY_LAST_NOTIFIED = "last_version"
+    private const val KEY_LAST_NOTIFIED_AT = "last_version_at"
     private const val BASE_ID = 6100
 
     fun notifyAvailable(context: Context, info: AppReleaseInfo) {
@@ -35,7 +36,17 @@ object UpdateNotificationHelper {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
 
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getInt(KEY_LAST_NOTIFIED, 0) >= info.version) return
+        val now = System.currentTimeMillis()
+        // Não repete a cada checagem, mas reavisa depois de 6 h se a versão
+        // continua sem instalar (ex.: notificação dispensada ou permissão
+        // concedida depois) — antes, uma vez avisado, nunca mais avisava.
+        if (!AppUpdatePolicy.shouldNotify(
+                version = info.version,
+                lastNotifiedVersion = prefs.getInt(KEY_LAST_NOTIFIED, 0),
+                lastNotifiedAtMillis = prefs.getLong(KEY_LAST_NOTIFIED_AT, 0L),
+                nowMillis = now
+            )
+        ) return
 
         ensureChannel(context)
         val id = BASE_ID + (info.version % 1000)
@@ -47,7 +58,7 @@ object UpdateNotificationHelper {
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Atualização RodaNorte ${info.version} disponível")
+            .setContentTitle("Atualização RodaNorte ${info.versionName.ifBlank { info.version.toString() }} disponível")
             .setContentText("Toque para baixar e instalar")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
@@ -61,7 +72,7 @@ object UpdateNotificationHelper {
 
         runCatching {
             NotificationManagerCompat.from(context).notify(id, notification)
-            prefs.edit().putInt(KEY_LAST_NOTIFIED, info.version).apply()
+            prefs.edit().putInt(KEY_LAST_NOTIFIED, info.version).putLong(KEY_LAST_NOTIFIED_AT, now).apply()
         }
     }
 
