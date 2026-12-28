@@ -19,6 +19,7 @@ import java.security.MessageDigest
 
 data class AppReleaseInfo(
     val version: Int,
+    val versionName: String = "",
     val fileName: String,
     val sizeBytes: Long,
     val sha256: String,
@@ -49,9 +50,16 @@ sealed interface AppInstallResult {
 class AppUpdateManager(
     private val context: Context,
     private val sessionStore: SecureSessionStore,
-    private val httpsClientFactory: HttpsClientFactory
+    private val httpsClientFactory: HttpsClientFactory,
+    private val refreshBaseUrl: suspend () -> Unit = {}
 ) {
     private val _downloadProgress = MutableStateFlow(0)
+    private val _updateStatus = MutableStateFlow<AppUpdateStatus?>(null)
+
+    /** Último resultado conhecido, compartilhado por banner, card e notificação. */
+    val updateStatus: StateFlow<AppUpdateStatus?> = _updateStatus.asStateFlow()
+
+    @Volatile private var lastCheckAtMillis: Long = 0L
 
     /** Progresso do download em porcentagem (0..100). */
     val downloadProgress: StateFlow<Int> = _downloadProgress.asStateFlow()
@@ -60,10 +68,33 @@ class AppUpdateManager(
 
     fun installedVersionName(): String = BuildConfig.VERSION_NAME
 
-    suspend fun checkForUpdate(): AppUpdateStatus = withContext(Dispatchers.IO) {
-        // Dev consulta o canal DEV do painel; prod, o canal dos motoristas.
-        // (Builds dev antigas, antes do canal dev, nao se atualizam sozinhas.)
-        val baseUrl = sessionStore.getConfiguredHttpsBaseUrl().trim()
+    suspend fun checkForUpdate(force: Boolean = false): AppUpdateStatus {
+        val now = System.currentTimeMillis()
+        val cached = _updateStatus.value
+        if (cached != null && !AppUpdatePolicy.shouldRecheck(lastCheckAtMillis, now, force)) {
+            return cached
+        }
+        val status = fetchUpdateStatus()
+        lastCheckAtMillis = System.currentTimeMillis()
+        _updateStatus.value = status
+        return status
+    }
+
+    /** Para prints/testes: semeia o estado compartilhado sem rede. */
+    internal fun seedStatusForTest(status: AppUpdateStatus?) {
+        _updateStatus.value = status
+        lastCheckAtMillis = System.currentTimeMillis()
+    }
+
+    private suspend fun fetchUpdateStatus(): AppUpdateStatus = withContext(Dispatchers.IO) {
+        // Dev consulta o canal DEV do painel; prod, o canal dos motoristas,
+        // com a mesma frequência e o mesmo aviso (paridade DEV = final).
+        var baseUrl = sessionStore.getConfiguredHttpsBaseUrl().trim()
+        if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) {
+            // Endereço velho/ausente: tenta redescobrir antes de desistir.
+            runCatching { refreshBaseUrl() }
+            baseUrl = sessionStore.getConfiguredHttpsBaseUrl().trim()
+        }
         if (baseUrl.isBlank() || !httpsClientFactory.isValidHttpsUrl(baseUrl)) {
             return@withContext AppUpdateStatus.Error(
                 "Servidor não configurado neste aparelho; atualização indisponível."
@@ -76,32 +107,39 @@ class AppUpdateManager(
             if (!response.isSuccessful) {
                 return@withContext AppUpdateStatus.Error(
                     if (response.code() == 404) {
-                        "Nenhuma versão publicada no painel ainda."
+                        if (BuildConfig.DEV_BUILD) {
+                            "Nenhuma versão DEV publicada no painel ainda."
+                        } else {
+                            "Nenhuma versão publicada no painel ainda."
+                        }
                     } else {
-                        "Falha ao verificar atualização (HTTP ${response.code()})."
+                        "Falha ao verificar atualização (HTTP ${response.code()}). Toque em Verificar atualização para tentar de novo."
                     }
                 )
             }
             val dto = response.body()
                 ?: return@withContext AppUpdateStatus.Error("Resposta vazia do servidor.")
-            if (dto.version <= BuildConfig.VERSION_CODE) {
+            if (!AppUpdatePolicy.isNewer(dto.version, BuildConfig.VERSION_CODE)) {
                 return@withContext AppUpdateStatus.UpToDate
             }
 
             AppUpdateStatus.Available(
                 AppReleaseInfo(
                     version = dto.version,
+                    versionName = dto.versionName,
                     fileName = dto.fileName,
                     sizeBytes = dto.sizeBytes,
                     sha256 = dto.sha256,
                     changelog = dto.changelog,
                     forceUpdate = dto.forceUpdate,
-                    downloadUrl = dto.downloadUrl
+                    downloadUrl = AppUpdatePolicy.resolveDownloadUrl(
+                        dto.downloadUrl, BuildConfig.DEV_BUILD
+                    )
                 )
             )
         } catch (e: Exception) {
             AppUpdateStatus.Error(
-                e.localizedMessage ?: "Não foi possível verificar a atualização."
+                "Não foi possível verificar a atualização. Confira a internet e toque em Verificar atualização."
             )
         }
     }
@@ -120,7 +158,7 @@ class AppUpdateManager(
             _downloadProgress.value = 0
             httpsClientFactory.downloadFile(
                 baseUrl = baseUrl,
-                pathOrUrl = info.downloadUrl.ifBlank { "/api/v1/app/latest.apk" },
+                pathOrUrl = AppUpdatePolicy.resolveDownloadUrl(info.downloadUrl, BuildConfig.DEV_BUILD),
                 dest = dest
             ) { read, total ->
                 if (total > 0) {

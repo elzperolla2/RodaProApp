@@ -50,7 +50,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.update.AppUpdateManager
+import com.example.core.update.AppUpdateStatus
+import com.example.ui.components.RodaNorteCard
 import com.example.data.local.VehicleProfileEntity
 import com.example.data.local.VehiclePropulsionType
 import com.example.domain.rides.NeighborhoodRisk
@@ -158,6 +163,13 @@ fun SettingsScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val config = uiState.overlayRobotConfig
+    val updateStatus by appUpdateManager.updateStatus.collectAsStateWithLifecycle()
+    val availableUpdate = (updateStatus as? AppUpdateStatus.Available)?.info
+    // Entrar em Ajustes recheca o OTA (com trava de 30 s no manager), para a
+    // versão nova aparecer aqui sem depender só da notificação.
+    LaunchedEffect(Unit) {
+        runCatching { appUpdateManager.checkForUpdate() }
+    }
 
     var selectedGroup by rememberSaveable { mutableStateOf(initialGroup) }
     LaunchedEffect(initialGroup) {
@@ -285,11 +297,48 @@ fun SettingsScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    if (availableUpdate != null) {
+                        item {
+                            RodaNorteCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { openGroup(SettingsGroup.ACCOUNT) }
+                                    .testTag("settings_update_banner")
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Filled.SystemUpdate,
+                                        contentDescription = null,
+                                        tint = RodaYellow
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = "Atualização " +
+                                                availableUpdate.versionName
+                                                    .ifBlank { availableUpdate.version.toString() } +
+                                                " disponível",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = TextPrimary
+                                        )
+                                        Text(
+                                            text = "Toque para atualizar em Minha conta e aplicativo",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextMuted
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     item {
                         SettingsGroupList(
                             rows = settingsHomeRows(
                                 uiState = uiState,
-                                permissionsSnapshot = permissionsSnapshot
+                                permissionsSnapshot = permissionsSnapshot,
+                                availableUpdateVersion = availableUpdate?.versionName
+                                    ?.ifBlank { availableUpdate.version.toString() }
+                                    ?: availableUpdate?.version?.toString()
                             ),
                             onSelect = { openGroup(it) }
                         )
@@ -412,7 +461,8 @@ fun SettingsScreen(
 /** Subtítulos dinâmicos e selos da tela inicial, com valores reais. */
 private fun settingsHomeRows(
     uiState: SectionsUiState,
-    permissionsSnapshot: SystemPermissionsSnapshot
+    permissionsSnapshot: SystemPermissionsSnapshot,
+    availableUpdateVersion: String? = null
 ): List<SettingsGroupRowData> {
     val config = uiState.overlayRobotConfig
     val profile = uiState.vehicleProfile
@@ -487,7 +537,9 @@ private fun settingsHomeRows(
         SettingsGroupRowData(
             group = SettingsGroup.ACCOUNT,
             subtitle = "$driverName • Assinatura " +
-                if (subscriptionActive) "ativa" else "pendente"
+                if (subscriptionActive) "ativa" else "pendente",
+            badgeText = availableUpdateVersion?.let { "Atualizar $it" },
+            badgeColor = RodaYellow
         )
     )
 }

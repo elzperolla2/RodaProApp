@@ -50,7 +50,11 @@ class AppContainer(application: Application) {
     val appUpdateManager = AppUpdateManager(
         context = application,
         sessionStore = sessionStore,
-        httpsClientFactory = httpsClientFactory
+        httpsClientFactory = httpsClientFactory,
+        refreshBaseUrl = {
+            com.example.core.security.ServerEndpointBootstrapper
+                .refreshConfiguredBaseUrl(sessionStore)
+        }
     )
     val routeCalculatorService = FreeRouteCalculatorService(
         panelBaseUrlProvider = { sessionStore.getConfiguredHttpsBaseUrl() }
@@ -163,20 +167,6 @@ class RodaNorteApp : Application() {
                 }
         }
 
-        // Re-verifica atualização sempre que o app volta ao foreground, para o
-        // motorista receber a versão nova rapidamente.
-        appScope.launch {
-            runCatching { container.appUpdateManager.checkForUpdate() }
-                .getOrNull()
-                ?.let { status ->
-                    if (status is AppUpdateStatus.Available) {
-                        UpdateNotificationHelper.notifyAvailable(
-                            context = this@RodaNorteApp,
-                            info = status.info
-                        )
-                    }
-                }
-        }
         // Trava anti reempacotamento: APK assinado por outra chave perde o
         // aceite automático (o app do motorista de verdade continua legítimo).
         container.releaseSignatureIntact = runCatching {
@@ -208,7 +198,8 @@ class RodaNorteApp : Application() {
                 container.robotLockStore.save(RobotRuntimeController.snapshotLock())
             }
         }
-        // Checagem periódica de atualização: a notificação abre a tela interna
+        // Checagem periódica em segundo plano (15 min; com o app aberto, a
+        // MainActivity checa a cada 2 min). A notificação abre a tela interna
         // que baixa o APK do painel e chama o instalador do Android.
         appScope.launch {
             while (true) {
@@ -222,7 +213,7 @@ class RodaNorteApp : Application() {
                             )
                         }
                     }
-                delay(15 * 60_000L)
+                delay(com.example.core.update.AppUpdatePolicy.BACKGROUND_CHECK_INTERVAL_MS)
             }
         }
     }

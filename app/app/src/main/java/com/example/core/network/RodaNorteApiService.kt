@@ -49,6 +49,7 @@ data class ReportResponseDto(
 @JsonClass(generateAdapter = true)
 data class AppReleaseDto(
     @Json(name = "version") val version: Int = 0,
+    @Json(name = "versionName") val versionName: String = "",
     @Json(name = "fileName") val fileName: String = "",
     @Json(name = "sizeBytes") val sizeBytes: Long = 0L,
     @Json(name = "sha256") val sha256: String = "",
