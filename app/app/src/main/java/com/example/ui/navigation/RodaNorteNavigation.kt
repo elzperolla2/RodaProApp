@@ -1020,7 +1020,7 @@ private fun MenuInteligenteBottomBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MidnightBg.copy(alpha = 0.92f))
+            .background(Color(0xFF0E0D18))
             .navigationBarsPadding()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
@@ -1031,7 +1031,7 @@ private fun MenuInteligenteBottomBar(
                 .widthIn(max = 560.dp)
                 .testTag("menu_inteligente_bottom_bar"),
             shape = RoundedCornerShape(26.dp),
-            color = NightNavy,
+            color = Color(0xFF0E0D18),
             border = BorderStroke(1.dp, RodaPurpleBorder.copy(alpha = 0.48f)),
             tonalElevation = 10.dp
         ) {
@@ -1064,8 +1064,8 @@ private fun MenuInteligenteBottomBar(
                     )
                     val iconTint by animateColorAsState(
                         targetValue = when {
-                            selected && isCenterRides -> MidnightBg
-                            selected -> RodaYellow
+                            selected && isCenterRides -> Color(0xFF141005)
+                            selected -> Color(0xFFF4D014)
                             isCenterRides -> TextSecondary
                             else -> TextMuted
                         },
@@ -1081,7 +1081,7 @@ private fun MenuInteligenteBottomBar(
                             .clip(RoundedCornerShape(18.dp))
                             .clickable(
                                 interactionSource = interactionSource,
-                                indication = ripple(color = RodaYellow, bounded = true),
+                                indication = ripple(color = Color(0xFFF4D014), bounded = true),
                                 onClick = { onNavigate(dest.route) }
                             )
                             .padding(vertical = 4.dp)
@@ -1096,10 +1096,10 @@ private fun MenuInteligenteBottomBar(
                                         .size(36.dp)
                                         .scale(iconScale),
                                     shape = CircleShape,
-                                    color = if (selected) RodaYellow else Color(0xFF171D46),
+                                    color = if (selected) Color(0xFFF4D014) else Color(0xFF241C40),
                                     border = BorderStroke(
                                         width = 1.dp,
-                                        color = if (selected) RodaYellow else RodaPurpleBorder.copy(alpha = 0.45f)
+                                        color = if (selected) Color(0xFFF4D014) else RodaPurpleBorder.copy(alpha = 0.45f)
                                     )
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -1117,7 +1117,7 @@ private fun MenuInteligenteBottomBar(
                                         .size(34.dp)
                                         .scale(iconScale)
                                         .clip(CircleShape)
-                                        .background(if (selected) RodaYellowSubtle else Color.Transparent),
+                                        .background(if (selected) Color(0x26F4D014) else Color.Transparent),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
@@ -1144,7 +1144,7 @@ private fun MenuInteligenteBottomBar(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             ),
-                            color = if (selected) RodaYellow else TextMuted,
+                            color = if (selected) Color(0xFFF4D014) else TextMuted,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis
@@ -1155,7 +1155,7 @@ private fun MenuInteligenteBottomBar(
                                 .height(3.dp)
                                 .width(indicatorWidth)
                                 .clip(RoundedCornerShape(50))
-                                .background(if (selected) RodaYellow else Color.Transparent)
+                                .background(if (selected) Color(0xFFF4D014) else Color.Transparent)
                         )
                     }
                 }

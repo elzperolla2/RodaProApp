@@ -1,4 +1,4 @@
-﻿package com.example.ui.sections
+package com.example.ui.sections
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -43,11 +43,6 @@ import com.example.data.local.RidePlatform
 import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.SmartRideAdvisor
 import com.example.ui.components.RobotHardLockBanner
-import com.example.ui.components.RodaNorteCard
-import com.example.ui.theme.MidnightBg
-import com.example.ui.theme.RodaYellow
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
 
 private enum class RidesHistoryTab {
     REGISTRADAS,
@@ -116,18 +111,19 @@ fun RidesScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MidnightBg)
+            .background(RidesPalette.Background)
     ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("rides_screen"),
-            contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
                 RidesCompactHeader(
                     totalDetected = touchedRides.size,
+                    acceptedCount = registeredRides.size,
                     totalGrossBrl = totalGross,
                     baseline = smartBaseline,
                     onReaderClick = { showOfferReaderDialog = true }
@@ -138,7 +134,10 @@ fun RidesScreen(
                 item {
                     RobotHardLockBanner(
                         runtime = uiState.robotRuntime,
-                        onUnlockClick = onUnlockRobot
+                        onUnlockClick = onUnlockRobot,
+                        containerColor = RidesPalette.BannerBackground,
+                        borderColor = RidesPalette.BannerBorder,
+                        unlockButtonColor = RidesPalette.Green
                     )
                 }
             }
@@ -181,18 +180,19 @@ fun RidesScreen(
 
         FloatingActionButton(
             onClick = { showAddRideDialog = true },
-            containerColor = RodaYellow,
-            contentColor = MidnightBg,
+            containerColor = RidesPalette.Yellow,
+            contentColor = RidesPalette.OnYellow,
             shape = RoundedCornerShape(50),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 20.dp)
+                .padding(end = 16.dp, bottom = 16.dp)
+                .size(56.dp)
                 .testTag("rides_fab")
         ) {
             Icon(
                 imageVector = Icons.Filled.Add,
                 contentDescription = "Registrar corrida manualmente",
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(28.dp)
             )
         }
     }
@@ -265,7 +265,11 @@ fun RidesScreen(
 
 @Composable
 private fun EmptyRidesState(touchedTab: Boolean, onAction: () -> Unit) {
-    RodaNorteCard {
+    androidx.compose.material3.Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = RidesPalette.Card,
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -275,14 +279,14 @@ private fun EmptyRidesState(touchedTab: Boolean, onAction: () -> Unit) {
             Icon(
                 imageVector = Icons.Filled.DirectionsCar,
                 contentDescription = null,
-                tint = TextMuted,
+                tint = RidesPalette.TextMuted,
                 modifier = Modifier.size(34.dp)
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = if (touchedTab) "Nenhuma oferta detectada" else "Nenhuma corrida aceita",
                 style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary
+                color = RidesPalette.TextPrimary
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -292,17 +296,17 @@ private fun EmptyRidesState(touchedTab: Boolean, onAction: () -> Unit) {
                     "Aceite uma oferta detectada ou registre manualmente no +."
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = TextMuted
+                color = RidesPalette.TextMuted
             )
             Spacer(modifier = Modifier.height(12.dp))
             Button(
                 onClick = onAction,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = RodaYellow,
-                    contentColor = MidnightBg
+                    containerColor = RidesPalette.Yellow,
+                    contentColor = RidesPalette.OnYellow
                 ),
-                modifier = Modifier.height(44.dp)
+                modifier = Modifier.height(48.dp)
             ) {
                 Text(
                     text = if (touchedTab) "Ler oferta" else "Registrar corrida",

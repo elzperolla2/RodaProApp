@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,7 +40,10 @@ import com.example.ui.theme.TextSecondary
 fun RobotHardLockBanner(
     runtime: RobotRuntimeState,
     onUnlockClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    containerColor: Color = AlertRedContainer.copy(alpha = 0.85f),
+    borderColor: Color = AlertRed,
+    unlockButtonColor: Color = ProfitGreen
 ) {
     if (!runtime.isHardLocked) return
 
@@ -48,8 +52,8 @@ fun RobotHardLockBanner(
             .fillMaxWidth()
             .testTag("robot_hard_lock_banner"),
         shape = RoundedCornerShape(18.dp),
-        color = AlertRedContainer.copy(alpha = 0.85f),
-        border = BorderStroke(1.5.dp, AlertRed)
+        color = containerColor,
+        border = BorderStroke(1.5.dp, borderColor)
     ) {
         Row(
             modifier = Modifier
@@ -78,7 +82,7 @@ fun RobotHardLockBanner(
             Button(
                 onClick = onUnlockClick,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ProfitGreen,
+                    containerColor = unlockButtonColor,
                     contentColor = MidnightBg
                 ),
                 shape = RoundedCornerShape(12.dp),
