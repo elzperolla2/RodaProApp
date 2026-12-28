@@ -41,7 +41,6 @@ import com.example.data.local.CaptureSource
 import com.example.data.local.RideEntity
 import com.example.data.local.RidePlatform
 import com.example.domain.rides.NeighborhoodRisk
-import com.example.domain.rides.SemaphoreOverlayStyle
 import com.example.domain.rides.SmartRideAdvisor
 import com.example.ui.components.RobotHardLockBanner
 import com.example.ui.components.RodaNorteCard
@@ -66,11 +65,10 @@ fun RidesScreen(
     onSimulateOfferStructured: (RidePlatform, Double, Double, Double, Int, String, String) -> Unit,
     onDismissDetectedPreview: () -> Unit,
     onClearFeedback: () -> Unit,
-    onSelectOverlayStyle: (SemaphoreOverlayStyle) -> Unit = {},
+    // Sem toggles inline de overlay/robô aqui: cartão da corrida é o
+    // grupo 5 e o robô é o grupo 4 de Ajustes (operação na aba Robô).
     onCalculateRoute: (suspend (String, String) -> RouteCalculationResult)? = null,
     onUnlockRobot: () -> Unit = {},
-    onToggleAutoAccept: (Boolean) -> Unit = {},
-    onToggleFloatingBubble: (Boolean) -> Unit = {},
     onSimulateOfferWithAutoGates: ((String, String?) -> Unit)? = null,
     onAiExtractOffer: (suspend (String) -> com.example.core.network.AiOfferExtractionDto?)? = null,
     onClassifyNeighborhood: (String, NeighborhoodRisk) -> Unit = { _, _ -> }

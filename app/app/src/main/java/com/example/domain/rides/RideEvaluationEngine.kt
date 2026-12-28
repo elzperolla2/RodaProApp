@@ -158,7 +158,14 @@ data class RobotConfig(
     val customMinPerHourBrl: Double = 45.0,
     val customMinProfitBrl: Double = 8.0,
     val customMaxPickupKm: Double = 2.0,
-    val customMaxPickupMinutes: Int = 8
+    val customMaxPickupMinutes: Int = 8,
+    /**
+     * Nota mínima do semáforo para este robô aceitar (Fases D+E, campo
+     * aditivo no JSON `robots_json`). `null` = sem trava, comportamento
+     * anterior: valem só os limites numéricos acima. Snapshot/JSON antigo
+     * sem o campo lê `null` (padrão do construtor, via Moshi).
+     */
+    val minAcceptGrade: SemaphoreGrade? = null
 ) {
     companion object {
         /** Cria robô padrão para corridas curtas (perfil atual). */
@@ -1357,6 +1364,22 @@ class RideEvaluationEngine {
         }
         if (effMinProfit > 0.0 && netProfit < effMinProfit) {
             return Triple(false, "[$ruleLabel] Recusada: lucro estimado (${"%.2f".format(netProfit)}) abaixo do mínimo por corrida (${"%.2f".format(effMinProfit)}).", robot.id)
+        }
+        // Nota mínima (Fases D+E). Precedência igual à dos limites numéricos:
+        // regra da plataforma (se ligada) substitui a nota mínima do robô;
+        // os limites mais rígidos não têm nota própria, então a do robô
+        // continua valendo com eles. Sem trava (null e sem regra de
+        // plataforma) nada muda. A ordem do enum é crescente de qualidade
+        // (CATASTROFE < RUIM < MEDIA < BOA < OTIMA < EXTRAORDINARIA).
+        val platformMinGrade = platformFilter?.minGrade
+        val effectiveMinGrade = platformMinGrade ?: robot.minAcceptGrade
+        if (effectiveMinGrade != null && grade.ordinal < effectiveMinGrade.ordinal) {
+            val reason = if (platformMinGrade != null) {
+                "[$ruleLabel] Recusada: nota ${grade.label} abaixo do mínimo da regra desta plataforma (${effectiveMinGrade.label})."
+            } else {
+                "[$ruleLabel] Recusada: nota ${grade.label} abaixo do mínimo deste robô (${effectiveMinGrade.label})."
+            }
+            return Triple(false, reason, robot.id)
         }
         val pickupInfo = if (offer.pickupDistanceKm > 0.0) {
             ", deslocamento ${"%.1f".format(offer.pickupDistanceKm)} km (máx ${"%.1f".format(effMaxPickupKm)})"

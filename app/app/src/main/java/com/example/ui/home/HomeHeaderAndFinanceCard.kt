@@ -221,7 +221,8 @@ internal fun HeroTodayPanelCard(
     uiState: HomeUiState,
     totalTodayWorkedMs: Long,
     onOpenMetrics: () -> Unit,
-    onEditGoalClick: () -> Unit
+    onEditGoalClick: () -> Unit,
+    onCostPerKmClick: () -> Unit = {}
 ) {
     val fin = uiState.financialSummary
     val netProfit = fin.coverage.realNetProfitBrl
@@ -322,7 +323,15 @@ internal fun HeroTodayPanelCard(
                     CockpitDayPill("Ganho/corrida", avgPerRide?.let { RodaFormatters.brl(it) } ?: "--", ProfitGreen)
                 }
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    CockpitDayPill("Custo/km", RodaFormatters.brl(costPerKm), RodaYellow)
+                    // Custo/km leva ao grupo 1 (Meu carro e custos).
+                    CockpitDayPill(
+                        "Custo/km",
+                        RodaFormatters.brl(costPerKm),
+                        RodaYellow,
+                        modifier = Modifier
+                            .clickable { onCostPerKmClick() }
+                            .testTag("home_cost_per_km_pill")
+                    )
                 }
                 Box(modifier = Modifier.fillMaxWidth()) {
                     CockpitDayPill("Corridas", fin.todayRidesCount.toString(), TextPrimary)
@@ -438,9 +447,14 @@ internal fun HeroTodayPanelCard(
 
 /** Píldora de destaque do dia com ícone e valor em destaque. */
 @Composable
-private fun CockpitDayPill(label: String, value: String, accent: Color) {
+private fun CockpitDayPill(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(MidnightBg.copy(alpha = 0.5f), RoundedCornerShape(12.dp))

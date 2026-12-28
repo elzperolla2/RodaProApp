@@ -15,23 +15,18 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LocalCafe
@@ -48,17 +43,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,7 +69,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -87,8 +77,6 @@ import com.example.data.local.ExpenseCategory
 import com.example.data.local.ExpenseEntity
 import com.example.data.local.FuelingEntity
 import com.example.data.local.VehiclePropulsionType
-import com.example.domain.financial.CalendarDayStatus
-import com.example.domain.financial.CalendarDaySummary
 import com.example.domain.financial.FuelingMath
 import com.example.domain.financial.MonthCalendarReport
 import com.example.domain.financial.MonthlyGoalAnalytics
@@ -103,7 +91,6 @@ import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.RodaYellow
 import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
 import java.util.Calendar
 import kotlin.math.roundToInt
 
@@ -144,7 +131,6 @@ fun FinanceCalendarScreen(
     onSelectCalendarDay: (Int) -> Unit,
     onPreviousCalendarMonth: () -> Unit,
     onNextCalendarMonth: () -> Unit,
-    onUpdateMonthlyGoalConfig: (Double, Int, Boolean) -> Unit,
     onPreviousCalendarDay: () -> Unit = {},
     onNextCalendarDay: () -> Unit = {},
     onSelectYesterday: () -> Unit = {},
@@ -154,17 +140,15 @@ fun FinanceCalendarScreen(
     onRegisterFueling: (Double, Double, Double?, String, String, Boolean) -> Unit = { _, _, _, _, _, _ -> },
     onDeleteFueling: (Long) -> Unit = {},
     onClearFeedback: () -> Unit = {},
-    onUpdateFullGoalConfig: (Double, Int, Boolean, Double, Double) -> Unit = { m, d, c, _, _ ->
-        onUpdateMonthlyGoalConfig(m, d, c)
-    },
     onNavigateBack: (() -> Unit)? = null,
-    onNavigateToSettings: () -> Unit = {},
+    // Metas aqui são somente leitura: editar é atalho para o grupo 3;
+    // pisos/diluição, para o grupo 2 (editores únicos em Ajustes).
+    onNavigateToGoalsGroup: () -> Unit = {},
+    onNavigateToEvaluationGroup: () -> Unit = {},
     onCorrectJourneyOdometer: (Long, Double, Double) -> Unit = { _, _, _ -> }
 ) {
     val config = uiState.overlayRobotConfig
     var selectedTab by rememberSaveable { mutableStateOf(FinanceSubTab.AGENDA) }
-    var showGoalSheet by rememberSaveable { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     LaunchedEffect(uiState.feedbackMessage) {
         val msg = uiState.feedbackMessage
@@ -177,7 +161,7 @@ fun FinanceCalendarScreen(
     Scaffold(
         containerColor = FinBg,
         contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = { FinanceTopBar() }
+        topBar = { FinanceTopBar(onNavigateBack = onNavigateBack) }
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -209,23 +193,23 @@ fun FinanceCalendarScreen(
                             item { FinanceLoadingCard("Carregando agenda financeira...") }
                         } else {
                             item { AgendaHeroCard(report = report, config = config) }
+                            // Calendário oficial único (versão rica, com
+                            // corrigir km do turno): o mesmo que ficava
+                            // duplicado na sub-aba Agenda de Métricas.
                             item {
-                                AgendaCalendarCard(
+                                PerformanceCalendarSection(
                                     report = report,
                                     selectedDayOfMonth = uiState.selectedCalendarDay,
                                     monthOffset = uiState.calendarMonthOffset,
+                                    isRealMode = uiState.showRealMetricsMode,
                                     onSelectDay = onSelectCalendarDay,
                                     onPreviousMonth = onPreviousCalendarMonth,
                                     onNextMonth = onNextCalendarMonth,
+                                    onPreviousDay = onPreviousCalendarDay,
+                                    onNextDay = onNextCalendarDay,
                                     onSelectYesterday = onSelectYesterday,
-                                    onSelectToday = onSelectToday
-                                )
-                            }
-                            item {
-                                AgendaDayReportCard(
-                                    day = report.days.firstOrNull {
-                                        it.dayOfMonth == uiState.selectedCalendarDay
-                                    } ?: report.days.firstOrNull()
+                                    onSelectToday = onSelectToday,
+                                    onCorrectJourneyOdometer = onCorrectJourneyOdometer
                                 )
                             }
                         }
@@ -254,7 +238,8 @@ fun FinanceCalendarScreen(
                             FinanceGoalsTab(
                                 analytics = uiState.monthlyAnalytics,
                                 config = config,
-                                onEditGoal = { showGoalSheet = true }
+                                onEditGoal = onNavigateToGoalsGroup,
+                                onOpenEvaluationGroup = onNavigateToEvaluationGroup
                             )
                         }
                     }
@@ -263,38 +248,28 @@ fun FinanceCalendarScreen(
         }
     }
 
-    if (showGoalSheet) {
-        GoalAdjustSheet(
-            config = config,
-            analytics = uiState.monthlyAnalytics,
-            sheetState = sheetState,
-            onDismiss = { showGoalSheet = false },
-            onSave = { monthly, days, carryover ->
-                onUpdateFullGoalConfig(
-                    monthly,
-                    days,
-                    carryover,
-                    config.targetPerKmBrl,
-                    config.targetPerHourBrl
-                )
-                showGoalSheet = false
-            },
-            onNavigateToSettings = {
-                showGoalSheet = false
-                onNavigateToSettings()
-            }
-        )
-    }
 }
 
 @Composable
-private fun FinanceTopBar() {
+private fun FinanceTopBar(onNavigateBack: (() -> Unit)? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (onNavigateBack != null) {
+            IconButton(
+                onClick = onNavigateBack,
+                modifier = Modifier.size(48.dp).testTag("finance_back_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Voltar",
+                    tint = Color.White
+                )
+            }
+        }
         RodaNorteTowersEmblem(size = 38.dp)
         Spacer(modifier = Modifier.width(10.dp))
         Text(
@@ -532,345 +507,6 @@ private fun FinanceMiniKpi(
         }
     }
 }
-
-@Composable
-private fun AgendaCalendarCard(
-    report: MonthCalendarReport,
-    selectedDayOfMonth: Int,
-    monthOffset: Int,
-    onSelectDay: (Int) -> Unit,
-    onPreviousMonth: () -> Unit,
-    onNextMonth: () -> Unit,
-    onSelectYesterday: () -> Unit,
-    onSelectToday: () -> Unit
-) {
-    FinanceCard(
-        testTag = "finance_agenda_calendar_card",
-        contentPadding = 10.dp,
-        spacing = 6.dp
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(
-                onClick = onPreviousMonth,
-                modifier = Modifier.size(40.dp).testTag("finance_calendar_prev_month")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                    contentDescription = "Mês anterior",
-                    tint = FinYellow
-                )
-            }
-            Text(
-                text = report.monthTitle,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = Color.White,
-                modifier = Modifier.weight(1f),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            IconButton(
-                onClick = onNextMonth,
-                enabled = monthOffset < 0,
-                modifier = Modifier.size(40.dp).testTag("finance_calendar_next_month")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Próximo mês",
-                    tint = if (monthOffset < 0) FinYellow else FinTextSecondary.copy(alpha = 0.35f)
-                )
-            }
-            Spacer(modifier = Modifier.width(4.dp))
-            FinanceQuickPill(
-                label = "Ontem",
-                onClick = onSelectYesterday,
-                testTag = "finance_calendar_yesterday"
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            FinanceQuickPill(
-                label = "Hoje",
-                active = true,
-                onClick = onSelectToday,
-                testTag = "finance_calendar_today"
-            )
-        }
-
-        val weekLabels = listOf("D", "S", "T", "Q", "Q", "S", "S")
-        Row(modifier = Modifier.fillMaxWidth()) {
-            weekLabels.forEach { label ->
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = FinTextSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        val slots: List<CalendarDaySummary?> =
-            List(report.firstDaySundayOffset) { null } + report.days
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            slots.chunked(7).forEach { week ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    for (col in 0 until 7) {
-                        val day = week.getOrNull(col)
-                        if (day == null) {
-                            Spacer(modifier = Modifier.weight(1f).height(36.dp))
-                        } else {
-                            AgendaDayCell(
-                                day = day,
-                                selected = day.dayOfMonth == selectedDayOfMonth,
-                                onClick = { onSelectDay(day.dayOfMonth) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            FinanceLegendDot("Meta", FinGreen)
-            FinanceLegendDot("Parcial", FinAmber)
-            FinanceLegendDot("Negativo", FinRed)
-        }
-    }
-}
-
-@Composable
-private fun AgendaDayCell(
-    day: CalendarDaySummary,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val tint = when (day.status) {
-        CalendarDayStatus.GOAL_MET -> FinGreen
-        CalendarDayStatus.PARTIAL -> FinAmber
-        CalendarDayStatus.NEGATIVE -> FinRed
-        CalendarDayStatus.NONE -> Color.Transparent
-    }
-    val shape = RoundedCornerShape(10.dp)
-    Surface(
-        shape = shape,
-        color = if (tint == Color.Transparent) FinBg else tint.copy(alpha = 0.14f),
-        border = if (day.isToday) BorderStroke(1.5.dp, FinYellow) else null,
-        modifier = modifier
-            .height(36.dp)
-            .clip(shape)
-            .clickable(onClick = onClick)
-            .testTag("finance_calendar_day_${day.dayOfMonth}")
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = day.dayOfMonth.toString(),
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (day.isToday || selected) FontWeight.Bold else FontWeight.Medium
-                ),
-                color = if (day.isFuture) FinTextSecondary.copy(alpha = 0.55f) else Color.White,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-    }
-}
-
-@Composable
-private fun FinanceQuickPill(
-    label: String,
-    onClick: () -> Unit,
-    testTag: String,
-    active: Boolean = false
-) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = if (active) FinYellow else FinBg,
-        border = if (active) null else BorderStroke(1.dp, FinBorder),
-        modifier = Modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .testTag(testTag)
-    ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 10.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = if (active) FinBg else Color.White,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-    }
-}
-
-@Composable
-private fun FinanceLegendDot(label: String, color: Color) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(color)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-            color = FinTextSecondary,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
-}
-
-@Composable
-private fun AgendaDayReportCard(day: CalendarDaySummary?) {
-    FinanceCard(testTag = "finance_agenda_day_report", contentPadding = 12.dp, spacing = 8.dp) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Relatório de Hoje",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = day?.fullDateLabel.orEmpty(),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = FinTextSecondary,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = FinBg,
-                border = BorderStroke(1.dp, FinBorder)
-            ) {
-                Text(
-                    text = if (day == null || day.ridesCount == 0) {
-                        "Sem registros"
-                    } else {
-                        "${day.ridesCount} corrida(s)"
-                    },
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    color = FinTextSecondary,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
-        }
-
-        if (day == null || day.ridesCount == 0) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = FinBg,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.DirectionsCar,
-                        contentDescription = null,
-                        tint = FinTextSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "Nenhuma corrida registrada neste dia.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = FinTextSecondary,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Bruto ${RodaFormatters.brl(day.grossRevenueBrl)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = FinTextSecondary,
-                    maxLines = 1
-                )
-                Text(
-                    text = "Lucro ${RodaFormatters.brl(day.realNetProfitBrl)}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (day.realNetProfitBrl >= 0) FinGreen else FinRed,
-                    maxLines = 1
-                )
-            }
-            day.rides.take(5).forEach { ride ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = ride.platform,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = RodaFormatters.brl(ride.grossAmount),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = FinGreen,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
-    }
-}
-
-// =========================================================================
-// GASTOS
-// =========================================================================
 
 @Composable
 private fun FinanceExpensesTab(
@@ -1394,7 +1030,8 @@ private fun financeExpenseHistory(
 private fun FinanceGoalsTab(
     analytics: MonthlyGoalAnalytics?,
     config: RideEvaluationConfig,
-    onEditGoal: () -> Unit
+    onEditGoal: () -> Unit,
+    onOpenEvaluationGroup: () -> Unit = {}
 ) {
     val todayTarget = analytics?.adjustedDailyGoalTodayBrl
         ?: (config.monthlyGoalBrl / config.plannedWorkDaysPerMonth.coerceAtLeast(1))
@@ -1625,6 +1262,43 @@ private fun FinanceGoalsTab(
                 }
             }
         }
+
+        // Somente leitura: o editor de metas mora no grupo 3 de Ajustes.
+        Button(
+            onClick = onEditGoal,
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = FinYellow,
+                contentColor = FinBg
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .testTag("finance_goal_open_settings_button")
+        ) {
+            Text(
+                text = "Ajustar metas em Ajustes → Metas",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        TextButton(
+            onClick = onOpenEvaluationGroup,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("finance_goal_floors_link")
+        ) {
+            Text(
+                text = "Configurar pisos de R$/km e diluição em Ajustes → Avaliação de corridas",
+                style = MaterialTheme.typography.labelSmall,
+                color = FinTextSecondary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -1681,188 +1355,6 @@ private fun GoalProgressRing(
                 maxLines = 1,
                 softWrap = false
             )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun GoalAdjustSheet(
-    config: RideEvaluationConfig,
-    analytics: MonthlyGoalAnalytics?,
-    sheetState: androidx.compose.material3.SheetState,
-    onDismiss: () -> Unit,
-    onSave: (monthlyBrl: Double, days: Int, carryover: Boolean) -> Unit,
-    onNavigateToSettings: () -> Unit
-) {
-    val plannedDays = analytics?.plannedWorkDaysPerMonth
-        ?: config.plannedWorkDaysPerMonth.coerceIn(1, 31)
-    var dailyInput by remember(config.dailyGoalBrl, plannedDays) {
-        mutableStateOf(financeDecimal(config.dailyGoalBrl, 2))
-    }
-    var monthlyInput by remember(config.monthlyGoalBrl) {
-        mutableStateOf(financeDecimal(config.monthlyGoalBrl, 2))
-    }
-
-    fun syncMonthlyFromDaily() {
-        val daily = dailyInput.replace(',', '.').toDoubleOrNull() ?: return
-        if (daily > 0.0) {
-            monthlyInput = financeDecimal(daily * plannedDays, 2)
-        }
-    }
-
-    fun syncDailyFromMonthly() {
-        val monthly = monthlyInput.replace(',', '.').toDoubleOrNull() ?: return
-        if (monthly > 0.0) {
-            dailyInput = financeDecimal(monthly / plannedDays, 2)
-        }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = FinCard,
-        contentColor = Color.White
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = "Ajustar Meta Financeira",
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
-                ),
-                color = Color.White,
-                maxLines = 1,
-                softWrap = false
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("150", "200", "250", "300").forEach { preset ->
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = FinBg,
-                        border = BorderStroke(1.dp, FinBorder),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                dailyInput = preset
-                                syncMonthlyFromDaily()
-                            }
-                            .testTag("finance_goal_preset_$preset")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "R$ $preset",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = FinYellow,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = dailyInput,
-                    onValueChange = {
-                        dailyInput = it
-                        syncMonthlyFromDaily()
-                    },
-                    label = {
-                        Text(
-                            text = "Meta Diária (R$)",
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = financeFieldColors(),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp)
-                        .testTag("finance_goal_daily_input")
-                )
-                OutlinedTextField(
-                    value = monthlyInput,
-                    onValueChange = {
-                        monthlyInput = it
-                        syncDailyFromMonthly()
-                    },
-                    label = {
-                        Text(
-                            text = "Meta Mensal (R$)",
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = financeFieldColors(),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp)
-                        .testTag("finance_goal_monthly_input")
-                )
-            }
-
-            Button(
-                onClick = {
-                    val monthly = monthlyInput.replace(',', '.').toDoubleOrNull()
-                    if (monthly == null || monthly <= 0.0) return@Button
-                    onSave(monthly, plannedDays, config.enableGoalCarryover)
-                },
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = FinYellow,
-                    contentColor = FinBg
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("finance_goal_save_button")
-            ) {
-                Text(
-                    text = "Salvar Meta",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-
-            TextButton(
-                onClick = onNavigateToSettings,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Configurar pisos de R$/km e diluição em Configurações →",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = FinTextSecondary,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
     }
 }

@@ -1,7 +1,6 @@
 package com.example.ui.sections
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,13 +16,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.Https
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.LocationCity
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,8 +29,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,7 +37,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.ui.theme.AlertAmber
@@ -55,77 +50,82 @@ internal val SettingsScreenBg = Color(0xFF0B1021)
 private val SettingsCardBg = Color(0xFF131A2E)
 private val SettingsCardBorder = Color(0xFF1E293B)
 
-enum class SettingsSection(val label: String) {
-    OPERATION("COMO VOCÊ TRABALHA"),
-    VEHICLE("CARTÃO DA CORRIDA"),
-    SYSTEM("APLICATIVO")
-}
-
-enum class SettingsPage(
-    val section: SettingsSection,
+/**
+ * Os 7 grupos oficiais de Ajustes (Fases D+E), na ordem da tela inicial.
+ * Destino único por funcionalidade; atalhos de outras telas abrem o grupo
+ * por `initialGroup`/`onNavigateToGroup` do [SettingsScreen].
+ */
+enum class SettingsGroup(
     val title: String,
     val icon: ImageVector,
-    val accent: Color
+    val accent: Color,
+    val testTag: String
 ) {
-    OVERLAY(
-        SettingsSection.VEHICLE,
-        "Cartão da corrida",
-        Icons.Filled.Layers,
-        RodaPurple
+    CAR(
+        "Meu carro e custos",
+        Icons.Filled.DirectionsCar,
+        ProfitGreen,
+        "settings_item_vehicle"
+    ),
+    EVALUATION(
+        "Avaliação de corridas",
+        Icons.Filled.Calculate,
+        RodaYellow,
+        "settings_group_evaluation"
+    ),
+    GOALS(
+        "Metas",
+        Icons.Filled.Flag,
+        RodaYellow,
+        "settings_item_metas"
     ),
     ROBOT(
-        SettingsSection.OPERATION,
-        "Robô e filtros de corrida",
+        "Robô de aceitação",
         Icons.Filled.SmartToy,
-        RodaYellow
+        RodaYellow,
+        "settings_item_robot"
     ),
-    NEIGHBORHOODS(
-        SettingsSection.OPERATION,
-        "Bairros e zonas",
-        Icons.Filled.LocationCity,
-        Color(0xFF38BDF8)
-    ),
-    VEHICLE(
-        SettingsSection.OPERATION,
-        "Custos do carro",
-        Icons.Filled.Calculate,
-        ProfitGreen
-    ),
-    METAS(
-        SettingsSection.OPERATION,
-        "Metas e ritmo",
-        Icons.Filled.Flag,
-        RodaYellow
+    CARD(
+        "Cartão da corrida",
+        Icons.Filled.Layers,
+        RodaPurple,
+        "settings_item_overlay"
     ),
     PERMISSIONS(
-        SettingsSection.SYSTEM,
         "Permissões do aparelho",
         Icons.Filled.Shield,
-        AlertAmber
+        AlertAmber,
+        "settings_item_permissions"
     ),
-    LICENSE(
-        SettingsSection.SYSTEM,
-        "Licença e conexão",
-        Icons.Filled.Https,
-        Color(0xFF22D3EE)
-    ),
-    UPDATES(
-        SettingsSection.SYSTEM,
-        "Atualizações do app",
-        Icons.Filled.SystemUpdate,
-        Color(0xFF38BDF8)
+    ACCOUNT(
+        "Minha conta e aplicativo",
+        Icons.Filled.Person,
+        Color(0xFF38BDF8),
+        "settings_group_account"
     )
 }
+
+/** Uma linha da tela inicial: grupo, subtítulo dinâmico e selo opcional. */
+internal data class SettingsGroupRowData(
+    val group: SettingsGroup,
+    val subtitle: String,
+    val badgeText: String? = null,
+    val badgeColor: Color = TextMuted
+)
 
 @Composable
 fun SettingsHomeHeader(onBack: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 6.dp),
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier.size(48.dp).testTag("settings_back_button")
+        ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = "Voltar",
@@ -134,115 +134,38 @@ fun SettingsHomeHeader(onBack: () -> Unit) {
         }
         Text(
             text = "Configurações",
-            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-            color = TextPrimary
-        )
-    }
-}
-
-@Composable
-fun SettingsHomeSections(
-    overlaySubtitle: String,
-    neighborhoodCount: Int,
-    vehicleCostPerKm: Double?,
-    config: RideEvaluationConfig,
-    permissionsOk: Boolean,
-    robotEnabled: Boolean,
-    isOnline: Boolean,
-    subscriptionStatus: String?,
-    onSelect: (SettingsPage) -> Unit
-) {
-    val br = java.util.Locale("pt", "BR")
-    val dailyGoal = config.dailyGoalBrl.takeIf { it > 0.0 }
-        ?: (config.monthlyGoalBrl / config.plannedWorkDaysPerMonth.coerceAtLeast(1)).coerceAtLeast(0.0)
-    val comoVoceTrabalhaItems = listOf(
-        SettingsPage.ROBOT to if (robotEnabled) {
-            "${PlatformCatalog.allSpecs.size} plataformas • regras e bloqueios"
-        } else {
-            "Robô desativado • ${PlatformCatalog.allSpecs.size} plataformas"
-        },
-        SettingsPage.NEIGHBORHOODS to "$neighborhoodCount mapeados",
-        SettingsPage.VEHICLE to buildString {
-            if (vehicleCostPerKm != null && vehicleCostPerKm > 0.0) {
-                append("Variável R$ ")
-                append(String.format(br, "%.2f", vehicleCostPerKm))
-                append("/km • mínimo R$ ")
-                append(String.format(br, "%.2f", config.targetPerKmBrl))
-                append("/km")
-            } else {
-                append("Custo a definir")
-            }
-        },
-        SettingsPage.METAS to buildString {
-            append("R$ ")
-            append(String.format(br, "%.2f", dailyGoal))
-            append("/dia • ")
-            append(config.plannedWorkDaysPerMonth.coerceIn(1, 31))
-            append(" dias • Diluição ")
-            append(if (config.enableGoalCarryover) "ativa" else "inativa")
-        }
-    )
-    val cartaoDaCorridaItems = listOf(
-        SettingsPage.OVERLAY to overlaySubtitle
-    )
-    val aplicativoItems = listOf(
-        SettingsPage.PERMISSIONS to "Acessibilidade e sobreposição",
-        SettingsPage.LICENSE to buildString {
-            append("Servidor ")
-            append(if (isOnline) "ativo" else "offline")
-            append(" • Chave ")
-            append(if (subscriptionStatus != null) "validada" else "pendente")
-        },
-        SettingsPage.UPDATES to "Verificar, baixar e instalar novas versões"
-    )
-
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        SettingsSectionGroup(SettingsSection.OPERATION.label, comoVoceTrabalhaItems, onSelect)
-        SettingsSectionGroup(SettingsSection.VEHICLE.label, cartaoDaCorridaItems, onSelect)
-        SettingsSectionGroup(SettingsSection.SYSTEM.label, aplicativoItems, onSelect, permissionsOk = permissionsOk)
-    }
-}
-
-@Composable
-private fun SettingsSectionGroup(
-    title: String,
-    items: List<Pair<SettingsPage, String>>,
-    onSelect: (SettingsPage) -> Unit,
-    permissionsOk: Boolean = false
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontWeight = FontWeight.ExtraBold
             ),
-            color = TextMuted,
-            modifier = Modifier.padding(start = 2.dp)
+            color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = SettingsCardBg,
-            border = BorderStroke(1.dp, SettingsCardBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column {
-                items.forEachIndexed { index, (page, subtitle) ->
-                    SettingsRow(
-                        page = page,
-                        subtitle = subtitle,
-                        permissionsOk = permissionsOk,
-                        onClick = { onSelect(page) }
+    }
+}
+
+/** Tela inicial: exatamente as 7 linhas dos grupos, sem busca nem cartões. */
+@Composable
+internal fun SettingsGroupList(
+    rows: List<SettingsGroupRowData>,
+    onSelect: (SettingsGroup) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = SettingsCardBg,
+        border = BorderStroke(1.dp, SettingsCardBorder),
+        modifier = Modifier.fillMaxWidth().testTag("settings_group_list")
+    ) {
+        Column {
+            rows.forEachIndexed { index, row ->
+                SettingsGroupRow(row = row, onClick = { onSelect(row.group) })
+                if (index < rows.lastIndex) {
+                    HorizontalDivider(
+                        color = SettingsCardBorder.copy(alpha = 0.7f),
+                        thickness = 1.dp,
+                        // Alinha com o início do texto: 14 + 36 + 12 = 62dp.
+                        modifier = Modifier.padding(start = 62.dp)
                     )
-                    if (index < items.lastIndex) {
-                        HorizontalDivider(
-                            color = SettingsCardBorder.copy(alpha = 0.7f),
-                            thickness = 1.dp,
-                            // Alinha com o início do texto: 14 (padding) +
-                            // 36 (ícone) + 12 (espaço) = 62dp.
-                            modifier = Modifier.padding(start = 62.dp)
-                        )
-                    }
                 }
             }
         }
@@ -250,68 +173,55 @@ private fun SettingsSectionGroup(
 }
 
 @Composable
-private fun SettingsRow(
-    page: SettingsPage,
-    subtitle: String,
-    permissionsOk: Boolean,
+private fun SettingsGroupRow(
+    row: SettingsGroupRowData,
     onClick: () -> Unit
 ) {
+    val group = row.group
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp)
-            .testTag("settings_item_${page.name.lowercase()}"),
+            .testTag(group.testTag),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
             shape = RoundedCornerShape(10.dp),
-            color = page.accent.copy(alpha = 0.16f),
+            color = group.accent.copy(alpha = 0.16f),
             modifier = Modifier.size(36.dp)
         ) {
             Icon(
-                imageVector = page.icon,
+                imageVector = group.icon,
                 contentDescription = null,
-                tint = page.accent,
+                tint = group.accent,
                 modifier = Modifier.padding(9.dp)
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = page.title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                text = group.title,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.SemiBold
+                ),
                 color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.size(2.dp))
             Text(
-                text = subtitle,
+                text = row.subtitle,
                 style = MaterialTheme.typography.labelSmall,
                 color = TextMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        if (page == SettingsPage.PERMISSIONS) {
+        if (row.badgeText != null) {
             Spacer(modifier = Modifier.width(8.dp))
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = if (permissionsOk) ProfitGreen.copy(alpha = 0.16f) else AlertAmber.copy(alpha = 0.16f),
-                border = BorderStroke(
-                    1.dp,
-                    if (permissionsOk) ProfitGreen.copy(alpha = 0.55f) else AlertAmber.copy(alpha = 0.55f)
-                )
-            ) {
-                Text(
-                    text = if (permissionsOk) "OK" else "Pendente",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (permissionsOk) ProfitGreen else AlertAmber,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                )
-            }
+            SettingsBadge(text = row.badgeText, color = row.badgeColor)
         }
         Spacer(modifier = Modifier.width(6.dp))
         Icon(
@@ -323,31 +233,77 @@ private fun SettingsRow(
     }
 }
 
+/**
+ * Compatibilidade com os previews existentes: monta as 7 linhas a partir
+ * dos valores que eles já passam. A tela real usa [SettingsGroupList] com
+ * subtítulos calculados no [SettingsScreen].
+ */
 @Composable
-fun SettingsDetailHeader(page: SettingsPage, onBack: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().background(SettingsScreenBg)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("settings_detail_back_button")) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Voltar",
-                    tint = TextPrimary
-                )
-            }
-            Text(
-                text = page.title,
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+fun SettingsHomeSections(
+    overlaySubtitle: String,
+    neighborhoodCount: Int,
+    vehicleCostPerKm: Double?,
+    config: RideEvaluationConfig,
+    permissionsOk: Boolean,
+    robotEnabled: Boolean,
+    isOnline: Boolean,
+    subscriptionStatus: String?,
+    onSelect: (SettingsGroup) -> Unit
+) {
+    val dailyGoal = config.dailyGoalBrl.takeIf { it > 0.0 }
+        ?: (config.monthlyGoalBrl / config.plannedWorkDaysPerMonth.coerceAtLeast(1))
+            .coerceAtLeast(0.0)
+    val robotOn = robotEnabled && config.autoAcceptEnabled
+    SettingsGroupList(
+        rows = listOf(
+            SettingsGroupRowData(
+                group = SettingsGroup.CAR,
+                subtitle = if (vehicleCostPerKm != null && vehicleCostPerKm > 0.0) {
+                    "Custo ${settingsMoney(vehicleCostPerKm)}/km"
+                } else {
+                    "Informe preço e consumo do carro"
+                }
+            ),
+            SettingsGroupRowData(
+                group = SettingsGroup.EVALUATION,
+                subtitle = "Mínimo ${settingsMoney(config.targetPerKmBrl)}/km • " +
+                    "Bom ${settingsMoney(config.goodPerKmBrl)}/km"
+            ),
+            SettingsGroupRowData(
+                group = SettingsGroup.GOALS,
+                subtitle = "${settingsMoney(dailyGoal)}/dia • " +
+                    "${settingsMoney(config.monthlyGoalBrl)}/mês"
+            ),
+            SettingsGroupRowData(
+                group = SettingsGroup.ROBOT,
+                subtitle = if (robotOn) {
+                    "${PlatformCatalog.allSpecs.size} plataformas • " +
+                        "$neighborhoodCount bairros mapeados"
+                } else {
+                    "Desligado • ${PlatformCatalog.allSpecs.size} plataformas"
+                },
+                badgeText = if (robotOn) "Ligado" else "Desligado",
+                badgeColor = if (robotOn) ProfitGreen else TextMuted
+            ),
+            SettingsGroupRowData(
+                group = SettingsGroup.CARD,
+                subtitle = overlaySubtitle
+            ),
+            SettingsGroupRowData(
+                group = SettingsGroup.PERMISSIONS,
+                subtitle = if (permissionsOk) "5 de 5 ativas" else "Permissões pendentes",
+                badgeText = if (permissionsOk) "OK" else "Pendente",
+                badgeColor = if (permissionsOk) ProfitGreen else AlertAmber
+            ),
+            SettingsGroupRowData(
+                group = SettingsGroup.ACCOUNT,
+                subtitle = buildString {
+                    append(if (isOnline) "Servidor conectado" else "Sem conexão")
+                    append(" • Assinatura ")
+                    append(if (isSubscriptionActive(subscriptionStatus)) "ativa" else "pendente")
+                }
             )
-        }
-        HorizontalDivider(color = SettingsCardBorder)
-        Spacer(modifier = Modifier.padding(top = 4.dp))
-    }
+        ),
+        onSelect = onSelect
+    )
 }

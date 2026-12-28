@@ -24,10 +24,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EvStation
 import androidx.compose.material.icons.filled.LocalGasStation
-import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -73,10 +74,10 @@ import com.example.data.local.JourneyStatus
 import com.example.data.local.VehiclePropulsionType
 import com.example.service.RodaNorteLocationService
 import com.example.service.SystemPermissionsHelper
-import com.example.ui.components.EditMonthlyAndDailyGoalDialog
 import com.example.ui.components.QuickActionIconBadge
 import com.example.ui.components.RodaFormatters
 import com.example.ui.components.RodaNorteCard
+import com.example.domain.maintenance.MaintenanceSummary
 import com.example.ui.sections.RadarUiState
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertAmberContainer
@@ -113,9 +114,15 @@ fun HomeScreen(
     onSetGpsTracking: (Boolean) -> Unit = {},
     onRegisterFueling: (Double, Double, Double?, String, String, Long, Boolean) -> Unit,
     onRegisterExpense: (ExpenseCategory, Double, String) -> Unit = { _, _, _ -> },
-    onUpdateMonthlyGoalConfig: (Double, Int, Boolean) -> Unit = { _, _, _ -> },
     onMarkNotificationsRead: () -> Unit,
     onNavigateToSettings: () -> Unit,
+    // Atalhos exatos para os grupos de Ajustes (editor único mora lá).
+    onNavigateToGoals: () -> Unit = {},
+    onNavigateToCarCosts: () -> Unit = {},
+    onNavigateToMaintenance: () -> Unit = {},
+    maintenanceSummary: MaintenanceSummary =
+        MaintenanceSummary(0.0, 0.0, null, 0, 0, emptyList()),
+    onNavigateToFinance: () -> Unit = {},
     onNavigateToMetrics: () -> Unit = {},
     onNavigateToMural: () -> Unit = {},
     onNavigateToRides: () -> Unit = {},
@@ -135,8 +142,6 @@ fun HomeScreen(
     var showFuelingDialog by remember { mutableStateOf(false) }
     var showFuelingHistorySheet by remember { mutableStateOf(false) }
     var showExpenseDialog by remember { mutableStateOf(false) }
-    var showNotificationsSheet by remember { mutableStateOf(false) }
-    var showEditGoalDialog by remember { mutableStateOf(false) }
 
     var hasLocationPermission by remember {
         mutableStateOf(SystemPermissionsHelper.hasLocationPermission(context))
@@ -383,9 +388,10 @@ fun HomeScreen(
             journeyStatus = uiState.journeyStatus,
             unreadNotifications = uiState.unreadNotificationsCount,
             onSettingsClick = onNavigateToSettings,
+            // Sino abre o Mural direto (destino único de avisos).
             onNotificationsClick = {
-                showNotificationsSheet = true
                 onMarkNotificationsRead()
+                onNavigateToMural()
             }
         )
 
@@ -419,7 +425,8 @@ fun HomeScreen(
             uiState = uiState,
             totalTodayWorkedMs = totalTodayWorkedMs,
             onOpenMetrics = onNavigateToMetrics,
-            onEditGoalClick = { showEditGoalDialog = true }
+            onEditGoalClick = onNavigateToGoals,
+            onCostPerKmClick = onNavigateToCarCosts
         )
 
         // 3. Controle de Turno, Timer ao Vivo & Monitor Dual de KM
@@ -462,6 +469,14 @@ fun HomeScreen(
         HomeWeatherMiniCard(
             radarState = radarState,
             onOpenRadar = onNavigateToRadar
+        )
+
+        // 4c. Manutenção e Financeiro com caminho direto no celular
+        // (não estão na barra inferior).
+        HomeMaintenanceFinanceRow(
+            maintenanceSummary = maintenanceSummary,
+            onOpenMaintenance = onNavigateToMaintenance,
+            onOpenFinance = onNavigateToFinance
         )
 
         // 5. Gastos extras do dia (só mostra quando há lançamento)
@@ -614,18 +629,6 @@ fun HomeScreen(
         )
     }
 
-    if (showEditGoalDialog) {
-        EditMonthlyAndDailyGoalDialog(
-            currentMonthlyGoal = uiState.goalConfig.monthlyGoalBrl,
-            currentPlannedWorkDays = uiState.goalConfig.plannedWorkDaysPerMonth,
-            currentCarryoverEnabled = uiState.goalConfig.enableGoalCarryover,
-            onConfirm = { monthlyGoal, plannedDays, carryover ->
-                showEditGoalDialog = false
-                onUpdateMonthlyGoalConfig(monthlyGoal, plannedDays, carryover)
-            },
-            onDismiss = { showEditGoalDialog = false }
-        )
-    }
 
     if (showJourneyHistorySheet) {
         ModalBottomSheet(
@@ -661,21 +664,6 @@ fun HomeScreen(
         }
     }
 
-    if (showNotificationsSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showNotificationsSheet = false },
-            containerColor = NightNavy,
-            contentColor = TextPrimary
-        ) {
-            NotificationsSheetContent(
-                notifications = uiState.notifications,
-                onOpenMuralClick = {
-                    showNotificationsSheet = false
-                    onNavigateToMural()
-                }
-            )
-        }
-    }
 }
 
 /** Barra persistente de controle de turno no rodapé da tela. */
@@ -835,6 +823,157 @@ fun GpsAutoPauseBanner(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Retomar turno", fontWeight = FontWeight.Bold, maxLines = 1)
                 }
+            }
+        }
+    }
+}
+/**
+ * Acesso direto no celular à Manutenção (com resumo/alertas) e ao
+ * Financeiro, que não cabem na barra inferior.
+ */
+@Composable
+private fun HomeMaintenanceFinanceRow(
+    maintenanceSummary: MaintenanceSummary,
+    onOpenMaintenance: () -> Unit,
+    onOpenFinance: () -> Unit
+) {
+    val alertCount = maintenanceSummary.overdueCount + maintenanceSummary.warningCount
+    val nextItem = maintenanceSummary.evaluatedItems.minByOrNull { it.kmRemaining }
+    val maintenanceSubtitle = when {
+        maintenanceSummary.overdueCount > 0 ->
+            "${maintenanceSummary.overdueCount} vencida(s)" +
+                if (maintenanceSummary.warningCount > 0) {
+                    " • ${maintenanceSummary.warningCount} próxima(s)"
+                } else {
+                    ""
+                }
+        maintenanceSummary.warningCount > 0 ->
+            "${maintenanceSummary.warningCount} próxima(s) do limite"
+        nextItem != null ->
+            "${nextItem.item.title} em ${RodaFormatters.km(nextItem.kmRemaining.coerceAtLeast(0.0))}"
+        else -> "Óleo, pneus e revisões"
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable { onOpenMaintenance() }
+                .testTag("home_maintenance_card"),
+            shape = RoundedCornerShape(16.dp),
+            color = CardNavy,
+            border = BorderStroke(
+                1.dp,
+                if (maintenanceSummary.overdueCount > 0) {
+                    AlertRed.copy(alpha = 0.65f)
+                } else if (alertCount > 0) {
+                    AlertAmber.copy(alpha = 0.65f)
+                } else {
+                    BorderNavy
+                }
+            )
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(contentAlignment = Alignment.TopEnd) {
+                    Icon(
+                        imageVector = Icons.Filled.Build,
+                        contentDescription = null,
+                        tint = RodaYellow,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    if (alertCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (maintenanceSummary.overdueCount > 0) AlertRed else AlertAmber,
+                            modifier = Modifier.testTag("home_maintenance_badge")
+                        ) {
+                            Text(
+                                text = alertCount.toString(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
+                                color = MidnightBg,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Manutenção",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = TextPrimary,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = maintenanceSubtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (alertCount > 0) AlertAmber else TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Filled.ChevronRight,
+                    contentDescription = "Abrir Manutenção",
+                    tint = TextMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable { onOpenFinance() }
+                .testTag("home_finance_card"),
+            shape = RoundedCornerShape(16.dp),
+            color = CardNavy,
+            border = BorderStroke(1.dp, BorderNavy)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CalendarMonth,
+                    contentDescription = null,
+                    tint = ProfitGreen,
+                    modifier = Modifier.size(22.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Financeiro",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = TextPrimary,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "Agenda, gastos e metas",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Filled.ChevronRight,
+                    contentDescription = "Abrir Financeiro",
+                    tint = TextMuted,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }

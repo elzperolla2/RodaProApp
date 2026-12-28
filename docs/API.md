@@ -2,7 +2,7 @@
 
 Base: URL pública do painel, definida no build em `RODANORTE_API_BASE_URL` (sem padrão). Todas as
 rotas são HTTPS e trafegam JSON. O app lê a URL de `BuildConfig.RODANORTE_API_BASE_URL` e permite
-troca manual em Configurações → Conexão Backend (validada via `GET /api/v1/health`).
+troca manual apenas nos fluxos de login/administração (validada via `GET /api/v1/health`); nos Ajustes (7 grupos, 457) o grupo 7 mostra o estado da conexão, sem editor de URL.
 
 Autenticação do app: token Ed25519 no header `Authorization: Bearer <token>`, validado com a
 chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `httpOnly` `ra_admin`

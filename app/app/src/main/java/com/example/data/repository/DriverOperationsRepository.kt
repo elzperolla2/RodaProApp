@@ -74,6 +74,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 sealed class OperationFeedback {
@@ -174,6 +175,14 @@ class DriverOperationsRepository(
 
     @Volatile
     private var cachedCostInputs: CachedCostInputs? = null
+
+    /**
+     * Serializa as gravações do perfil do veículo (Fases D+E): update
+     * parcial campo a campo, gravação completa e espelho dos dias
+     * trabalhados nunca se atropelam nem ressuscitam valor velho.
+     */
+    private val vehicleProfileWriteMutex = Mutex()
+
     fun observeCurrentOpenJourney(driverId: String): Flow<JourneyEntity?> =
         journeyDao.observeCurrentOpenJourney(driverId)
 
@@ -280,6 +289,54 @@ class DriverOperationsRepository(
         OperationFeedback.Success("Configurações do semáforo e robô salvas.")
     }.getOrElse {
         OperationFeedback.Error("Não foi possível salvar a configuração: ${it.message ?: "erro de gravação"}.")
+    }
+
+    /**
+     * Dias trabalhados no mês — fonte única (Fases D+E).
+     *
+     * A fonte canônica é [RideEvaluationConfig.plannedWorkDaysPerMonth]
+     * (DataStore `planned_work_days`); a coluna Room `workDaysPerMonth` é
+     * espelho legado gravado na mesma operação, sob o mesmo mutex das
+     * outras gravações do veículo, para nunca divergir por escrita
+     * concorrente. [transform] permite gravar junto o que depende dos dias
+     * (metas mensal/diária) numa única atualização da configuração; o campo
+     * de dias é forçado para [plannedWorkDays] depois da transformação.
+     *
+     * Sem perfil de veículo ainda, não cria linha vazia só para o espelho:
+     * o valor canônico fica no DataStore e entra no perfil quando ele for
+     * criado. Sem [driverId] (sessão ainda carregando), grava só a fonte
+     * canônica.
+     */
+    suspend fun updatePlannedWorkDays(
+        driverId: String?,
+        plannedWorkDays: Int,
+        transform: (RideEvaluationConfig) -> RideEvaluationConfig = { it }
+    ): OperationFeedback = vehicleProfileWriteMutex.withLock {
+        val clampedDays = plannedWorkDays.coerceIn(1, 31)
+        val configResult = updateOverlayRobotConfig { current ->
+            transform(current).copy(plannedWorkDaysPerMonth = clampedDays)
+        }
+        if (configResult is OperationFeedback.Error) {
+            return@withLock configResult
+        }
+        runCatching {
+            if (driverId != null) {
+                val profile = vehicleProfileDao.getVehicleProfileOnce(driverId)
+                if (profile != null && profile.workDaysPerMonth != clampedDays) {
+                    vehicleProfileDao.upsertVehicleProfile(
+                        profile.copy(
+                            workDaysPerMonth = clampedDays,
+                            updatedAtMillis = System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+            OperationFeedback.Success("Dias trabalhados no mês atualizados.")
+        }.getOrElse {
+            OperationFeedback.Error(
+                "Não foi possível salvar os dias trabalhados: ${it.message ?: "erro de gravação"}."
+            )
+        }
     }
 
     suspend fun startJourney(
@@ -531,22 +588,27 @@ class DriverOperationsRepository(
 
     private suspend fun syncVehicleOdometer(driverId: String, odometerKm: Double) {
         if (odometerKm <= 0.0) return
-        val existing = vehicleProfileDao.getVehicleProfileOnce(driverId)
-        if (existing == null) {
-            vehicleProfileDao.upsertVehicleProfile(
-                VehicleProfileEntity(
-                    driverId = driverId,
-                    currentOdometerKm = odometerKm,
-                    updatedAtMillis = System.currentTimeMillis()
+        vehicleProfileWriteMutex.withLock {
+            val existing = vehicleProfileDao.getVehicleProfileOnce(driverId)
+            if (existing == null) {
+                vehicleProfileDao.upsertVehicleProfile(
+                    VehicleProfileEntity(
+                        driverId = driverId,
+                        currentOdometerKm = odometerKm,
+                        // Dias da fonte canônica, nunca o padrão 26 da entidade.
+                        workDaysPerMonth = overlayRobotConfigStore.getCurrent()
+                            .plannedWorkDaysPerMonth.coerceIn(1, 31),
+                        updatedAtMillis = System.currentTimeMillis()
+                    )
                 )
-            )
-        } else if (odometerKm > existing.currentOdometerKm) {
-            vehicleProfileDao.upsertVehicleProfile(
-                existing.copy(
-                    currentOdometerKm = odometerKm,
-                    updatedAtMillis = System.currentTimeMillis()
+            } else if (odometerKm > existing.currentOdometerKm) {
+                vehicleProfileDao.upsertVehicleProfile(
+                    existing.copy(
+                        currentOdometerKm = odometerKm,
+                        updatedAtMillis = System.currentTimeMillis()
+                    )
                 )
-            )
+            }
         }
     }
 
@@ -862,10 +924,55 @@ class DriverOperationsRepository(
         return OperationFeedback.Success("Regra de bairro removida.")
     }
 
-    suspend fun saveVehicleProfile(profile: VehicleProfileEntity): OperationFeedback {
-        vehicleProfileDao.upsertVehicleProfile(profile.copy(updatedAtMillis = System.currentTimeMillis()))
-        markBackupPending("vehicle")
-        return OperationFeedback.Success("Parâmetros do veículo atualizados.")
+    suspend fun saveVehicleProfile(profile: VehicleProfileEntity): OperationFeedback =
+        vehicleProfileWriteMutex.withLock {
+            vehicleProfileDao.upsertVehicleProfile(
+                profile.copy(updatedAtMillis = System.currentTimeMillis())
+            )
+            markBackupPending("vehicle")
+            OperationFeedback.Success("Parâmetros do veículo atualizados.")
+        }
+
+    /**
+     * Atualização parcial do veículo (Fases D+E): autosave campo a campo.
+     *
+     * Lê a linha atual, aplica [transform] sobre ela (`copy` de um campo só)
+     * e grava de volta, tudo sob mutex — coluna vizinha nunca é zerada nem
+     * sobrescrita por cópia velha. Para os custos agregados editáveis
+     * (manutenção/km, pneus+desgaste/km, fixo mensal), a tela deve resolver
+     * as colunas com `VehicleCostPreservation.resolve(perfilAtual, ...)`
+     * dentro da transformação, preservando o detalhe legado (seguro, IPVA,
+     * manutenção mensal, pneus/ano, depreciação, km mensal).
+     *
+     * Dias trabalhados não mudam por aqui: a fonte única é
+     * [updatePlannedWorkDays]; o espelho `workDaysPerMonth` é mantido como
+     * está. Sem perfil ainda, parte dos padrões da entidade com os dias da
+     * configuração canônica (nunca reseta para 26 por padrão).
+     */
+    suspend fun updateVehicleProfilePartial(
+        driverId: String,
+        transform: (VehicleProfileEntity) -> VehicleProfileEntity
+    ): OperationFeedback = vehicleProfileWriteMutex.withLock {
+        runCatching {
+            val current = vehicleProfileDao.getVehicleProfileOnce(driverId)
+                ?: VehicleProfileEntity(
+                    driverId = driverId,
+                    workDaysPerMonth = overlayRobotConfigStore.getCurrent()
+                        .plannedWorkDaysPerMonth.coerceIn(1, 31)
+                )
+            val next = transform(current).copy(
+                driverId = driverId,
+                workDaysPerMonth = current.workDaysPerMonth,
+                updatedAtMillis = System.currentTimeMillis()
+            )
+            vehicleProfileDao.upsertVehicleProfile(next)
+            markBackupPending("vehicle")
+            OperationFeedback.Success("Parâmetros do veículo atualizados.")
+        }.getOrElse {
+            OperationFeedback.Error(
+                "Não foi possível salvar o veículo: ${it.message ?: "erro de gravação"}."
+            )
+        }
     }
 
     suspend fun addMaintenanceItem(

@@ -1,43 +1,37 @@
 package com.example.ui.sections
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,22 +39,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.local.RidePlatform
 import com.example.data.local.VehicleProfileEntity
 import com.example.data.local.VehiclePropulsionType
+import com.example.domain.PtBrNumber
+import com.example.domain.financial.VehicleCostPreservation
 import com.example.domain.rides.ParsedRideOffer
-import com.example.domain.rides.ProfitDisplayMode
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RideEvaluationEngine
 import com.example.domain.rides.RideEvaluationResult
-import com.example.domain.PtBrNumber
-import com.example.domain.financial.VehicleCostPreservation
 import com.example.domain.rides.SemaphoreGrade
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertRed
@@ -68,815 +62,871 @@ import com.example.ui.theme.BorderNavy
 import com.example.ui.theme.CardNavy
 import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.ProfitGreen
-import com.example.ui.theme.RodaDimens
 import com.example.ui.theme.RodaYellow
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import java.util.Locale
 
-// Tokens do design system: antes eram hex duplicados em quatro arquivos.
-private val EvalBg = MidnightBg
-private val EvalCard = CardNavy
-private val EvalBorder = BorderNavy
-private val EvalYellow = RodaYellow
+/** Modo da página: grupo 1 (carro e custos) ou grupo 2 (avaliação). */
+internal enum class CostsEvaluationMode { CAR, EVALUATION }
 
-private enum class EvalTab(val label: String) {
-    COSTS("Custos"),
-    CRITERIA("Critérios"),
-    PREFERENCES("Preferências")
-}
-
-/** Leitor pt-BR único (Fase C): "5.200,00" e "5.200" valem 5200. */
-private fun parseEvalNumber(text: String): Double = PtBrNumber.parseOrZero(text)
-
-private fun evalInput(value: Double, digits: Int = 2): String =
-    if (value > 0.0) String.format(Locale("pt", "BR"), "%.${digits}f", value) else ""
-
-private fun evalMoney(value: Double): String =
-    "R$ ${String.format(Locale("pt", "BR"), "%.2f", value)}"
-
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Grupos 1 e 2 de Ajustes (Fases D+E), sem abas e sem botão Salvar:
+ * autosave por campo (debounce de 800ms + flush ao sair), validação
+ * inline e gravação parcial — veículo via [onUpdateVehicleProfilePartial]
+ * (só o campo editado, sem zerar vizinhos) e configuração via
+ * [onUpdateOverlayConfig] (transformação sobre o valor mais recente).
+ * O cabeçalho e o voltar são da casca ([SettingsScreen]).
+ */
 @Composable
-fun SettingsCostsAndEvaluationPage(
+internal fun SettingsCostsAndEvaluationPage(
+    mode: CostsEvaluationMode,
     profile: VehicleProfileEntity?,
     config: RideEvaluationConfig,
     onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
-    onSave: (
-        String,
-        String,
-        Double,
-        Double,
-        Double,
-        Double,
-        VehiclePropulsionType,
-        Double,
-        Double,
-        Double,
-        Double,
-        Double,
-        Double,
-        Double,
-        Double,
-        Double,
-        Int,
-        Double,
-        Double,
-        Double
-    ) -> Unit,
-    onBack: () -> Unit
+    onUpdateVehicleProfilePartial: ((VehicleProfileEntity) -> VehicleProfileEntity) -> Unit,
+    onUpdatePlannedWorkDays: (Int) -> Unit,
+    onNavigateToGroup: (SettingsGroup) -> Unit,
+    onNavigateToMaintenance: () -> Unit
 ) {
-    val br = Locale("pt", "BR")
-    val propulsion = remember(profile) {
-        profile?.propulsionType
-            ?.let { runCatching { VehiclePropulsionType.valueOf(it) }.getOrNull() }
-            ?: VehiclePropulsionType.COMBUSTION
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SettingsScreenBg)
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = SettingsBottomPadding),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        when (mode) {
+            CostsEvaluationMode.CAR -> CarCostsGroup(
+                profile = profile,
+                config = config,
+                onUpdateOverlayConfig = onUpdateOverlayConfig,
+                onUpdateVehicleProfilePartial = onUpdateVehicleProfilePartial,
+                onUpdatePlannedWorkDays = onUpdatePlannedWorkDays,
+                onNavigateToGroup = onNavigateToGroup,
+                onNavigateToMaintenance = onNavigateToMaintenance
+            )
+            CostsEvaluationMode.EVALUATION -> EvaluationGroup(
+                profile = profile,
+                config = config,
+                onUpdateOverlayConfig = onUpdateOverlayConfig,
+                onNavigateToGroup = onNavigateToGroup
+            )
+        }
+    }
+}
+
+/* ==================== GRUPO 1 · MEU CARRO E CUSTOS ==================== */
+
+@Composable
+private fun CarCostsGroup(
+    profile: VehicleProfileEntity?,
+    config: RideEvaluationConfig,
+    onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
+    onUpdateVehicleProfilePartial: ((VehicleProfileEntity) -> VehicleProfileEntity) -> Unit,
+    onUpdatePlannedWorkDays: (Int) -> Unit,
+    onNavigateToGroup: (SettingsGroup) -> Unit,
+    onNavigateToMaintenance: () -> Unit
+) {
+    var propulsion by rememberSaveable(profile?.driverId) {
+        mutableStateOf(vehiclePropulsionOf(profile))
+    }
+    LaunchedEffect(profile?.propulsionType) {
+        profile?.let { propulsion = vehiclePropulsionOf(it) }
     }
     val isElectric = propulsion == VehiclePropulsionType.ELECTRIC
-    var model by rememberSaveable(profile) { mutableStateOf(profile?.vehicleModel.orEmpty()) }
-    var plate by rememberSaveable(profile) { mutableStateOf(profile?.plate.orEmpty()) }
-    var odometer by rememberSaveable(profile) {
-        mutableStateOf(evalInput(profile?.currentOdometerKm ?: 0.0, 1))
+
+    // Textos hoisted para o resumo acompanhar a digitação. O preço compartilha
+    // a coluna fuelPricePerLiterBrl (sem migração Room); os valores dos dois
+    // tipos são lembrados na sessão e restaurados ao trocar a propulsão.
+    var fuelPriceText by remember {
+        mutableStateOf(settingsInput(profile?.fuelPricePerLiterBrl ?: 0.0))
     }
-    var tankLiters by rememberSaveable(profile) {
-        mutableStateOf(evalInput((profile?.tankCapacityLiters ?: 50.0).coerceAtLeast(1.0), 1))
+    var consumptionText by remember {
+        mutableStateOf(
+            settingsInput(VehicleCostPreservation.initialConsumption(profile), digits = 1)
+        )
     }
-    var batteryCapacity by rememberSaveable(profile) {
-        mutableStateOf(evalInput((profile?.batteryCapacityKwh ?: 60.0).coerceAtLeast(1.0), 1))
+    var maintenanceText by remember {
+        mutableStateOf(settingsInput(profileMaintenancePerKm(profile)))
     }
-    var fuelPrice by rememberSaveable(profile) {
-        mutableStateOf(evalInput(profile?.fuelPricePerLiterBrl ?: 0.0))
+    var tiresText by remember {
+        mutableStateOf(settingsInput(profileTiresWearPerKm(profile)))
     }
-    var consumption by rememberSaveable(profile) {
-        // Fase C: elétrico reabre com km/kWh, combustão com km/L.
-        mutableStateOf(evalInput(VehicleCostPreservation.initialConsumption(profile)))
+    var otherVariableText by remember {
+        mutableStateOf(settingsInput(config.otherVariableCostPerKmBrl, showZero = true))
     }
-    var maintenancePerKm by rememberSaveable(profile) {
-        // Mesma precedência do motor: mensal gravado vence o valor por km.
-        val monthlyKmBase = (profile?.monthlyKm ?: 0.0).takeIf { it > 0.0 } ?: 3000.0
-        val fromMonthly = (profile?.maintenanceMonthlyBrl ?: 0.0)
-            .takeIf { it > 0.0 }?.div(monthlyKmBase)
-        mutableStateOf(evalInput(fromMonthly ?: (profile?.maintenanceCostPerKmBrl ?: 0.0)))
+    var fixedMonthlyText by remember {
+        mutableStateOf(
+            settingsInput(profileFixedMonthly(profile, config.plannedWorkDaysPerMonth))
+        )
     }
-    var tiresWearPerKm by rememberSaveable(profile) {
-        // Mesma conta do motor: pneus/ano vence pneus/km; depreciação soma.
-        val monthlyKmBase = (profile?.monthlyKm ?: 0.0).takeIf { it > 0.0 } ?: 3000.0
-        val tirePerKm = (profile?.tiresYearlyBrl ?: 0.0)
-            .takeIf { it > 0.0 }?.div(12.0)?.div(monthlyKmBase)
-            ?: (profile?.tireCostPerKmBrl ?: 0.0)
-        mutableStateOf(evalInput(tirePerKm + (profile?.depreciationPerKmBrl ?: 0.0)))
-    }
-    var otherVariablePerKm by rememberSaveable(config) {
-        mutableStateOf(evalInput(config.otherVariableCostPerKmBrl))
-    }
-    var fixedMonthly by rememberSaveable(profile) {
-        val detailed = (profile?.financingMonthlyBrl ?: 0.0) +
-            ((profile?.insuranceYearlyBrl ?: 0.0) +
-                (profile?.ipvaYearlyBrl ?: 0.0)) / 12.0
-        val legacyDaily = (profile?.dailyFixedCostBrl ?: 0.0) *
-            (profile?.workDaysPerMonth ?: 26).coerceIn(1, 31)
-        mutableStateOf(evalInput(if (detailed > 0.0) detailed else legacyDaily))
-    }
-    var workDays by rememberSaveable(config) {
-        mutableStateOf(config.plannedWorkDaysPerMonth.coerceIn(1, 31).toString())
-    }
-    var hoursPerDay by rememberSaveable(config) {
-        mutableStateOf(config.hoursWorkedPerDay.coerceIn(1, 24).toString())
+    var priceByPropulsion by remember {
+        mutableStateOf<Map<VehiclePropulsionType, String>>(emptyMap())
     }
 
-    var targetPerKm by rememberSaveable(config) {
-        mutableStateOf(evalInput(config.targetPerKmBrl))
-    }
-    var goodPerKm by rememberSaveable(config) {
-        mutableStateOf(evalInput(config.goodPerKmBrl))
-    }
-    var greatPerKm by rememberSaveable(config) {
-        mutableStateOf(evalInput(config.greatPerKmBrl))
-    }
-    var targetPerHour by rememberSaveable(config) {
-        mutableStateOf(evalInput(config.targetPerHourBrl, 0))
-    }
-    var maxPickupMinutes by rememberSaveable(config) {
-        mutableStateOf(config.maxPickupMinutes.toString())
-    }
-    var estimatedSpeed by rememberSaveable(config) {
-        mutableStateOf(evalInput(config.estimatedTimeSpeedKmh, 0))
-    }
-    var maxPickupKm by rememberSaveable(config) {
-        mutableStateOf(evalInput(config.robotMaxPickupKm, 1))
-    }
-    var minProfitPerRide by rememberSaveable(config) {
-        mutableStateOf(evalInput(config.minProfitPerRideBrl))
-    }
-    var targetMargin by rememberSaveable(config) {
-        mutableStateOf(evalInput(config.targetProfitMarginPercent, 0))
-    }
-    var minFare by rememberSaveable(config) {
-        mutableStateOf(evalInput(config.robotMinFareBrl))
-    }
-    var platformFeePercent by rememberSaveable(config) {
-        mutableStateOf(evalInput(config.platformFeePercent, 1))
-    }
-    var includeFuel by rememberSaveable(config) { mutableStateOf(config.includeFuelCost) }
-    var includeMaintenance by rememberSaveable(config) { mutableStateOf(config.includeMaintenanceCost) }
-    var includeFixed by rememberSaveable(config) { mutableStateOf(config.includeFixedCost) }
-    var enforcePickupLimits by rememberSaveable(config) { mutableStateOf(config.enforcePickupLimits) }
-    var profitDisplayMode by rememberSaveable(config) { mutableStateOf(config.profitDisplayMode) }
-
-    var activeTab by rememberSaveable { mutableStateOf(EvalTab.COSTS) }
-    var showResetDialog by rememberSaveable { mutableStateOf(false) }
-
-    var previewFare by rememberSaveable { mutableStateOf("22,00") }
-    var previewPickupKm by rememberSaveable { mutableStateOf("1,2") }
-    var previewTripKm by rememberSaveable { mutableStateOf("6,0") }
-
-    val days = (workDays.toIntOrNull() ?: 26).coerceIn(1, 31)
-    val hours = (hoursPerDay.toIntOrNull() ?: 8).coerceIn(1, 24)
-    val fuelPerKm = if (consumption.isNotBlank()) {
-        val c = parseEvalNumber(consumption)
-        if (c > 0.0) parseEvalNumber(fuelPrice) / c else 0.0
-    } else {
-        0.0
-    }
-    val maintenance = parseEvalNumber(maintenancePerKm)
-    val tiresWear = parseEvalNumber(tiresWearPerKm)
-    val otherVariable = parseEvalNumber(otherVariablePerKm)
-    val variablePerKm = fuelPerKm + maintenance + tiresWear + otherVariable
-    val monthlyFixed = parseEvalNumber(fixedMonthly)
-    val fixedPerHour = if (monthlyFixed > 0.0) monthlyFixed / (days * hours).toDouble() else 0.0
-    val fixedPerKmAt30 = fixedPerHour / 30.0
-    val totalPerKm = variablePerKm + fixedPerKmAt30
-
-    fun safeTargetKm(): Double = parseEvalNumber(targetPerKm).coerceIn(0.5, 20.0)
-    fun safeGoodKm(): Double = maxOf(parseEvalNumber(goodPerKm), safeTargetKm()).coerceIn(0.5, 30.0)
-    fun safeGreatKm(): Double = maxOf(parseEvalNumber(greatPerKm), safeGoodKm()).coerceIn(0.5, 50.0)
-    fun safePerHour(): Double = parseEvalNumber(targetPerHour).coerceIn(1.0, 500.0)
-    fun safeMargin(): Double = parseEvalNumber(targetMargin).coerceIn(1.0, 90.0)
-    fun safeFee(): Double = parseEvalNumber(platformFeePercent).coerceIn(0.0, 30.0)
-    fun safeMinFare(): Double = parseEvalNumber(minFare).coerceIn(0.0, 200.0)
-    fun safeMinProfit(): Double = parseEvalNumber(minProfitPerRide).coerceIn(0.0, 200.0)
-    fun safeMaxPickupKm(): Double = parseEvalNumber(maxPickupKm).coerceIn(0.1, 30.0)
-    fun safeMaxPickupMinutes(): Int = (maxPickupMinutes.toIntOrNull() ?: 10).coerceIn(1, 60)
-    fun safeEstimatedSpeed(): Double = parseEvalNumber(estimatedSpeed).coerceIn(10.0, 80.0)
-
-    fun draftConfig(base: RideEvaluationConfig = config): RideEvaluationConfig = base.copy(
-        targetPerKmBrl = safeTargetKm(),
-        goodPerKmBrl = safeGoodKm(),
-        greatPerKmBrl = safeGreatKm(),
-        targetPerHourBrl = safePerHour(),
-        maxPickupMinutes = safeMaxPickupMinutes(),
-        estimatedTimeSpeedKmh = safeEstimatedSpeed(),
-        robotMaxPickupKm = safeMaxPickupKm(),
-        minProfitPerRideBrl = safeMinProfit(),
-        targetProfitMarginPercent = safeMargin(),
-        robotMinFareBrl = safeMinFare(),
-        platformFeePercent = safeFee(),
-        otherVariableCostPerKmBrl = otherVariable.coerceIn(0.0, 10.0),
-        hoursWorkedPerDay = hours,
-        plannedWorkDaysPerMonth = days,
-        includeFuelCost = includeFuel,
-        includeMaintenanceCost = includeMaintenance,
-        includeFixedCost = includeFixed,
-        enforcePickupLimits = enforcePickupLimits,
-        profitDisplayMode = profitDisplayMode
+    val days = config.plannedWorkDaysPerMonth.coerceIn(1, 31)
+    val hours = config.hoursWorkedPerDay.coerceAtLeast(1)
+    val summary = computeVehicleCostSummary(
+        fuelPrice = PtBrNumber.parseOrZero(fuelPriceText),
+        consumption = PtBrNumber.parseOrZero(consumptionText),
+        maintenancePerKm = PtBrNumber.parseOrZero(maintenanceText),
+        tiresWearPerKm = PtBrNumber.parseOrZero(tiresText),
+        otherVariablePerKm = PtBrNumber.parseOrZero(otherVariableText),
+        fixedMonthly = PtBrNumber.parseOrZero(fixedMonthlyText),
+        days = days,
+        hoursPerDay = hours,
+        config = config
     )
 
-    val previewConfig = draftConfig(config)
-    val previewEstimatedMinutes = run {
-        val km = parseEvalNumber(previewPickupKm).coerceIn(0.0, 100.0) +
-            parseEvalNumber(previewTripKm).coerceIn(0.0, 500.0)
-        if (km <= 0.0) 0 else kotlin.math.ceil(km * 60.0 / safeEstimatedSpeed()).toInt()
-    }
-    val previewResult: RideEvaluationResult = remember(
-        previewFare, previewPickupKm, previewTripKm,
-        previewConfig, variablePerKm, fixedPerHour
+    fun saveAggregates(
+        maintenanceDraft: Double = PtBrNumber.parseOrZero(maintenanceText),
+        tiresDraft: Double = PtBrNumber.parseOrZero(tiresText),
+        fixedDraft: Double = PtBrNumber.parseOrZero(fixedMonthlyText)
     ) {
-        val pickupKm = parseEvalNumber(previewPickupKm).coerceIn(0.0, 100.0)
-        val tripKm = parseEvalNumber(previewTripKm).coerceIn(0.0, 500.0)
-        RideEvaluationEngine().evaluateOffer(
-            offer = ParsedRideOffer(
-                platform = com.example.data.local.RidePlatform.UBER,
-                fareBrl = parseEvalNumber(previewFare).coerceIn(0.0, 5000.0),
-                pickupDistanceKm = pickupKm,
-                tripDistanceKm = tripKm,
-                // O tempo é estimado pela distância dentro do motor.
-                durationMinutes = 0,
-                originText = "Embarque da prévia",
-                destinationText = "Destino da prévia"
+        onUpdateVehicleProfilePartial { current ->
+            val resolved = VehicleCostPreservation.resolve(
+                profile = current,
+                maintenancePerKmDraft = maintenanceDraft,
+                tiresWearPerKmDraft = tiresDraft,
+                fixedMonthlyDraft = fixedDraft,
+                estimatedMonthlyKm = (days * hours * 30).toDouble().coerceAtLeast(100.0)
+            )
+            current.copy(
+                maintenanceCostPerKmBrl = resolved.maintenancePerKmBrl,
+                maintenanceMonthlyBrl = resolved.maintenanceMonthlyBrl,
+                tireCostPerKmBrl = resolved.tireCostPerKmBrl,
+                tiresYearlyBrl = resolved.tiresYearlyBrl,
+                depreciationPerKmBrl = resolved.depreciationPerKmBrl,
+                financingMonthlyBrl = resolved.financingMonthlyBrl,
+                insuranceYearlyBrl = resolved.insuranceYearlyBrl,
+                ipvaYearlyBrl = resolved.ipvaYearlyBrl,
+                monthlyKm = resolved.monthlyKm,
+                dailyFixedCostBrl = if (days > 0) fixedDraft / days else 0.0
+            )
+        }
+    }
+
+    fun switchPropulsion(next: VehiclePropulsionType) {
+        if (next == propulsion) return
+        priceByPropulsion = priceByPropulsion + (propulsion to fuelPriceText)
+        propulsion = next
+        val restoredPrice = priceByPropulsion[next]
+        if (restoredPrice != null) {
+            fuelPriceText = restoredPrice
+        }
+        consumptionText = settingsInput(
+            if (next == VehiclePropulsionType.ELECTRIC) {
+                profile?.referenceEfficiencyKmPerKwh ?: 6.5
+            } else {
+                profile?.referenceConsumptionKmPerL ?: 0.0
+            },
+            digits = 1
+        )
+        val priceToSave = restoredPrice?.let { PtBrNumber.parseOrNull(it) }
+        onUpdateVehicleProfilePartial { current ->
+            current.copy(
+                propulsionType = next.name,
+                fuelPricePerLiterBrl = priceToSave ?: current.fuelPricePerLiterBrl
+            )
+        }
+    }
+
+    // 1.1 Resumo do custo por km (respeita as chaves "Considerar…").
+    SettingsSectionCard(
+        title = "SEU CUSTO POR KM",
+        borderColor = RodaYellow.copy(alpha = 0.55f),
+        modifier = Modifier.testTag("evaluation_cost_summary")
+    ) {
+        Text(
+            text = if (summary.calculable) {
+                "${settingsMoney(summary.totalPerKm)}/km"
+            } else {
+                "—"
+            },
+            style = MaterialTheme.typography.headlineLarge.copy(
+                fontWeight = FontWeight.ExtraBold
             ),
-            config = previewConfig,
-            fuelCostPerKmBrl = fuelPerKm,
-            maintenanceCostPerKmBrl = maintenance + tiresWear,
-            dailyFixedCostPerRideBrl = 0.0,
-            neighborhoodRules = emptyList(),
-            fixedCostPerHourBrl = fixedPerHour
+            color = RodaYellow
         )
-    }
-
-    fun persist() {
-        val estimatedMonthlyKm = (days * hours * 30).toDouble().coerceAtLeast(100.0)
-        val consumptionValue = parseEvalNumber(consumption).coerceAtLeast(0.0)
-        val combustionConsumption = if (isElectric) {
-            profile?.referenceConsumptionKmPerL ?: 0.0
-        } else {
-            consumptionValue
-        }
-        val electricEfficiency = if (isElectric) {
-            consumptionValue.coerceAtLeast(0.1)
-        } else {
-            (profile?.referenceEfficiencyKmPerKwh ?: 6.5).coerceAtLeast(0.1)
-        }
-        // Fase C: preservar detalhe não editado (seguro, IPVA, manutenção
-        // mensal, pneus/ano, depreciação, km mensal) em vez de zerar.
-        val resolvedCosts = VehicleCostPreservation.resolve(
-            profile = profile,
-            maintenancePerKmDraft = maintenance,
-            tiresWearPerKmDraft = tiresWear,
-            fixedMonthlyDraft = monthlyFixed,
-            estimatedMonthlyKm = estimatedMonthlyKm
-        )
-        onSave(
-            model.trim(),
-            plate.trim().uppercase(),
-            parseEvalNumber(tankLiters).coerceAtLeast(1.0),
-            combustionConsumption,
-            (monthlyFixed / days).coerceAtLeast(0.0),
-            resolvedCosts.maintenancePerKmBrl,
-            propulsion,
-            parseEvalNumber(odometer),
-            parseEvalNumber(batteryCapacity).coerceAtLeast(1.0),
-            electricEfficiency,
-            resolvedCosts.tireCostPerKmBrl,
-            resolvedCosts.depreciationPerKmBrl,
-            parseEvalNumber(fuelPrice).coerceAtLeast(0.0),
-            resolvedCosts.financingMonthlyBrl,
-            resolvedCosts.insuranceYearlyBrl,
-            resolvedCosts.ipvaYearlyBrl,
-            days,
-            resolvedCosts.maintenanceMonthlyBrl,
-            resolvedCosts.tiresYearlyBrl,
-            resolvedCosts.monthlyKm
-        )
-        onUpdateOverlayConfig { current -> draftConfig(current) }
-    }
-
-    BackHandler { onBack() }
-
-    Scaffold(
-        containerColor = EvalBg,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = {
-            TopAppBar(
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                title = {
-                    Text(
-                        text = "Custos e Avaliação de Corridas",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = TextPrimary,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.testTag("evaluation_back")) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Voltar",
-                            tint = TextPrimary
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = EvalBg)
-            )
-        },
-        bottomBar = {
-            Surface(color = EvalBg) {
-                Button(
-                    onClick = ::persist,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .height(RodaDimens.ButtonHeroHeight)
-                        .testTag("evaluation_save_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = EvalYellow,
-                        contentColor = MidnightBg
-                    )
-                ) {
-                    Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.width(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Salvar Alterações",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            CostSummaryCard(
-                variablePerKm = variablePerKm,
-                fixedPerHour = fixedPerHour,
-                totalPerKm = totalPerKm,
-                fuelPerKm = fuelPerKm
-            )
-
-            SettingsTabStrip(
-                tabs = EvalTab.entries.map { it.label },
-                selectedIndex = activeTab.ordinal,
-                onSelect = { activeTab = EvalTab.entries[it] },
-                testTagPrefix = "evaluation_tab"
-            )
+        if (summary.calculable) {
             Text(
-                "Salvar aplica os critérios na próxima oferta lida pelo robô.",
+                text = "Variável ${settingsMoney(summary.variablePerKm)}/km • " +
+                    "${if (isElectric) "Energia" else "Combustível"} " +
+                    "${settingsMoney(summary.fuelPerKm)}/km • " +
+                    "Fixo ${settingsMoney(summary.fixedPerHour)}/h",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextMuted
             )
-
-            when (activeTab) {
-                EvalTab.COSTS -> {
-                    EvalSection("COMBUSTÍVEL") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            EvalNumberField(
-                                label = if (isElectric) "Preço da energia (R$/kWh)" else "Preço da gasolina (R$/L)",
-                                value = fuelPrice,
-                                onValueChange = { fuelPrice = it },
-                                placeholder = if (isElectric) "1,10" else "5,80",
-                                testTag = "evaluation_fuel_price",
-                                modifier = Modifier.weight(1f)
-                            )
-                            EvalNumberField(
-                                label = if (isElectric) "Consumo (km/kWh)" else "Consumo médio (km/L)",
-                                value = consumption,
-                                onValueChange = { consumption = it },
-                                placeholder = if (isElectric) "6,5" else "8,0",
-                                testTag = "evaluation_consumption",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        if (fuelPerKm <= 0.0) {
-                            Text(
-                                "Preencha preço e consumo para o combustível entrar no cálculo.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AlertAmber
-                            )
-                        } else {
-                            Text(
-                                "Combustível: ${evalMoney(fuelPerKm)}/km",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextMuted
-                            )
-                        }
-                    }
-
-                    EvalSection("MANUTENÇÃO E DESGASTE") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            EvalNumberField(
-                                label = "Manutenção (R$/km)",
-                                value = maintenancePerKm,
-                                onValueChange = { maintenancePerKm = it },
-                                placeholder = "0,00",
-                                testTag = "evaluation_maintenance",
-                                modifier = Modifier.weight(1f)
-                            )
-                            EvalNumberField(
-                                label = "Pneus, desgaste e depreciação (R$/km)",
-                                value = tiresWearPerKm,
-                                onValueChange = { tiresWearPerKm = it },
-                                placeholder = "0,00",
-                                testTag = "evaluation_tires",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Text(
-                            "Esses valores são custos variáveis por quilômetro rodado.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextMuted
-                        )
-                    }
-
-                    EvalSection("OUTROS CUSTOS E ROTINA") {
-                        EvalNumberField(
-                            label = "Outros custos variáveis (R$/km)",
-                            value = otherVariablePerKm,
-                            onValueChange = { otherVariablePerKm = it },
-                            placeholder = "0,00",
-                            testTag = "evaluation_other_variable",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            EvalNumberField(
-                                label = "Custos fixos mensais (R$)",
-                                value = fixedMonthly,
-                                onValueChange = { fixedMonthly = it },
-                                placeholder = "0,00",
-                                testTag = "evaluation_fixed_monthly",
-                                modifier = Modifier.weight(1f)
-                            )
-                            EvalNumberField(
-                                label = "Dias trabalhados/mês",
-                                value = workDays,
-                                onValueChange = { workDays = it.filter { ch -> ch.isDigit() }.take(2) },
-                                placeholder = "26",
-                                keyboardType = KeyboardType.Number,
-                                testTag = "evaluation_work_days",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        EvalNumberField(
-                            label = "Horas trabalhadas por dia",
-                            value = hoursPerDay,
-                            onValueChange = { hoursPerDay = it.filter { ch -> ch.isDigit() }.take(2) },
-                            placeholder = "8",
-                            keyboardType = KeyboardType.Number,
-                            testTag = "evaluation_hours_day",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
-                            "Custo fixo: ${evalMoney(fixedPerHour)}/hora • ${evalMoney(monthlyFixed / days)}/dia",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextMuted
-                        )
-                    }
-
-                    EvalSection("DADOS DO VEÍCULO") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            EvalNumberField(
-                                label = "Modelo",
-                                value = model,
-                                onValueChange = { model = it },
-                                placeholder = "Ex.: Onix",
-                                testTag = "evaluation_vehicle_model",
-                                keyboardType = KeyboardType.Text,
-                                modifier = Modifier.weight(1.3f)
-                            )
-                            EvalNumberField(
-                                label = "Placa",
-                                value = plate,
-                                onValueChange = { plate = it.take(8).uppercase() },
-                                placeholder = "ABC1D23",
-                                testTag = "evaluation_vehicle_plate",
-                                keyboardType = KeyboardType.Text,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            EvalNumberField(
-                                label = "Odômetro (km)",
-                                value = odometer,
-                                onValueChange = { odometer = it },
-                                placeholder = "0",
-                                testTag = "evaluation_vehicle_odometer",
-                                modifier = Modifier.weight(1f)
-                            )
-                            EvalNumberField(
-                                label = if (propulsion == VehiclePropulsionType.ELECTRIC) "Bateria (kWh)" else "Tanque (L)",
-                                value = if (propulsion == VehiclePropulsionType.ELECTRIC) batteryCapacity else tankLiters,
-                                onValueChange = {
-                                    if (propulsion == VehiclePropulsionType.ELECTRIC) {
-                                        batteryCapacity = it
-                                    } else {
-                                        tankLiters = it
-                                    }
-                                },
-                                placeholder = if (propulsion == VehiclePropulsionType.ELECTRIC) "60" else "50",
-                                testTag = "evaluation_vehicle_tank",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Text(
-                            "Esses dados não entram na nota; servem para custos e histórico.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextMuted
-                        )
-                    }
-                }
-
-                EvalTab.CRITERIA -> {
-                    EvalSection("FAIXAS DE VALOR BRUTO POR KM") {
-                        Text(
-                            "Abaixo do mínimo = RUIM • entre mínimo e bom = MÉDIA • entre bom e ideal = BOA • ideal ou mais = ÓTIMA.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextMuted
-                        )
-                        EvalNumberField(
-                            label = "Valor mínimo por km (R$/km)",
-                            value = targetPerKm,
-                            onValueChange = { targetPerKm = it },
-                            placeholder = "2,20",
-                            testTag = "evaluation_min_per_km",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        EvalNumberField(
-                            label = "Valor bom por km (R$/km)",
-                            value = goodPerKm,
-                            onValueChange = { goodPerKm = it },
-                            placeholder = "2,50",
-                            testTag = "evaluation_good_per_km",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        EvalNumberField(
-                            label = "Valor ideal por km (R$/km)",
-                            value = greatPerKm,
-                            onValueChange = { greatPerKm = it },
-                            placeholder = "3,00",
-                            testTag = "evaluation_ideal_per_km",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        if (safeGoodKm() <= safeTargetKm() || safeGreatKm() <= safeGoodKm()) {
-                            Text(
-                                "Ajuste as faixas em ordem crescente: mínimo < bom < ideal.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AlertAmber
-                            )
-                        }
-                    }
-
-                    EvalSection("METAS E SEGURANÇA") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            EvalNumberField(
-                                label = "Ganho mínimo por hora (R$)",
-                                value = targetPerHour,
-                                onValueChange = { targetPerHour = it },
-                                placeholder = "40",
-                                digits = 0,
-                                testTag = "evaluation_min_per_hour",
-                                modifier = Modifier.weight(1f)
-                            )
-                            EvalNumberField(
-                                label = "Lucro mínimo/corrida (R$)",
-                                value = minProfitPerRide,
-                                onValueChange = { minProfitPerRide = it },
-                                placeholder = "5,00",
-                                testTag = "evaluation_min_profit",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            EvalNumberField(
-                                label = "Tempo máx. embarque (min)",
-                                value = maxPickupMinutes,
-                                onValueChange = { maxPickupMinutes = it.filter { ch -> ch.isDigit() }.take(2) },
-                                placeholder = "10",
-                                keyboardType = KeyboardType.Number,
-                                testTag = "evaluation_max_pickup_minutes",
-                                modifier = Modifier.weight(1f)
-                            )
-                            EvalNumberField(
-                                label = "Distância máx. embarque (km)",
-                                value = maxPickupKm,
-                                onValueChange = { maxPickupKm = it },
-                                placeholder = "3,0",
-                                digits = 1,
-                                testTag = "evaluation_max_pickup_km",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            EvalNumberField(
-                                label = "Margem desejada (%)",
-                                value = targetMargin,
-                                onValueChange = { targetMargin = it },
-                                placeholder = "30",
-                                digits = 0,
-                                testTag = "evaluation_margin",
-                                modifier = Modifier.weight(1f)
-                            )
-                            EvalNumberField(
-                                label = "Valor mínimo da oferta (R$)",
-                                value = minFare,
-                                onValueChange = { minFare = it },
-                                placeholder = "10,00",
-                                testTag = "evaluation_min_fare",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        EvalNumberField(
-                            label = "Taxa da plataforma (%) — deixe 0 se o valor lido já é o repasse",
-                            value = platformFeePercent,
-                            onValueChange = { platformFeePercent = it },
-                            placeholder = "0",
-                            digits = 1,
-                            testTag = "evaluation_platform_fee",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
-                            "Ganho por hora, lucro mínimo e margem são líquidos: já descontam combustível, desgaste e custos fixos.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextMuted
-                        )
-                    }
-
-                    EvalSection("TEMPO ESTIMADO") {
-                        EvalNumberField(
-                            label = "Velocidade média para estimar o tempo (km/h)",
-                            value = estimatedSpeed,
-                            onValueChange = { estimatedSpeed = it },
-                            placeholder = "30",
-                            digits = 0,
-                            testTag = "evaluation_estimated_speed",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
-                            "O tempo total é calculado por distância ÷ velocidade, igual para todas as plataformas. O tempo do card não entra na conta.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextMuted
-                        )
-                    }
-                }
-
-                EvalTab.PREFERENCES -> {
-                    EvalSection("CRITÉRIOS ATIVOS") {
-                        CostToggleRow(
-                            title = "Considerar combustível",
-                            checked = includeFuel,
-                            onCheckedChange = { includeFuel = it },
-                            modifier = Modifier.testTag("evaluation_toggle_fuel")
-                        )
-                        CostToggleRow(
-                            title = "Considerar manutenção e desgaste",
-                            checked = includeMaintenance,
-                            onCheckedChange = { includeMaintenance = it },
-                            modifier = Modifier.testTag("evaluation_toggle_maintenance")
-                        )
-                        CostToggleRow(
-                            title = "Considerar custos fixos",
-                            checked = includeFixed,
-                            onCheckedChange = { includeFixed = it },
-                            modifier = Modifier.testTag("evaluation_toggle_fixed")
-                        )
-                        Text(
-                            "A trava de prejuízo é sempre aplicada: uma corrida com lucro negativo nunca será BOA ou ÓTIMA.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextMuted
-                        )
-                        CostToggleRow(
-                            title = "Rebaixar embarque acima do limite",
-                            checked = enforcePickupLimits,
-                            onCheckedChange = { enforcePickupLimits = it },
-                            modifier = Modifier.testTag("evaluation_toggle_pickup")
-                        )
-                    }
-
-                    EvalSection("EXIBIÇÃO DE LUCRO") {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(ProfitDisplayMode.PERCENTAGE, ProfitDisplayMode.NET_VALUE).forEach { mode ->
-                                val selected = profitDisplayMode == mode
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (selected) EvalYellow else EvalBg,
-                                    border = BorderStroke(1.dp, if (selected) EvalYellow else EvalBorder),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
-                                        .testTag("evaluation_profit_${mode.name.lowercase()}")
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        TextButton(onClick = { profitDisplayMode = mode }) {
-                                            Text(
-                                                text = mode.label,
-                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = if (selected) MidnightBg else TextSecondary,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    EvalSection("PRÉVIA DE CLASSIFICAÇÃO") {
-                        Text(
-                            "Simula uma oferta com os valores atuais. O resultado usa o mesmo motor do robô.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextMuted
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            EvalNumberField(
-                                label = "Valor (R$)",
-                                value = previewFare,
-                                onValueChange = { previewFare = it },
-                                placeholder = "22,00",
-                                testTag = "evaluation_preview_fare",
-                                modifier = Modifier.weight(1f)
-                            )
-                            EvalNumberField(
-                                label = "Embarque (km)",
-                                value = previewPickupKm,
-                                onValueChange = { previewPickupKm = it },
-                                placeholder = "1,2",
-                                testTag = "evaluation_preview_pickup",
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            EvalNumberField(
-                                label = "Viagem (km)",
-                                value = previewTripKm,
-                                onValueChange = { previewTripKm = it },
-                                placeholder = "6,0",
-                                testTag = "evaluation_preview_trip",
-                                modifier = Modifier.weight(1f)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "Tempo estimado",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextMuted
-                                )
-                                Text(
-                                    "~${previewEstimatedMinutes} min (${safeEstimatedSpeed().toInt()} km/h)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TextPrimary
-                                )
-                            }
-                        }
-                        PreviewResultCard(result = previewResult)
-                    }
-
-                    EvalSection("RESTAURAR") {
-                        Text(
-                            "Restaura apenas critérios e preferências de avaliação. Os custos do veículo não são alterados.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextMuted
-                        )
-                        TextButton(
-                            onClick = { showResetDialog = true },
-                            modifier = Modifier.testTag("evaluation_restore_defaults")
-                        ) {
-                            Icon(Icons.Filled.Restore, contentDescription = null, tint = AlertAmber, modifier = Modifier.width(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Restaurar padrões", color = AlertAmber, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
+        } else {
+            Text(
+                text = "Informe o preço e o consumo para ver seu custo por km.",
+                style = MaterialTheme.typography.bodySmall,
+                color = AlertAmber
+            )
+        }
+        val included = buildList {
+            if (config.includeFuelCost) add(if (isElectric) "energia" else "combustível")
+            if (config.includeMaintenanceCost) add("manutenção e desgaste")
+            if (config.includeFixedCost) add("custos fixos")
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (included.isEmpty()) {
+                    "Nada entra na conta agora."
+                } else {
+                    "O que entra na conta: ${included.joinToString(", ")}."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = { onNavigateToGroup(SettingsGroup.EVALUATION) },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("settings_car_consider_shortcut")
+            ) {
+                Text("Ajustar", color = RodaYellow, fontWeight = FontWeight.Bold)
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    tint = RodaYellow,
+                    modifier = Modifier.size(18.dp)
+                )
             }
-
-            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 
-    if (showResetDialog) {
+    // 1.2–1.4, 1.13, 1.14 Veículo.
+    SettingsSectionCard(title = "SEU CARRO") {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AutosaveTextField(
+                label = "Modelo",
+                savedValue = profile?.vehicleModel.orEmpty(),
+                onSave = { value ->
+                    onUpdateVehicleProfilePartial { it.copy(vehicleModel = value) }
+                },
+                placeholder = "Ex.: Onix",
+                maxLength = 40,
+                capitalization = KeyboardCapitalization.Words,
+                modifier = Modifier.weight(1.3f),
+                testTag = "evaluation_vehicle_model"
+            )
+            AutosaveTextField(
+                label = "Placa",
+                savedValue = profile?.plate.orEmpty(),
+                onSave = { value ->
+                    onUpdateVehicleProfilePartial { it.copy(plate = value.uppercase()) }
+                },
+                placeholder = "ABC1D23",
+                maxLength = 8,
+                uppercase = true,
+                capitalization = KeyboardCapitalization.Characters,
+                validate = { value ->
+                    if (value.isEmpty() ||
+                        (value.length in 7..8 && value.all { it.isLetterOrDigit() })
+                    ) {
+                        null
+                    } else {
+                        "Placa com 7 ou 8 caracteres, letras e números."
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                testTag = "evaluation_vehicle_plate"
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "Propulsão",
+                style = MaterialTheme.typography.bodyMedium,
+                color = TextPrimary
+            )
+            SettingsSegmented(
+                options = listOf("Combustão", "Elétrico"),
+                selectedIndex = if (isElectric) 1 else 0,
+                onSelect = { index ->
+                    switchPropulsion(
+                        if (index == 1) {
+                            VehiclePropulsionType.ELECTRIC
+                        } else {
+                            VehiclePropulsionType.COMBUSTION
+                        }
+                    )
+                },
+                testTagPrefix = "evaluation_propulsion"
+            )
+            Text(
+                "Trocar muda os rótulos de preço e consumo. " +
+                    "Seus valores dos dois tipos ficam guardados.",
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (isElectric) {
+                AutosaveNumberField(
+                    label = "Bateria (kWh)",
+                    savedValue = (profile?.batteryCapacityKwh ?: 60.0).coerceAtLeast(1.0),
+                    onSave = { value ->
+                        onUpdateVehicleProfilePartial { it.copy(batteryCapacityKwh = value) }
+                    },
+                    validate = rangeValidator(10.0, 200.0, "kWh"),
+                    digits = 1,
+                    helperText = "Capacidade útil da bateria, para estimar autonomia.",
+                    modifier = Modifier.weight(1f),
+                    testTag = "evaluation_vehicle_tank"
+                )
+            } else {
+                AutosaveNumberField(
+                    label = "Tanque (L)",
+                    savedValue = (profile?.tankCapacityLiters ?: 50.0).coerceAtLeast(1.0),
+                    onSave = { value ->
+                        onUpdateVehicleProfilePartial { it.copy(tankCapacityLiters = value) }
+                    },
+                    validate = rangeValidator(10.0, 150.0, "L"),
+                    digits = 1,
+                    helperText = "Capacidade do tanque, para estimar autonomia.",
+                    modifier = Modifier.weight(1f),
+                    testTag = "evaluation_vehicle_tank"
+                )
+            }
+            AutosaveNumberField(
+                label = "Odômetro (km)",
+                savedValue = profile?.currentOdometerKm ?: 0.0,
+                onSave = { value ->
+                    onUpdateVehicleProfilePartial { it.copy(currentOdometerKm = value) }
+                },
+                validate = rangeValidator(0.0, 2_000_000.0, "km"),
+                digits = 0,
+                emptyAsZero = true,
+                helperText = "Km atual do painel. Pode corrigir para baixo se digitou errado.",
+                modifier = Modifier.weight(1f),
+                testTag = "evaluation_vehicle_odometer"
+            )
+        }
+    }
+
+    // 1.5–1.9 Custo de rodar.
+    SettingsSectionCard(title = "CUSTO DE RODAR") {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AutosaveNumberField(
+                label = if (isElectric) "Preço da energia (R$/kWh)" else "Preço da gasolina (R$/L)",
+                text = fuelPriceText,
+                onTextChange = { fuelPriceText = it },
+                savedValue = profile?.fuelPricePerLiterBrl ?: 0.0,
+                onSave = { value ->
+                    onUpdateVehicleProfilePartial { it.copy(fuelPricePerLiterBrl = value) }
+                },
+                validate = rangeValidator(
+                    0.0,
+                    if (isElectric) 10.0 else 20.0,
+                    if (isElectric) "R$/kWh" else "R$/L"
+                ),
+                emptyAsZero = true,
+                placeholder = if (isElectric) "1,10" else "5,80",
+                helperText = if (isElectric) {
+                    "Quanto você paga no kWh, já com taxas."
+                } else {
+                    "Quanto você paga no litro. Sem isso, o app estima R$ 5,80/L."
+                },
+                modifier = Modifier.weight(1f),
+                testTag = "evaluation_fuel_price"
+            )
+            AutosaveNumberField(
+                label = if (isElectric) "Consumo médio (km/kWh)" else "Consumo médio (km/L)",
+                text = consumptionText,
+                onTextChange = { consumptionText = it },
+                savedValue = if (isElectric) {
+                    profile?.referenceEfficiencyKmPerKwh ?: 6.5
+                } else {
+                    profile?.referenceConsumptionKmPerL ?: 0.0
+                },
+                onSave = { value ->
+                    onUpdateVehicleProfilePartial { current ->
+                        if (isElectric) {
+                            current.copy(referenceEfficiencyKmPerKwh = value)
+                        } else {
+                            current.copy(referenceConsumptionKmPerL = value)
+                        }
+                    }
+                },
+                validate = { value ->
+                    when {
+                        value == null -> if (isElectric) "Preencha um valor." else null
+                        value == 0.0 && !isElectric -> null
+                        value < 1.0 -> "Mínimo de 1,0 ${if (isElectric) "km/kWh" else "km/L"}."
+                        value > if (isElectric) 15.0 else 40.0 ->
+                            "Máximo de ${if (isElectric) "15,0 km/kWh" else "40,0 km/L"}."
+                        else -> null
+                    }
+                },
+                digits = 1,
+                emptyAsZero = !isElectric,
+                placeholder = if (isElectric) "6,5" else "8,0",
+                helperText = if (isElectric) {
+                    "Quantos km seu carro faz com 1 kWh."
+                } else {
+                    "Quantos km seu carro faz com 1 litro na cidade."
+                },
+                modifier = Modifier.weight(1f),
+                testTag = "evaluation_consumption"
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AutosaveNumberField(
+                label = "Manutenção (R$/km)",
+                text = maintenanceText,
+                onTextChange = { maintenanceText = it },
+                savedValue = profileMaintenancePerKm(profile),
+                onSave = { value -> saveAggregates(maintenanceDraft = value) },
+                validate = rangeValidator(0.0, 2.0, "R$/km"),
+                emptyAsZero = true,
+                placeholder = "0,00",
+                helperText = "Óleo, freio, revisão… Ex.: R$ 300 a cada 10.000 km = 0,03.",
+                modifier = Modifier.weight(1f),
+                testTag = "evaluation_maintenance"
+            )
+            AutosaveNumberField(
+                label = "Pneus e desgaste (R$/km)",
+                text = tiresText,
+                onTextChange = { tiresText = it },
+                savedValue = profileTiresWearPerKm(profile),
+                onSave = { value -> saveAggregates(tiresDraft = value) },
+                validate = rangeValidator(0.0, 2.0, "R$/km"),
+                emptyAsZero = true,
+                placeholder = "0,00",
+                helperText = "Pneus e desvalorização do carro por km rodado.",
+                modifier = Modifier.weight(1f),
+                testTag = "evaluation_tires"
+            )
+        }
+        AutosaveNumberField(
+            label = "Outros custos variáveis (R$/km)",
+            text = otherVariableText,
+            onTextChange = { otherVariableText = it },
+            savedValue = config.otherVariableCostPerKmBrl,
+            onSave = { value ->
+                onUpdateOverlayConfig { it.copy(otherVariableCostPerKmBrl = value) }
+            },
+            validate = rangeValidator(0.0, 2.0, "R$/km"),
+            showZero = true,
+            emptyAsZero = true,
+            placeholder = "0,00",
+            helperText = "Lavagem, pedágio frequente e afins, por km. Só entra se " +
+                "'Considerar manutenção e desgaste' estiver ligado.",
+            modifier = Modifier.fillMaxWidth(),
+            testTag = "evaluation_other_variable"
+        )
+    }
+
+    // 1.10–1.12 Custos fixos e ritmo.
+    SettingsSectionCard(title = "CUSTOS FIXOS E RITMO") {
+        val legacyMonthly = ((profile?.insuranceYearlyBrl ?: 0.0) +
+            (profile?.ipvaYearlyBrl ?: 0.0)) / 12.0
+        AutosaveNumberField(
+            label = "Custos fixos mensais (R$/mês)",
+            text = fixedMonthlyText,
+            onTextChange = { fixedMonthlyText = it },
+            savedValue = profileFixedMonthly(profile, config.plannedWorkDaysPerMonth),
+            onSave = { value -> saveAggregates(fixedDraft = value) },
+            validate = rangeValidator(0.0, 20_000.0, "R$/mês"),
+            emptyAsZero = true,
+            placeholder = "0,00",
+            helperText = buildString {
+                append(
+                    "Financiamento, seguro e IPVA somados, por mês. " +
+                        "O app rateia pelos seus dias e horas."
+                )
+                if (legacyMonthly > 0.0) {
+                    append(" Inclui seguro e IPVA antigos: ${settingsMoney(legacyMonthly)}/mês.")
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            testTag = "evaluation_fixed_monthly"
+        )
+        SettingsStepperRow(
+            label = "Dias trabalhados no mês",
+            valueText = "$days",
+            onMinus = { onUpdatePlannedWorkDays(days - 1) },
+            onPlus = { onUpdatePlannedWorkDays(days + 1) },
+            minusEnabled = days > 1,
+            plusEnabled = days < 31,
+            helperText = "Usado para ratear o custo fixo e converter suas metas. " +
+                "É o mesmo campo da tela Metas.",
+            testTag = "evaluation_work_days"
+        )
+        SettingsStepperRow(
+            label = "Horas trabalhadas por dia",
+            valueText = "$hours h",
+            onMinus = {
+                onUpdateOverlayConfig {
+                    it.copy(hoursWorkedPerDay = (it.hoursWorkedPerDay - 1).coerceAtLeast(1))
+                }
+            },
+            onPlus = {
+                onUpdateOverlayConfig {
+                    it.copy(hoursWorkedPerDay = (it.hoursWorkedPerDay + 1).coerceAtMost(16))
+                }
+            },
+            minusEnabled = hours > 1,
+            plusEnabled = hours < 16,
+            helperText = "Sua jornada média. Usado só para ratear o custo fixo.",
+            testTag = "evaluation_hours_day"
+        )
+        Text(
+            text = "Custo fixo: ${settingsMoney(summary.fixedPerHour)}/hora • " +
+                "${settingsMoney(PtBrNumber.parseOrZero(fixedMonthlyText) / days)}/dia",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted
+        )
+    }
+
+    // Atalho direto para a Manutenção (condição da Fase B).
+    SettingsSectionCard {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { onNavigateToMaintenance() }
+                .testTag("settings_car_maintenance_link"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Manutenção",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = TextPrimary
+                )
+                Text(
+                    "Óleo, freios, pneus e revisões do carro",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextMuted
+                )
+            }
+            Icon(
+                Icons.Filled.ChevronRight,
+                contentDescription = null,
+                tint = TextMuted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+/* ==================== GRUPO 2 · AVALIAÇÃO DE CORRIDAS ==================== */
+
+@Composable
+private fun EvaluationGroup(
+    profile: VehicleProfileEntity?,
+    config: RideEvaluationConfig,
+    onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
+    onNavigateToGroup: (SettingsGroup) -> Unit
+) {
+    var advancedExpanded by rememberSaveable { mutableStateOf(false) }
+    var showRestoreDialog by rememberSaveable { mutableStateOf(false) }
+
+    // 2.1 Faixas por km, ordem crescente validada (não grava fora de ordem).
+    SettingsSectionCard(title = "VALOR POR KM (BRUTO, COM EMBARQUE)") {
+        val bands = listOf(
+            BandField(
+                label = "Péssima abaixo de",
+                savedValue = config.badPerKmBrl,
+                testTag = "evaluation_bad_per_km",
+                color = AlertRed,
+                previous = null,
+                next = config.targetPerKmBrl,
+                onSave = { value -> onUpdateOverlayConfig { it.copy(badPerKmBrl = value) } }
+            ),
+            BandField(
+                label = "Mínimo aceitável",
+                savedValue = config.targetPerKmBrl,
+                testTag = "evaluation_min_per_km",
+                color = AlertAmber,
+                previous = config.badPerKmBrl,
+                next = config.goodPerKmBrl,
+                onSave = { value -> onUpdateOverlayConfig { it.copy(targetPerKmBrl = value) } }
+            ),
+            BandField(
+                label = "Bom a partir de",
+                savedValue = config.goodPerKmBrl,
+                testTag = "evaluation_good_per_km",
+                color = ProfitGreen,
+                previous = config.targetPerKmBrl,
+                next = config.greatPerKmBrl,
+                onSave = { value -> onUpdateOverlayConfig { it.copy(goodPerKmBrl = value) } }
+            ),
+            BandField(
+                label = "Ideal a partir de",
+                savedValue = config.greatPerKmBrl,
+                testTag = "evaluation_ideal_per_km",
+                color = ProfitGreen,
+                previous = config.goodPerKmBrl,
+                next = config.extraordinaryPerKmBrl,
+                onSave = { value -> onUpdateOverlayConfig { it.copy(greatPerKmBrl = value) } }
+            ),
+            BandField(
+                label = "Extraordinária a partir de",
+                savedValue = config.extraordinaryPerKmBrl,
+                testTag = "evaluation_extraordinary_per_km",
+                color = Color(0xFF22D3EE),
+                previous = config.greatPerKmBrl,
+                next = null,
+                onSave = { value ->
+                    onUpdateOverlayConfig { it.copy(extraordinaryPerKmBrl = value) }
+                }
+            )
+        )
+        bands.forEach { band ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(band.color)
+                )
+                AutosaveNumberField(
+                    label = "${band.label} (R$/km)",
+                    savedValue = band.savedValue,
+                    onSave = band.onSave,
+                    validate = { value -> validateBand(value, band.previous, band.next) },
+                    modifier = Modifier.weight(1f),
+                    testTag = band.testTag
+                )
+            }
+        }
+        Text(
+            "A nota nunca passa da faixa do R$/km, mesmo se o resto for bom.",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted
+        )
+    }
+
+    // 2.2–2.6 Outras travas da nota.
+    SettingsSectionCard(title = "OUTRAS TRAVAS DA NOTA") {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AutosaveNumberField(
+                label = "Ganho mínimo por hora (R$/h)",
+                savedValue = config.targetPerHourBrl,
+                onSave = { value -> onUpdateOverlayConfig { it.copy(targetPerHourBrl = value) } },
+                validate = rangeValidator(1.0, 500.0, "R$/h"),
+                digits = 0,
+                helperText = "Lucro líquido por hora. Abaixo disso, a nota não passa de Média.",
+                modifier = Modifier.weight(1f),
+                testTag = "evaluation_min_per_hour"
+            )
+            AutosaveNumberField(
+                label = "Lucro mínimo por corrida (R$)",
+                savedValue = config.minProfitPerRideBrl,
+                onSave = { value ->
+                    onUpdateOverlayConfig { it.copy(minProfitPerRideBrl = value) }
+                },
+                validate = rangeValidator(0.0, 200.0, "R$"),
+                showZero = true,
+                emptyAsZero = true,
+                helperText = "Lucro líquido mínimo para a corrida valer a pena.",
+                modifier = Modifier.weight(1f),
+                testTag = "evaluation_min_profit"
+            )
+        }
+        AutosaveNumberField(
+            label = "Margem desejada (%)",
+            savedValue = config.targetProfitMarginPercent,
+            onSave = { value ->
+                onUpdateOverlayConfig { it.copy(targetProfitMarginPercent = value) }
+            },
+            validate = { value ->
+                when {
+                    value == null -> "Preencha um valor."
+                    value < 1 -> "Mínimo de 1%."
+                    value > 90 -> "Máximo de 90%."
+                    else -> null
+                }
+            },
+            digits = 0,
+            helperText = "Quanto do valor da corrida você quer que sobre como lucro.",
+            modifier = Modifier.fillMaxWidth(),
+            testTag = "evaluation_margin"
+        )
+        SettingsStepperRow(
+            label = "Embarque máximo",
+            valueText = "${config.maxPickupMinutes} min",
+            onMinus = {
+                onUpdateOverlayConfig {
+                    it.copy(maxPickupMinutes = (it.maxPickupMinutes - 1).coerceAtLeast(1))
+                }
+            },
+            onPlus = {
+                onUpdateOverlayConfig {
+                    it.copy(maxPickupMinutes = (it.maxPickupMinutes + 1).coerceAtMost(60))
+                }
+            },
+            minusEnabled = config.maxPickupMinutes > 1,
+            plusEnabled = config.maxPickupMinutes < 60,
+            helperText = "Tempo máximo até o passageiro. Acima disso a nota cai para " +
+                "Média, se a chave abaixo estiver ligada.",
+            testTag = "evaluation_max_pickup_minutes"
+        )
+        val robotForPickup = config.robots.firstOrNull { it.enabled }
+            ?: config.robots.firstOrNull()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (robotForPickup != null) {
+                    val robotNumber = config.robots.indexOf(robotForPickup) + 1
+                    "Embarque máximo: ${settingsDecimal(robotForPickup.maxPickupKm, 1)} km " +
+                        "(limite do Robô $robotNumber)"
+                } else {
+                    "Embarque máximo em km: limite definido no robô."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = { onNavigateToGroup(SettingsGroup.ROBOT) },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("evaluation_pickup_km_shortcut")
+            ) {
+                Text("Ajustar", color = RodaYellow, fontWeight = FontWeight.Bold)
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    tint = RodaYellow,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        CostToggleRow(
+            title = "Rebaixar nota se o embarque passar do limite",
+            subtitle = "Desligado, embarque longe não derruba a nota " +
+                "(o robô continua barrando pelos limites dele).",
+            checked = config.enforcePickupLimits,
+            onCheckedChange = { checked ->
+                onUpdateOverlayConfig { it.copy(enforcePickupLimits = checked) }
+            },
+            modifier = Modifier.testTag("evaluation_toggle_pickup")
+        )
+    }
+
+    // 2.7 O que entra no custo (único lugar das chaves "Considerar…").
+    SettingsSectionCard(title = "O QUE ENTRA NO CUSTO") {
+        CostToggleRow(
+            title = "Considerar combustível",
+            subtitle = "Desconta gasolina/energia do lucro estimado.",
+            checked = config.includeFuelCost,
+            onCheckedChange = { checked ->
+                onUpdateOverlayConfig { it.copy(includeFuelCost = checked) }
+            },
+            modifier = Modifier.testTag("evaluation_toggle_fuel")
+        )
+        CostToggleRow(
+            title = "Considerar manutenção e desgaste",
+            subtitle = "Desconta manutenção, pneus e outros custos variáveis.",
+            checked = config.includeMaintenanceCost,
+            onCheckedChange = { checked ->
+                onUpdateOverlayConfig { it.copy(includeMaintenanceCost = checked) }
+            },
+            modifier = Modifier.testTag("evaluation_toggle_maintenance")
+        )
+        CostToggleRow(
+            title = "Considerar custos fixos",
+            subtitle = "Desconta financiamento, seguro e IPVA rateados por hora.",
+            checked = config.includeFixedCost,
+            onCheckedChange = { checked ->
+                onUpdateOverlayConfig { it.copy(includeFixedCost = checked) }
+            },
+            modifier = Modifier.testTag("evaluation_toggle_fixed")
+        )
+        Text(
+            "A trava de prejuízo é sempre aplicada: uma corrida com lucro " +
+                "negativo nunca será Boa ou Excelente.",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted
+        )
+    }
+
+    // 2.8 Prévia de classificação (simulação, não salva).
+    EvaluationPreview(profile = profile, config = config)
+
+    // 2.9 Avançado recolhido.
+    SettingsExpandableSection(
+        title = "Avançado",
+        subtitle = "Velocidade média estimada e taxa da plataforma",
+        expanded = advancedExpanded,
+        onToggle = { advancedExpanded = it },
+        testTag = "evaluation_advanced_header"
+    ) {
+        AutosaveNumberField(
+            label = "Velocidade média estimada (km/h)",
+            savedValue = config.estimatedTimeSpeedKmh,
+            onSave = { value ->
+                onUpdateOverlayConfig { it.copy(estimatedTimeSpeedKmh = value) }
+            },
+            validate = { value ->
+                when {
+                    value == null -> "Preencha um valor."
+                    value < 0 -> "Mínimo de 0 km/h."
+                    value > 80 -> "Máximo de 80 km/h."
+                    else -> null
+                }
+            },
+            digits = 0,
+            showZero = true,
+            emptyAsZero = true,
+            helperText = "Para estimar o tempo quando a plataforma não mostra. " +
+                "0 usa o tempo do cartão da oferta.",
+            modifier = Modifier.fillMaxWidth(),
+            testTag = "evaluation_estimated_speed"
+        )
+        AutosaveNumberField(
+            label = "Taxa da plataforma (%)",
+            savedValue = config.platformFeePercent,
+            onSave = { value ->
+                onUpdateOverlayConfig { it.copy(platformFeePercent = value) }
+            },
+            validate = rangeValidator(0.0, 30.0, "%"),
+            digits = 1,
+            showZero = true,
+            emptyAsZero = true,
+            helperText = "Só preencha se o valor lido for antes da taxa. Se já for " +
+                "seu repasse, deixe 0 para não descontar duas vezes.",
+            modifier = Modifier.fillMaxWidth(),
+            testTag = "evaluation_platform_fee"
+        )
+    }
+
+    // 2.10 Restaurar padrões do grupo (gravação imediata após diálogo).
+    TextButton(
+        onClick = { showRestoreDialog = true },
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("evaluation_restore_defaults")
+    ) {
+        Text(
+            "Restaurar padrões deste grupo",
+            color = AlertRed,
+            fontWeight = FontWeight.Bold
+        )
+    }
+
+    if (showRestoreDialog) {
         AlertDialog(
-            onDismissRequest = { showResetDialog = false },
-            containerColor = EvalCard,
+            onDismissRequest = { showRestoreDialog = false },
+            containerColor = CardNavy,
             title = { Text("Restaurar padrões?", color = TextPrimary) },
             text = {
                 Text(
-                    "Os critérios e preferências voltam ao padrão. Os custos do veículo continuam como estão.",
+                    "As faixas e travas de 'Avaliação de corridas' voltam ao padrão " +
+                        "de fábrica. Custos, metas, robô e cartão não mudam.",
                     color = TextSecondary
                 )
             },
@@ -884,30 +934,37 @@ fun SettingsCostsAndEvaluationPage(
                 Button(
                     onClick = {
                         val defaults = RideEvaluationConfig()
-                        targetPerKm = evalInput(defaults.targetPerKmBrl)
-                        goodPerKm = evalInput(defaults.goodPerKmBrl)
-                        greatPerKm = evalInput(defaults.greatPerKmBrl)
-                        targetPerHour = evalInput(defaults.targetPerHourBrl, 0)
-                        maxPickupMinutes = defaults.maxPickupMinutes.toString()
-                        maxPickupKm = evalInput(defaults.robotMaxPickupKm, 1)
-                        minProfitPerRide = evalInput(defaults.minProfitPerRideBrl)
-                        targetMargin = evalInput(defaults.targetProfitMarginPercent, 0)
-                        minFare = evalInput(defaults.robotMinFareBrl)
-                        platformFeePercent = evalInput(defaults.platformFeePercent, 1)
-                        includeFuel = defaults.includeFuelCost
-                        includeMaintenance = defaults.includeMaintenanceCost
-                        includeFixed = defaults.includeFixedCost
-                        enforcePickupLimits = defaults.enforcePickupLimits
-                        profitDisplayMode = defaults.profitDisplayMode
-                        showResetDialog = false
+                        onUpdateOverlayConfig { current ->
+                            current.copy(
+                                badPerKmBrl = defaults.badPerKmBrl,
+                                targetPerKmBrl = defaults.targetPerKmBrl,
+                                goodPerKmBrl = defaults.goodPerKmBrl,
+                                greatPerKmBrl = defaults.greatPerKmBrl,
+                                extraordinaryPerKmBrl = defaults.extraordinaryPerKmBrl,
+                                targetPerHourBrl = defaults.targetPerHourBrl,
+                                minProfitPerRideBrl = defaults.minProfitPerRideBrl,
+                                targetProfitMarginPercent = defaults.targetProfitMarginPercent,
+                                maxPickupMinutes = defaults.maxPickupMinutes,
+                                enforcePickupLimits = defaults.enforcePickupLimits,
+                                includeFuelCost = defaults.includeFuelCost,
+                                includeMaintenanceCost = defaults.includeMaintenanceCost,
+                                includeFixedCost = defaults.includeFixedCost,
+                                estimatedTimeSpeedKmh = defaults.estimatedTimeSpeedKmh,
+                                platformFeePercent = defaults.platformFeePercent
+                            )
+                        }
+                        showRestoreDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = EvalYellow, contentColor = MidnightBg)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = RodaYellow,
+                        contentColor = MidnightBg
+                    )
                 ) {
                     Text("Restaurar", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showResetDialog = false }) {
+                TextButton(onClick = { showRestoreDialog = false }) {
                     Text("Cancelar", color = TextSecondary)
                 }
             }
@@ -915,94 +972,145 @@ fun SettingsCostsAndEvaluationPage(
     }
 }
 
+private data class BandField(
+    val label: String,
+    val savedValue: Double,
+    val testTag: String,
+    val color: Color,
+    val previous: Double?,
+    val next: Double?,
+    val onSave: (Double) -> Unit
+)
+
+/** Ordem estritamente crescente com diferença mínima de 0,05 R$/km. */
+private fun validateBand(value: Double?, previous: Double?, next: Double?): String? =
+    when {
+        value == null -> "Preencha um valor."
+        value < 0.10 -> "Mínimo de 0,10 R$/km."
+        value > 20.0 -> "Máximo de 20,00 R$/km."
+        previous != null && value < previous + 0.05 && next != null ->
+            "Precisa ficar entre ${settingsDecimal(previous)} e " +
+                "${settingsDecimal(next)} R$/km."
+        previous != null && value < previous + 0.05 ->
+            "Precisa ser maior que ${settingsDecimal(previous)} R$/km."
+        next != null && value > next - 0.05 && previous != null ->
+            "Precisa ficar entre ${settingsDecimal(previous)} e " +
+                "${settingsDecimal(next)} R$/km."
+        next != null && value > next - 0.05 ->
+            "Precisa ser menor que ${settingsDecimal(next)} R$/km."
+        else -> null
+    }
+
 @Composable
-private fun CostSummaryCard(
-    variablePerKm: Double,
-    fixedPerHour: Double,
-    totalPerKm: Double,
-    fuelPerKm: Double
+private fun EvaluationPreview(
+    profile: VehicleProfileEntity?,
+    config: RideEvaluationConfig
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = EvalCard,
-        border = BorderStroke(1.dp, EvalYellow.copy(alpha = 0.55f)),
-        modifier = Modifier.fillMaxWidth().testTag("evaluation_cost_summary")
+    var previewFare by rememberSaveable { mutableStateOf("22,00") }
+    var previewPickupKm by rememberSaveable { mutableStateOf("1,2") }
+    var previewTripKm by rememberSaveable { mutableStateOf("6,0") }
+
+    val consumption = VehicleCostPreservation.initialConsumption(profile)
+    val fuelPerKm = if (consumption > 0.0) {
+        (profile?.fuelPricePerLiterBrl ?: 0.0) / consumption
+    } else {
+        0.0
+    }
+    val summary = savedVehicleCostSummary(profile, config)
+    val result: RideEvaluationResult = remember(
+        previewFare, previewPickupKm, previewTripKm, config, profile
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                "CUSTO REAL ESTIMADO POR KM",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp),
-                color = TextSecondary
+        RideEvaluationEngine().evaluateOffer(
+            offer = ParsedRideOffer(
+                platform = RidePlatform.UBER,
+                fareBrl = PtBrNumber.parseOrZero(previewFare).coerceIn(0.0, 2000.0),
+                pickupDistanceKm = PtBrNumber.parseOrZero(previewPickupKm)
+                    .coerceIn(0.0, 300.0),
+                tripDistanceKm = PtBrNumber.parseOrZero(previewTripKm)
+                    .coerceIn(0.0, 300.0),
+                durationMinutes = 0,
+                originText = "Embarque da prévia",
+                destinationText = "Destino da prévia"
+            ),
+            config = config,
+            fuelCostPerKmBrl = fuelPerKm,
+            maintenanceCostPerKmBrl = profileMaintenancePerKm(profile) +
+                profileTiresWearPerKm(profile) + config.otherVariableCostPerKmBrl,
+            dailyFixedCostPerRideBrl = 0.0,
+            neighborhoodRules = emptyList(),
+            fixedCostPerHourBrl = if (config.includeFixedCost) {
+                summary.fixedPerHour
+            } else {
+                // O motor já respeita a chave; passa o valor bruto rateado.
+                val fixedMonthly = profileFixedMonthly(
+                    profile,
+                    config.plannedWorkDaysPerMonth
+                )
+                if (fixedMonthly > 0.0) {
+                    fixedMonthly / (
+                        config.plannedWorkDaysPerMonth.coerceIn(1, 31) *
+                            config.hoursWorkedPerDay.coerceAtLeast(1)
+                        ).toDouble()
+                } else {
+                    0.0
+                }
+            }
+        )
+    }
+
+    SettingsSectionCard(title = "TESTE UMA CORRIDA") {
+        Text(
+            "Simulação com as regras atuais. Nada aqui é salvo.",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextMuted
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PreviewField(
+                label = "Valor (R$)",
+                value = previewFare,
+                onValueChange = { previewFare = it },
+                testTag = "evaluation_preview_fare",
+                modifier = Modifier.weight(1f)
             )
-            Text(
-                evalMoney(totalPerKm),
-                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
-                color = EvalYellow
+            PreviewField(
+                label = "Embarque (km)",
+                value = previewPickupKm,
+                onValueChange = { previewPickupKm = it },
+                testTag = "evaluation_preview_pickup",
+                modifier = Modifier.weight(1f)
             )
-            Text(
-                "Variável ${evalMoney(variablePerKm)}/km • Combustível ${evalMoney(fuelPerKm)}/km",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextMuted
-            )
-            Text(
-                "Fixo ${evalMoney(fixedPerHour)}/h • rateio estimado a 30 km/h",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextMuted
+            PreviewField(
+                label = "Viagem (km)",
+                value = previewTripKm,
+                onValueChange = { previewTripKm = it },
+                testTag = "evaluation_preview_trip",
+                modifier = Modifier.weight(1f)
             )
         }
+        PreviewResultCard(result = result)
     }
 }
 
 @Composable
-private fun EvalSection(title: String, content: @Composable () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = EvalCard,
-        border = BorderStroke(1.dp, EvalBorder),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                title,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp),
-                color = TextSecondary
-            )
-            content()
-        }
-    }
-}
-
-@Composable
-private fun EvalNumberField(
+private fun PreviewField(
     label: String,
     value: String,
     onValueChange: (String) -> Unit,
-    placeholder: String,
     testTag: String,
-    modifier: Modifier = Modifier,
-    keyboardType: KeyboardType = KeyboardType.Decimal,
-    digits: Int = 2
+    modifier: Modifier = Modifier
 ) {
-    OutlinedTextField(
+    androidx.compose.material3.OutlinedTextField(
         value = value,
         onValueChange = { next ->
-            val filtered = if (keyboardType == KeyboardType.Text) {
-                next
-            } else {
-                val numeric = next.filter { ch -> ch.isDigit() || ch == ',' || ch == '.' }
-                if (digits == 0) numeric.filter { it.isDigit() } else numeric
-            }
-            onValueChange(filtered)
+            onValueChange(next.filter { it.isDigit() || it == ',' || it == '.' })
         },
         label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-        placeholder = { Text(placeholder, color = TextMuted) },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
+        ),
         shape = RoundedCornerShape(12.dp),
-        colors = com.example.ui.theme.rodaFieldColors(),
+        colors = semaforoFieldColors(),
         modifier = modifier.testTag(testTag)
     )
 }
@@ -1018,31 +1126,25 @@ private fun PreviewResultCard(result: RideEvaluationResult) {
     }
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = EvalBg,
+        color = MidnightBg,
         border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
         modifier = Modifier.fillMaxWidth().testTag("evaluation_preview_result")
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "${result.semaphoreGrade.label.uppercase()} • ${result.rentabilityScore}/100",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = accent
-                )
-                Text(
-                    "${result.dataQuality.name.lowercase().replaceFirstChar { it.uppercase() }}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextMuted
-                )
-            }
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Text(
-                "R$ ${"%.2f".format(Locale("pt", "BR"), result.grossPerKmBrl)}/km bruto • " +
-                    "R$ ${"%.2f".format(Locale("pt", "BR"), result.netPerHourBrl)}/h líquido • " +
-                    "lucro ${evalMoney(result.estimatedNetProfitBrl)}",
+                "${result.semaphoreGrade.label.uppercase()} • ${result.rentabilityScore}/100",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.ExtraBold
+                ),
+                color = accent
+            )
+            Text(
+                "${settingsMoney(result.grossPerKmBrl)}/km bruto • " +
+                    "${settingsMoney(result.netPerHourBrl)}/h líquido • " +
+                    "lucro ${settingsMoney(result.estimatedNetProfitBrl)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextSecondary,
                 textAlign = TextAlign.Start
@@ -1054,4 +1156,5 @@ private fun PreviewResultCard(result: RideEvaluationResult) {
             )
         }
     }
+    Spacer(modifier = Modifier.height(2.dp))
 }

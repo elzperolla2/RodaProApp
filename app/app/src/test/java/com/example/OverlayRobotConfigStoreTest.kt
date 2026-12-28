@@ -1,6 +1,10 @@
 package com.example
 
 import android.content.Context
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.preferencesOf
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.OverlayRobotConfigStore
 import com.example.domain.rides.EvaluationCriterion
@@ -64,6 +68,7 @@ class OverlayRobotConfigStoreTest {
                 targetPerKmBrl = 2.40,
                 goodPerKmBrl = 2.80,
                 greatPerKmBrl = 3.40,
+                extraordinaryPerKmBrl = 4.20,
                 badPerKmBrl = 1.50,
                 targetPerHourBrl = 52.0,
                 dailyGoalBrl = 321.0,
@@ -91,7 +96,8 @@ class OverlayRobotConfigStoreTest {
                         name = "Robô 1 - Corridas Curtas",
                         enabled = true,
                         minPerKmBrl = 2.60,
-                        minProfitBrl = 7.0
+                        minProfitBrl = 7.0,
+                        minAcceptGrade = SemaphoreGrade.BOA
                     )
                 ),
                 floatingBotBubbleEnabled = true,
@@ -131,6 +137,7 @@ class OverlayRobotConfigStoreTest {
         assertEquals(2.40, read.targetPerKmBrl, 0.001)
         assertEquals(2.80, read.goodPerKmBrl, 0.001)
         assertEquals(3.40, read.greatPerKmBrl, 0.001)
+        assertEquals(4.20, read.extraordinaryPerKmBrl, 0.001)
         assertEquals(1.50, read.badPerKmBrl, 0.001)
         assertEquals(52.0, read.targetPerHourBrl, 0.001)
         assertEquals(321.0, read.dailyGoalBrl, 0.001)
@@ -155,6 +162,10 @@ class OverlayRobotConfigStoreTest {
         assertFalse(read.enforcePickupLimits)
         assertEquals(1, read.robots.size)
         assertEquals(2.60, read.robots[0].minPerKmBrl, 0.001)
+        assertEquals(SemaphoreGrade.BOA, read.robots[0].minAcceptGrade)
+        // min_profit_per_ride é do grupo 2 (9,50), não o lucro do robô (7,0):
+        // a gravação dupla legada não pode sobrescrever.
+        assertEquals(9.50, read.minProfitPerRideBrl, 0.001)
         assertTrue(read.floatingBotBubbleEnabled)
         assertEquals(setOf("uber", "99"), read.monitoredPlatforms)
         assertEquals(setOf("indrive"), read.disabledPlatforms)
@@ -184,5 +195,59 @@ class OverlayRobotConfigStoreTest {
         assertEquals(9, read.maxPickupMinutes)
         // Em build DEV a leitura força true; em prod vale o que o painel gravou.
         assertTrue(read.adminScreenCaptureAuthorized)
+    }
+
+    @Test
+    fun `extraordinaria ausente le 3_50 e coage entre ideal e 50`() = runBlocking {
+        val store = store()
+        // Instalação sem a chave nova: padrão 3,50. Leitura direta das
+        // Preferences porque o DataStore é compartilhado entre os testes.
+        assertEquals(3.50, store.parsePreferences(emptyPreferences()).extraordinaryPerKmBrl, 0.001)
+        // Coerção de leitura: abaixo do Ideal sobe, acima do teto desce.
+        assertEquals(
+            3.00,
+            store.parsePreferences(
+                preferencesOf(
+                    doublePreferencesKey("great_per_km") to 3.00,
+                    doublePreferencesKey("extraordinary_per_km") to 2.00
+                )
+            ).extraordinaryPerKmBrl,
+            0.001
+        )
+        assertEquals(
+            50.0,
+            store.parsePreferences(
+                preferencesOf(doublePreferencesKey("extraordinary_per_km") to 99.0)
+            ).extraordinaryPerKmBrl,
+            0.001
+        )
+        // Tamanho salvo 40 lê 60 já na leitura das Preferences.
+        assertEquals(
+            60,
+            store.parsePreferences(
+                preferencesOf(intPreferencesKey("overlay_scale_percent") to 40)
+            ).overlayScalePercent
+        )
+
+        // Abaixo do Ideal (3,00): sobe para o Ideal.
+        store.update { it.copy(greatPerKmBrl = 3.00, extraordinaryPerKmBrl = 2.00) }
+        assertEquals(3.00, store.getCurrent().extraordinaryPerKmBrl, 0.001)
+
+        // Acima do teto: desce para 50.
+        store.update { it.copy(extraordinaryPerKmBrl = 99.0) }
+        assertEquals(50.0, store.getCurrent().extraordinaryPerKmBrl, 0.001)
+    }
+
+    @Test
+    fun `tamanho do cartao salvo abaixo de 60 le 60`() = runBlocking {
+        val store = store()
+        store.update { it.copy(overlayScalePercent = 40) }
+        assertEquals(60, store.getCurrent().overlayScalePercent)
+
+        store.update { it.copy(overlayScalePercent = 59) }
+        assertEquals(60, store.getCurrent().overlayScalePercent)
+
+        store.update { it.copy(overlayScalePercent = 200) }
+        assertEquals(110, store.getCurrent().overlayScalePercent)
     }
 }

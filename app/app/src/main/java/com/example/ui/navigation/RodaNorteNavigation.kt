@@ -83,9 +83,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -112,13 +115,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import android.provider.Settings
+import androidx.navigation.toRoute
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.example.AppContainer
 import com.example.core.security.AuthenticatedSession
 import com.example.core.security.UserAccountRole
-import com.example.service.RodaNorteOverlayService
 import com.example.data.local.VehiclePropulsionType
 import com.example.data.repository.AccessBlockInfo
 import com.example.ui.admin.AdminPanelScreen
@@ -139,6 +141,7 @@ import com.example.ui.sections.MuralScreen
 import com.example.ui.sections.ProfileScreen
 import com.example.ui.sections.RidesScreen
 import com.example.ui.sections.RobotScreen
+import com.example.ui.sections.SettingsGroup
 import com.example.ui.sections.SettingsScreen
 import com.example.ui.sections.WeatherEventsScreen
 import com.example.ui.theme.AlertRed
@@ -165,20 +168,26 @@ sealed interface RodaNorteDestination {
     @Serializable
     data object Robot : RodaNorteDestination
 
+    /** Ajustes endereçável por grupo: [group] é o nome do SettingsGroup
+     *  (ex.: "ROBOT") ou nulo para a tela inicial dos 7 grupos. */
     @Serializable
-    data object Settings : RodaNorteDestination
+    data class Settings(val group: String? = null) : RodaNorteDestination
 
     @Serializable
     data object Metrics : RodaNorteDestination
 
+    /** [stacked] = empilhado sobre outra tela (Métricas/Início): ganha
+     *  seta de voltar e o voltar retorna à origem. */
     @Serializable
-    data object FinanceCalendar : RodaNorteDestination
+    data class FinanceCalendar(val stacked: Boolean = false) : RodaNorteDestination
 
     @Serializable
     data object Radar : RodaNorteDestination
 
+    /** [stacked] = empilhado sobre Início/Ajustes (grupo 1): ganha seta
+     *  de voltar e o voltar retorna à origem. */
     @Serializable
-    data object Maintenance : RodaNorteDestination
+    data class Maintenance(val stacked: Boolean = false) : RodaNorteDestination
 
     @Serializable
     data object Mural : RodaNorteDestination
@@ -219,7 +228,7 @@ val rodaNorteTopLevelDestinations = listOf(
         unselectedIcon = Icons.Filled.SmartToy
     ),
     TopLevelNavItem(
-        route = RodaNorteDestination.Settings,
+        route = RodaNorteDestination.Settings(),
         tag = "nav_settings",
         label = "Ajustes",
         selectedIcon = Icons.Filled.Settings,
@@ -234,7 +243,7 @@ val rodaNorteTopLevelDestinations = listOf(
         unselectedIcon = Icons.Outlined.BarChart
     ),
     TopLevelNavItem(
-        route = RodaNorteDestination.FinanceCalendar,
+        route = RodaNorteDestination.FinanceCalendar(),
         tag = "nav_finance_calendar",
         label = "Financeiro",
         railLabel = "Financeiro",
@@ -250,7 +259,7 @@ val rodaNorteTopLevelDestinations = listOf(
         unselectedIcon = Icons.Outlined.Thunderstorm
     ),
     TopLevelNavItem(
-        route = RodaNorteDestination.Maintenance,
+        route = RodaNorteDestination.Maintenance(),
         tag = "nav_maintenance",
         label = "Manut.",
         railLabel = "Manutenção",
@@ -547,19 +556,69 @@ fun RodaNorteMainShell(container: AppContainer) {
 
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
     val sectionsState by sectionsViewModel.uiState.collectAsStateWithLifecycle()
+    val savedTick by sectionsViewModel.savedTick.collectAsStateWithLifecycle()
 
     var fabExpanded by remember { mutableStateOf(false) }
-    var settingsOpen by remember { mutableStateOf(false) }
     var showFabExpenseDialog by remember { mutableStateOf(false) }
     var showFabFuelingDialog by remember { mutableStateOf(false) }
+
+    // Chave de navegação de Ajustes: cada abertura explícita (aba,
+    // engrenagem ou atalho) incrementa e força uma casca nova, para a
+    // aba/engrenagem sempre cair na inicial e o atalho no grupo exato,
+    // sem restoreState restaurar um grupo antigo. Trocar de grupo por
+    // dentro de Ajustes NÃO incrementa (onNavigateToGroup é só aviso).
+    var settingsNavNonce by rememberSaveable { mutableLongStateOf(0L) }
+
+    fun openSettingsHome() {
+        fabExpanded = false
+        settingsNavNonce++
+        navController.navigate(RodaNorteDestination.Settings()) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            // Sem restoreState: Ajustes sempre abre na tela inicial.
+        }
+    }
+
+    // Atalho exato: empilha Ajustes já no grupo sobre a tela de origem,
+    // então voltar é grupo -> inicial -> origem, nunca sai do app.
+    fun openSettingsGroup(group: SettingsGroup) {
+        fabExpanded = false
+        // Manutenção aberta do grupo 1: "Editar veículo" só desempilha de
+        // volta para o grupo 1 que já está logo abaixo, sem duplicar Ajustes.
+        val previousIsSettings = navController.previousBackStackEntry
+            ?.destination
+            ?.hierarchy
+            ?.any { it.hasRoute(RodaNorteDestination.Settings::class) } == true
+        if (previousIsSettings && group == SettingsGroup.CAR) {
+            navController.popBackStack()
+            return
+        }
+        settingsNavNonce++
+        navController.navigate(RodaNorteDestination.Settings(group.name)) {
+            launchSingleTop = true
+        }
+    }
+
     fun navigateToTopLevel(route: RodaNorteDestination) {
         fabExpanded = false
+        if (route is RodaNorteDestination.Settings) {
+            openSettingsHome()
+            return
+        }
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
             }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    fun popBackOrHome() {
+        if (!navController.popBackStack()) {
+            navigateToTopLevel(RodaNorteDestination.Home)
         }
     }
 
@@ -594,7 +653,7 @@ fun RodaNorteMainShell(container: AppContainer) {
             // propria (acesso rapido duplicava a barra inferior e os atalhos).
             floatingActionButton = {},
             bottomBar = {
-                if (!useRail && !settingsOpen) {
+                if (!useRail) {
                     val maintenanceAlerts = sectionsState.maintenanceSummary.overdueCount +
                         sectionsState.maintenanceSummary.warningCount
                     MenuInteligenteBottomBar(
@@ -625,10 +684,23 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 selected = selected,
                                 onClick = { navigateToTopLevel(dest.route) },
                                 icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label
-                                    )
+                                    Box(contentAlignment = Alignment.TopEnd) {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = dest.label
+                                        )
+                                        val maintenanceAlerts = sectionsState.maintenanceSummary.overdueCount +
+                                            sectionsState.maintenanceSummary.warningCount
+                                        if (dest.route is RodaNorteDestination.Maintenance && maintenanceAlerts > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(9.dp)
+                                                    .clip(CircleShape)
+                                                    .background(AlertRed)
+                                                    .testTag("nav_maintenance_badge")
+                                            )
+                                        }
+                                    }
                                 },
                                 label = {
                                     Text(dest.railLabel, style = MaterialTheme.typography.labelSmall)
@@ -685,15 +757,29 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onRegisterFueling = homeViewModel::registerFueling,
                                 onRegisterExpense = homeViewModel::registerExpense,
                                 onMarkNotificationsRead = homeViewModel::markNotificationsRead,
-                                onNavigateToSettings = { navigateToTopLevel(RodaNorteDestination.Settings) },
+                                onNavigateToSettings = { openSettingsHome() },
                                 onClearFeedback = homeViewModel::clearFeedback,
-                                onUpdateMonthlyGoalConfig = homeViewModel::updateMonthlyGoalConfig,
+                                onNavigateToGoals = { openSettingsGroup(SettingsGroup.GOALS) },
+                                onNavigateToCarCosts = { openSettingsGroup(SettingsGroup.CAR) },
+                                onNavigateToMaintenance = {
+                                    navController.navigate(
+                                        RodaNorteDestination.Maintenance(stacked = true)
+                                    ) { launchSingleTop = true }
+                                },
+                                maintenanceSummary = sectionsState.maintenanceSummary,
+                                onNavigateToFinance = {
+                                    navController.navigate(
+                                        RodaNorteDestination.FinanceCalendar(stacked = true)
+                                    ) { launchSingleTop = true }
+                                },
                                 onNavigateToMetrics = { navigateToTopLevel(RodaNorteDestination.Metrics) },
                                 onNavigateToRides = { navigateToTopLevel(RodaNorteDestination.Rides) },
                                 onNavigateToMural = {
                                     navController.navigate(RodaNorteDestination.Mural) { launchSingleTop = true }
                                 },
-                                onNavigateToRadar = { navigateToTopLevel(RodaNorteDestination.Radar) },
+                                onNavigateToRadar = {
+                                    navController.navigate(RodaNorteDestination.Radar) { launchSingleTop = true }
+                                },
                                 radarState = sectionsState.radarState,
                                 onRetryServerConnection = homeViewModel::retryServerConnection,
                                 onUnlockRobot = homeViewModel::unlockRobot
@@ -705,22 +791,17 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 uiState = sectionsState,
                                 onSelectPeriod = sectionsViewModel::selectPeriod,
                                 onToggleRealMode = sectionsViewModel::toggleRealMetricsMode,
-                                onUpdateDailyGoal = sectionsViewModel::updateDailyGoal,
-                                onUpdateMonthlyGoalConfig = sectionsViewModel::updateMonthlyGoalConfig,
-                                onSelectCalendarDay = sectionsViewModel::selectCalendarDay,
-                                onPreviousCalendarMonth = sectionsViewModel::previousCalendarMonth,
-                                onNextCalendarMonth = sectionsViewModel::nextCalendarMonth,
-                                onPreviousCalendarDay = sectionsViewModel::selectPreviousCalendarDay,
-                                onNextCalendarDay = sectionsViewModel::selectNextCalendarDay,
-                                onSelectYesterday = sectionsViewModel::selectYesterdayCalendarDay,
-                                onSelectToday = sectionsViewModel::selectTodayCalendarDay,
+                                onEditGoal = { openSettingsGroup(SettingsGroup.GOALS) },
                                 onSelectHeatmapPeriod = sectionsViewModel::selectHeatmapPeriod,
                                 onSelectHeatmapMetricMode = sectionsViewModel::selectHeatmapMetricMode,
                                 onGenerateAiInsights = sectionsViewModel::generateAiDriverInsights,
                                 onDiscoverMapsHotspots = sectionsViewModel::discoverGoogleMapsHotspots,
-                                onOpenFinanceCalendar = { navigateToTopLevel(RodaNorteDestination.FinanceCalendar) },
-                                onOpenJourneyClick = { navigateToTopLevel(RodaNorteDestination.Home) },
-                                onCorrectJourneyOdometer = sectionsViewModel::correctJourneyOdometer
+                                onOpenFinanceCalendar = {
+                                    navController.navigate(
+                                        RodaNorteDestination.FinanceCalendar(stacked = true)
+                                    ) { launchSingleTop = true }
+                                },
+                                onOpenJourneyClick = { navigateToTopLevel(RodaNorteDestination.Home) }
                             )
                         }
 
@@ -730,16 +811,15 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 robotRuntimeController = sectionsViewModel.robotRuntimeController,
                                 snackbarHostState = snackbarHostState,
                                 onUpdateOverlayConfig = sectionsViewModel::updateOverlayConfig,
-                                onTogglePlatformMode = sectionsViewModel::togglePlatformBotMode,
                                 onToggleFloatingBubble = { enabled ->
                                     sectionsViewModel.setFloatingBotBubbleEnabled(context, enabled)
                                 },
                                 onUnlockRobot = { sectionsViewModel.unlockRobot() },
-                                onNavigateToPlatforms = { navigateToTopLevel(RodaNorteDestination.Settings) },
-                                onNavigateToRules = { navigateToTopLevel(RodaNorteDestination.Settings) },
-                                onNavigateToLog = { navigateToTopLevel(RodaNorteDestination.Settings) },
+                                onNavigateToPlatforms = { openSettingsGroup(SettingsGroup.ROBOT) },
+                                onNavigateToRules = { openSettingsGroup(SettingsGroup.ROBOT) },
+                                onNavigateToLog = { openSettingsGroup(SettingsGroup.ROBOT) },
                                 onClearFeedback = sectionsViewModel::clearFeedback,
-                                onBack = { navController.popBackStack() },
+                                onBack = { popBackOrHome() },
                                 onClearRobotLog = { sectionsViewModel.clearRobotLog() }
                             )
                         }
@@ -755,20 +835,8 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onSimulateOfferStructured = sectionsViewModel::simulateOfferStructured,
                                 onDismissDetectedPreview = sectionsViewModel::dismissDetectedPreview,
                                 onClearFeedback = sectionsViewModel::clearFeedback,
-                                onSelectOverlayStyle = { style ->
-                                    sectionsViewModel.updateOverlayConfig { it.copy(overlayStyle = style) }
-                                },
                                 onCalculateRoute = sectionsViewModel::calculateRouteForAddresses,
                                 onUnlockRobot = { sectionsViewModel.unlockRobot() },
-                                onToggleAutoAccept = { enabled ->
-                                    sectionsViewModel.updateOverlayConfig { it.copy(autoAcceptEnabled = enabled) }
-                                    if (enabled && Settings.canDrawOverlays(context)) {
-                                        RodaNorteOverlayService.warmUp(context)
-                                    }
-                                },
-                                onToggleFloatingBubble = { enabled ->
-                                    sectionsViewModel.setFloatingBotBubbleEnabled(context, enabled)
-                                },
                                 onSimulateOfferWithAutoGates = sectionsViewModel::simulateOfferWithAutoGates,
                                 onAiExtractOffer = sectionsViewModel::extractOfferWithAi,
                                 onClassifyNeighborhood = { name, risk ->
@@ -777,14 +845,14 @@ fun RodaNorteMainShell(container: AppContainer) {
                             )
                         }
 
-                        composable<RodaNorteDestination.FinanceCalendar> {
+                        composable<RodaNorteDestination.FinanceCalendar> { entry ->
+                            val stacked = entry.toRoute<RodaNorteDestination.FinanceCalendar>().stacked
                             FinanceCalendarScreen(
                                 uiState = sectionsState,
                                 snackbarHostState = snackbarHostState,
                                 onSelectCalendarDay = sectionsViewModel::selectCalendarDay,
                                 onPreviousCalendarMonth = sectionsViewModel::previousCalendarMonth,
                                 onNextCalendarMonth = sectionsViewModel::nextCalendarMonth,
-                                onUpdateMonthlyGoalConfig = sectionsViewModel::updateMonthlyGoalConfig,
                                 onPreviousCalendarDay = sectionsViewModel::selectPreviousCalendarDay,
                                 onNextCalendarDay = sectionsViewModel::selectNextCalendarDay,
                                 onSelectYesterday = sectionsViewModel::selectYesterdayCalendarDay,
@@ -794,9 +862,12 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onRegisterFueling = sectionsViewModel::registerFuelingFromFinance,
                                 onDeleteFueling = sectionsViewModel::deleteFueling,
                                 onClearFeedback = sectionsViewModel::clearFeedback,
-                                onUpdateFullGoalConfig = sectionsViewModel::updateFullGoalConfig,
-                                onNavigateToSettings = {
-                                    navigateToTopLevel(RodaNorteDestination.Settings)
+                                onNavigateBack = if (stacked) {
+                                    { popBackOrHome() }
+                                } else null,
+                                onNavigateToGoalsGroup = { openSettingsGroup(SettingsGroup.GOALS) },
+                                onNavigateToEvaluationGroup = {
+                                    openSettingsGroup(SettingsGroup.EVALUATION)
                                 },
                                 onCorrectJourneyOdometer = sectionsViewModel::correctJourneyOdometer
                             )
@@ -813,7 +884,8 @@ fun RodaNorteMainShell(container: AppContainer) {
                             )
                         }
 
-                        composable<RodaNorteDestination.Maintenance> {
+                        composable<RodaNorteDestination.Maintenance> { entry ->
+                            val stacked = entry.toRoute<RodaNorteDestination.Maintenance>().stacked
                             MaintenanceScreen(
                                 uiState = sectionsState,
                                 snackbarHostState = snackbarHostState,
@@ -821,7 +893,10 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onRecordMaintenanceService = sectionsViewModel::recordMaintenanceService,
                                 onDeleteMaintenanceItem = sectionsViewModel::deleteMaintenanceItem,
                                 onLoadSuggestedTemplates = sectionsViewModel::loadSuggestedMaintenanceTemplates,
-                                onNavigateToSettings = { navigateToTopLevel(RodaNorteDestination.Settings) },
+                                onNavigateToCarGroup = { openSettingsGroup(SettingsGroup.CAR) },
+                                onNavigateBack = if (stacked || !useRail) {
+                                    { popBackOrHome() }
+                                } else null,
                                 onClearFeedback = sectionsViewModel::clearFeedback
                             )
                         }
@@ -832,13 +907,17 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 snackbarHostState = snackbarHostState,
                                 onSyncMural = sectionsViewModel::syncMural,
                                 onClearFeedback = sectionsViewModel::clearFeedback,
-                                onNavigateBack = if (!useRail) {
-                                    { navController.popBackStack() }
-                                } else null
+                                onNavigateBack = { popBackOrHome() }
                             )
                         }
 
-                        composable<RodaNorteDestination.Settings> {
+                        composable<RodaNorteDestination.Settings> { entry ->
+                            val initialGroup = entry.toRoute<RodaNorteDestination.Settings>()
+                                .group
+                                ?.let { name ->
+                                    SettingsGroup.entries.firstOrNull { it.name == name }
+                                }
+                            key(settingsNavNonce) {
                             SettingsScreen(
                                 uiState = sectionsState,
                                 snackbarHostState = snackbarHostState,
@@ -862,29 +941,43 @@ fun RodaNorteMainShell(container: AppContainer) {
                                     sectionsViewModel.setFloatingBotBubbleEnabled(context, enabled)
                                 },
                                 onTogglePlatformMode = sectionsViewModel::togglePlatformBotMode,
-                                onNavigateBack = {
-                                    if (!navController.popBackStack()) {
-                                        navigateToTopLevel(RodaNorteDestination.Home)
-                                    }
-                                },
+                                onNavigateBack = { popBackOrHome() },
                                 onUpdateFullGoalConfig = sectionsViewModel::updateFullGoalConfig,
                                 appUpdateManager = container.appUpdateManager,
-                                onVisibilityChanged = { settingsOpen = it }
+                                savedTick = savedTick,
+                                onUpdatePlannedWorkDays = sectionsViewModel::updatePlannedWorkDays,
+                                onUpdateVehicleProfilePartial =
+                                    sectionsViewModel::updateVehicleProfilePartial,
+                                onNavigateToMaintenance = {
+                                    navController.navigate(
+                                        RodaNorteDestination.Maintenance(stacked = true)
+                                    ) { launchSingleTop = true }
+                                },
+                                // Só notificação: o grupo já trocou dentro da
+                                // casca; navegar aqui duplicaria Ajustes.
+                                onNavigateToGroup = { },
+                                onSignOut = sectionsViewModel::signOut,
+                                initialGroup = initialGroup,
+                                // Sem fonte real de última sincronização ainda.
+                                lastSyncAtMillis = null
                             )
+                            }
                         }
 
                         composable<RodaNorteDestination.Profile> {
+                            // Alias do grupo 7: mesmo conteúdo de "Minha
+                            // conta e aplicativo", atalhos para os grupos.
                             ProfileScreen(
                                 uiState = sectionsState,
-                                onNavigateToSettings = { navigateToTopLevel(RodaNorteDestination.Settings) },
-                                onNavigateToMetrics = { navigateToTopLevel(RodaNorteDestination.Metrics) },
+                                onNavigateToSettings = { openSettingsHome() },
                                 onSignOut = sectionsViewModel::signOut,
                                 onNavigateToMural = {
                                     navController.navigate(RodaNorteDestination.Mural) { launchSingleTop = true }
                                 },
-                                onNavigateBack = if (!useRail) {
-                                    { navController.popBackStack() }
-                                } else null
+                                onNavigateBack = { popBackOrHome() },
+                                appUpdateManager = container.appUpdateManager,
+                                lastSyncAtMillis = null,
+                                onNavigateToGroup = { group -> openSettingsGroup(group) }
                             )
                         }
                     }
