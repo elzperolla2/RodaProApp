@@ -52,3 +52,6 @@ painel-servidor/
 
 # APKs compilados localmente (publicar pelo painel, nao versionar)
 releases/
+
+# Prints gerados localmente (teste de captura)
+prints/

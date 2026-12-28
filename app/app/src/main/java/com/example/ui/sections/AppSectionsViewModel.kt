@@ -177,6 +177,22 @@ class AppSectionsViewModel(
     private val _latestDetectedOutcome = MutableStateFlow<DetectedOfferOutcome?>(null)
     private val _feedback = MutableStateFlow<Pair<String, Boolean>?>(null)
 
+    /**
+     * Feedback "Salvo" do autosave (Fases D+E): instante (millis) da última
+     * gravação concluída de configuração/veículo/metas/dias, ou `null` se
+     * nada foi salvo nesta sessão. A tela observa e mostra "✓ Salvo" por
+     * ~2s a cada valor novo; erro continua indo pelo feedback existente.
+     */
+    private val _savedTick = MutableStateFlow<Long?>(null)
+    val savedTick: StateFlow<Long?> = _savedTick
+
+    private fun markSaved() {
+        val now = System.currentTimeMillis()
+        // Monotônico: duas gravações no mesmo milissegundo ainda geram
+        // valor novo para a tela reagir.
+        _savedTick.value = maxOf(now, (_savedTick.value ?: 0L) + 1L)
+    }
+
     private val calendarEngine = PerformanceCalendarEngine(operationsRepository.financialEngine)
     private val heatmapEngine = DriverHeatmapAnalyticsEngine()
     private var cachedFuelings: List<FuelingEntity> = emptyList()
@@ -587,14 +603,19 @@ class AppSectionsViewModel(
             return
         }
         viewModelScope.launch {
-            operationsRepository.updateOverlayRobotConfig { curr ->
+            val result = operationsRepository.updateOverlayRobotConfig { curr ->
                 val planned = curr.plannedWorkDaysPerMonth.coerceIn(1, 31)
                 curr.copy(
                     dailyGoalBrl = goalBrl,
                     monthlyGoalBrl = goalBrl * planned
                 )
             }
-            _feedback.value = "Meta diária e projeção mensal atualizadas." to false
+            if (result is OperationFeedback.Error) {
+                applyFeedback(result)
+            } else {
+                markSaved()
+                _feedback.value = "Meta diária e projeção mensal atualizadas." to false
+            }
         }
     }
 
@@ -609,15 +630,23 @@ class AppSectionsViewModel(
         }
         val clampedDays = plannedWorkDays.coerceIn(1, 31)
         viewModelScope.launch {
-            operationsRepository.updateOverlayRobotConfig { curr ->
+            // Dias pela fonte única: DataStore canônico + espelho Room.
+            val result = operationsRepository.updatePlannedWorkDays(
+                driverId = uiState.value.driver?.id,
+                plannedWorkDays = clampedDays
+            ) { curr ->
                 curr.copy(
                     monthlyGoalBrl = monthlyGoalBrl,
-                    plannedWorkDaysPerMonth = clampedDays,
                     dailyGoalBrl = monthlyGoalBrl / clampedDays.toDouble(),
                     enableGoalCarryover = enableCarryover
                 )
             }
-            _feedback.value = "Meta mensal e diluição automática salvas." to false
+            if (result is OperationFeedback.Error) {
+                applyFeedback(result)
+            } else {
+                markSaved()
+                _feedback.value = "Meta mensal e diluição automática salvas." to false
+            }
         }
     }
 
@@ -634,17 +663,44 @@ class AppSectionsViewModel(
         }
         val clampedDays = plannedWorkDays.coerceIn(1, 31)
         viewModelScope.launch {
-            operationsRepository.updateOverlayRobotConfig { curr ->
+            // Dias pela fonte única: DataStore canônico + espelho Room.
+            val result = operationsRepository.updatePlannedWorkDays(
+                driverId = uiState.value.driver?.id,
+                plannedWorkDays = clampedDays
+            ) { curr ->
                 curr.copy(
                     monthlyGoalBrl = monthlyGoalBrl,
-                    plannedWorkDaysPerMonth = clampedDays,
                     dailyGoalBrl = monthlyGoalBrl / clampedDays.toDouble(),
                     enableGoalCarryover = enableCarryover
                     // Pisos de R$/km e R$/h pertencem à central de Custos e
                     // Avaliação; salvar metas não pode sobrescrevê-los.
                 )
             }
-            _feedback.value = "Metas diária, mensal e de diluição salvas." to false
+            if (result is OperationFeedback.Error) {
+                applyFeedback(result)
+            } else {
+                markSaved()
+                _feedback.value = "Metas diária, mensal e de diluição salvas." to false
+            }
+        }
+    }
+
+    /**
+     * Dias trabalhados no mês (grupos 1 e 3 usam este mesmo método).
+     * Fonte única: grava o DataStore canônico e o espelho Room na mesma
+     * operação; a meta mensal fica e a diária recalcula pelos novos dias.
+     * Autosave: sucesso é silencioso e sinalizado em [savedTick].
+     */
+    fun updatePlannedWorkDays(days: Int) {
+        val clampedDays = days.coerceIn(1, 31)
+        viewModelScope.launch {
+            val result = operationsRepository.updatePlannedWorkDays(
+                driverId = uiState.value.driver?.id,
+                plannedWorkDays = clampedDays
+            ) { curr ->
+                curr.copy(dailyGoalBrl = curr.monthlyGoalBrl / clampedDays.toDouble())
+            }
+            if (result is OperationFeedback.Error) applyFeedback(result) else markSaved()
         }
     }
 
@@ -1106,8 +1162,9 @@ class AppSectionsViewModel(
     fun updateOverlayConfig(transform: (RideEvaluationConfig) -> RideEvaluationConfig) {
         viewModelScope.launch {
             val result = operationsRepository.updateOverlayRobotConfig(transform)
-            // Sucesso é silencioso (salvamento automático); erro aparece.
-            if (result is OperationFeedback.Error) applyFeedback(result)
+            // Sucesso é silencioso (salvamento automático) e sinalizado em
+            // savedTick para o "✓ Salvo"; erro aparece no feedback.
+            if (result is OperationFeedback.Error) applyFeedback(result) else markSaved()
         }
     }
 
@@ -1127,7 +1184,14 @@ class AppSectionsViewModel(
 
     fun setFloatingBotBubbleEnabled(context: Context, enabled: Boolean) {
         viewModelScope.launch {
-            operationsRepository.updateOverlayRobotConfig { it.copy(floatingBotBubbleEnabled = enabled) }
+            val result = operationsRepository.updateOverlayRobotConfig {
+                it.copy(floatingBotBubbleEnabled = enabled)
+            }
+            if (result is OperationFeedback.Error) {
+                applyFeedback(result)
+                return@launch
+            }
+            markSaved()
             RodaNorteOverlayService.syncFloatingBotBubble(context, enabled)
             _feedback.value = if (enabled) {
                 "Bolha flutuante do robô ativada." to false
@@ -1141,13 +1205,18 @@ class AppSectionsViewModel(
         val cleanId = platformId.trim().lowercase()
         val label = PlatformCatalog.forId(cleanId)?.name ?: cleanId
         viewModelScope.launch {
-            operationsRepository.updateOverlayRobotConfig { curr ->
+            val result = operationsRepository.updateOverlayRobotConfig { curr ->
                 val nextMap = curr.platformModeOverrides.toMutableMap().apply {
                     put(cleanId, mode)
                 }
                 curr.copy(platformModeOverrides = nextMap)
             }
-            _feedback.value = "$label definida para modo ${mode.label}." to false
+            if (result is OperationFeedback.Error) {
+                applyFeedback(result)
+            } else {
+                markSaved()
+                _feedback.value = "$label definida para modo ${mode.label}." to false
+            }
         }
     }
 
@@ -1156,12 +1225,17 @@ class AppSectionsViewModel(
         val label = PlatformCatalog.forId(cleanId)?.name ?: cleanId
         viewModelScope.launch {
             var enabledNow = false
-            operationsRepository.updateOverlayRobotConfig { curr ->
+            val result = operationsRepository.updateOverlayRobotConfig { curr ->
                 // Fase C: conjunto vazio antigo significa "todas"; desligar
                 // uma plataforma não pode passar a monitorar só ela.
                 enabledNow = !curr.isPlatformMonitored(cleanId)
                 curr.withPlatformMonitored(cleanId, enabledNow)
             }
+            if (result is OperationFeedback.Error) {
+                applyFeedback(result)
+                return@launch
+            }
+            markSaved()
             _feedback.value = if (enabledNow) {
                 "$label ativado no Semáforo e Robô." to false
             } else {
@@ -1330,41 +1404,68 @@ class AppSectionsViewModel(
         financingMonthly: Double = 0.0,
         insuranceYearly: Double = 0.0,
         ipvaYearly: Double = 0.0,
-        workDaysPerMonth: Int = 26,
+        // null = manter os dias da fonte canônica (configuração), nunca
+        // resetar para o padrão 26 ao salvar o veículo.
+        workDaysPerMonth: Int? = null,
         maintenanceMonthly: Double = 0.0,
         tiresYearly: Double = 0.0,
         monthlyKm: Double = 3000.0
     ) {
         val driverId = uiState.value.driver?.id ?: return
         val existingOdo = uiState.value.vehicleProfile?.currentOdometerKm ?: 0.0
+        val resolvedWorkDays = (workDaysPerMonth
+            ?: uiState.value.overlayRobotConfig.plannedWorkDaysPerMonth).coerceIn(1, 31)
         viewModelScope.launch {
-            applyFeedback(
-                operationsRepository.saveVehicleProfile(
-                    VehicleProfileEntity(
-                        driverId = driverId,
-                        vehicleModel = model.trim(),
-                        plate = plate.trim().uppercase(),
-                        tankCapacityLiters = tankLiters.coerceAtLeast(1.0),
-                        referenceConsumptionKmPerL = referenceConsumption.coerceAtLeast(0.0),
-                        dailyFixedCostBrl = dailyFixedCost.coerceAtLeast(0.0),
-                        maintenanceCostPerKmBrl = maintenancePerKm.coerceAtLeast(0.0),
-                        propulsionType = propulsionType.name,
-                        currentOdometerKm = if (currentOdometerKm > 0.0) currentOdometerKm else existingOdo,
-                        batteryCapacityKwh = batteryCapacityKwh.coerceAtLeast(1.0),
-                        referenceEfficiencyKmPerKwh = referenceEfficiencyKmPerKwh.coerceAtLeast(0.1),
-                        tireCostPerKmBrl = tireCostPerKm.coerceAtLeast(0.0),
-                        depreciationPerKmBrl = depreciationPerKm.coerceAtLeast(0.0),
-                        fuelPricePerLiterBrl = fuelPricePerLiter.coerceAtLeast(0.0),
-                        financingMonthlyBrl = financingMonthly.coerceAtLeast(0.0),
-                        insuranceYearlyBrl = insuranceYearly.coerceAtLeast(0.0),
-                        ipvaYearlyBrl = ipvaYearly.coerceAtLeast(0.0),
-                        workDaysPerMonth = workDaysPerMonth.coerceIn(1, 31),
-                        maintenanceMonthlyBrl = maintenanceMonthly.coerceAtLeast(0.0),
-                        tiresYearlyBrl = tiresYearly.coerceAtLeast(0.0),
-                        monthlyKm = monthlyKm.coerceAtLeast(100.0)
-                    )
+            val result = operationsRepository.saveVehicleProfile(
+                VehicleProfileEntity(
+                    driverId = driverId,
+                    vehicleModel = model.trim(),
+                    plate = plate.trim().uppercase(),
+                    tankCapacityLiters = tankLiters.coerceAtLeast(1.0),
+                    referenceConsumptionKmPerL = referenceConsumption.coerceAtLeast(0.0),
+                    dailyFixedCostBrl = dailyFixedCost.coerceAtLeast(0.0),
+                    maintenanceCostPerKmBrl = maintenancePerKm.coerceAtLeast(0.0),
+                    propulsionType = propulsionType.name,
+                    currentOdometerKm = if (currentOdometerKm > 0.0) currentOdometerKm else existingOdo,
+                    batteryCapacityKwh = batteryCapacityKwh.coerceAtLeast(1.0),
+                    referenceEfficiencyKmPerKwh = referenceEfficiencyKmPerKwh.coerceAtLeast(0.1),
+                    tireCostPerKmBrl = tireCostPerKm.coerceAtLeast(0.0),
+                    depreciationPerKmBrl = depreciationPerKm.coerceAtLeast(0.0),
+                    fuelPricePerLiterBrl = fuelPricePerLiter.coerceAtLeast(0.0),
+                    financingMonthlyBrl = financingMonthly.coerceAtLeast(0.0),
+                    insuranceYearlyBrl = insuranceYearly.coerceAtLeast(0.0),
+                    ipvaYearlyBrl = ipvaYearly.coerceAtLeast(0.0),
+                    workDaysPerMonth = resolvedWorkDays,
+                    maintenanceMonthlyBrl = maintenanceMonthly.coerceAtLeast(0.0),
+                    tiresYearlyBrl = tiresYearly.coerceAtLeast(0.0),
+                    monthlyKm = monthlyKm.coerceAtLeast(100.0)
                 )
             )
+            if (result is OperationFeedback.Error) {
+                applyFeedback(result)
+            } else {
+                markSaved()
+                applyFeedback(result)
+            }
+        }
+    }
+
+    /**
+     * Autosave de um campo do veículo (grupo 1): grava só o que a
+     * transformação mudar sobre o perfil atual, sem zerar vizinhos.
+     * Exemplo: `updateVehicleProfilePartial { it.copy(plate = "ABC1D23") }`.
+     * Para custos agregados, resolva as colunas dentro da transformação com
+     * `VehicleCostPreservation.resolve(perfilAtual, ...)`. Dias trabalhados
+     * não mudam por aqui — use [updatePlannedWorkDays].
+     * Sucesso é silencioso e sinalizado em [savedTick]; erro vai ao feedback.
+     */
+    fun updateVehicleProfilePartial(
+        transform: (VehicleProfileEntity) -> VehicleProfileEntity
+    ) {
+        val driverId = uiState.value.driver?.id ?: return
+        viewModelScope.launch {
+            val result = operationsRepository.updateVehicleProfilePartial(driverId, transform)
+            if (result is OperationFeedback.Error) applyFeedback(result) else markSaved()
         }
     }
 

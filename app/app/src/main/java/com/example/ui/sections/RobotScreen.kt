@@ -83,22 +83,16 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.security.AuthenticatedSession
 import com.example.data.repository.AuthRepository
-import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.PlatformBotMode
 import com.example.domain.rides.PlatformCatalog
-import com.example.domain.rides.PlatformSpec
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RobotCaptureEvent
 import com.example.domain.rides.RobotRuntimeState
 import com.example.data.local.RidePlatform
-import com.example.domain.rides.SemaphoreGrade
 import com.example.service.SystemPermissionsHelper
 import com.example.ui.components.RobotHardLockBanner
-import com.example.ui.components.RodaFormatters
 import com.example.ui.components.RodaNorteCard
 import com.example.ui.components.StatusPill
-import com.example.ui.components.neighborhoodRiskColor
-import com.example.ui.components.platformBadgeColor
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertRed
 import com.example.ui.theme.BorderNavy
@@ -125,7 +119,6 @@ fun RobotScreen(
     robotRuntimeController: com.example.domain.rides.RobotRuntimeController,
     snackbarHostState: SnackbarHostState,
     onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
-    onTogglePlatformMode: (String, PlatformBotMode) -> Unit,
     onToggleFloatingBubble: (Boolean) -> Unit,
     onUnlockRobot: () -> Unit,
     onNavigateToPlatforms: () -> Unit,
@@ -138,55 +131,6 @@ fun RobotScreen(
     val context = LocalContext.current
 
     var robotTab by rememberSaveable { mutableStateOf(0) }
-    var selectedPlatformId by rememberSaveable { mutableStateOf(PlatformCatalog.allSpecs.firstOrNull()?.id.orEmpty()) }
-    var platformFilterEnabled by rememberSaveable { mutableStateOf(false) }
-    var platformMaxKmDraft by rememberSaveable { mutableStateOf("2,0") }
-    var platformMinPerKmDraft by rememberSaveable { mutableStateOf("2,50") }
-    var platformMinProfitDraft by rememberSaveable { mutableStateOf("8,00") }
-    var platformMinGradeDraft by rememberSaveable { mutableStateOf(SemaphoreGrade.BOA) }
-
-    LaunchedEffect(selectedPlatformId, config.platformRobotFilters) {
-        val filter = config.platformRobotFilters[selectedPlatformId]
-        platformFilterEnabled = filter?.enabled ?: false
-        platformMaxKmDraft = "%.1f".format(filter?.maxPickupKm ?: 2.0).replace('.', ',')
-        platformMinPerKmDraft = "%.2f".format(filter?.minPerKmBrl ?: 2.50).replace('.', ',')
-        platformMinProfitDraft = "%.2f".format(filter?.minProfitBrl ?: 8.0).replace('.', ',')
-        platformMinGradeDraft = filter?.minGrade ?: SemaphoreGrade.BOA
-    }
-
-    var blockBadNeighborhoodDraft by remember(config.robotBlockBadNeighborhood) {
-        mutableStateOf(config.robotBlockBadNeighborhood)
-    }
-    var blockUnknownNeighborhoodDraft by remember(config.robotBlockUnknownNeighborhood) {
-        mutableStateOf(config.robotBlockUnknownNeighborhood)
-    }
-    var requireCompleteDataDraft by remember(config.robotRequireCompleteOfferData) {
-        mutableStateOf(config.robotRequireCompleteOfferData)
-    }
-    var robotMinGradeDraft by remember(config.robotMinAcceptGrade) {
-        mutableStateOf(config.robotMinAcceptGrade)
-    }
-    var robotUseCustomFiltersDraft by remember(config.robotUseCustomFilters) {
-        mutableStateOf(config.robotUseCustomFilters)
-    }
-    var robotMinPassengerRatingDraft by remember(config.robotMinPassengerRating) {
-        mutableStateOf("%.2f".format(config.robotMinPassengerRating).replace('.', ','))
-    }
-    var robotMaxPickupKmDraft by remember(config.robotAcceptMaxPickupKm) {
-        mutableStateOf("%.1f".format(config.robotAcceptMaxPickupKm).replace('.', ','))
-    }
-    var robotMaxPickupMinDraft by remember(config.robotAcceptMaxPickupMinutes) {
-        mutableStateOf(config.robotAcceptMaxPickupMinutes.toString())
-    }
-    var robotMinPerKmDraft by remember(config.robotAcceptMinPerKmBrl) {
-        mutableStateOf("%.2f".format(config.robotAcceptMinPerKmBrl).replace('.', ','))
-    }
-    var robotMinPerHourDraft by remember(config.robotAcceptMinPerHourBrl) {
-        mutableStateOf("%.0f".format(config.robotAcceptMinPerHourBrl))
-    }
-    var robotMinProfitDraft by remember(config.robotAcceptMinProfitBrl) {
-        mutableStateOf("%.2f".format(config.robotAcceptMinProfitBrl).replace('.', ','))
-    }
 
     val runtime: com.example.domain.rides.RobotRuntimeState by robotRuntimeController.state.collectAsStateWithLifecycle(
         initialValue = com.example.domain.rides.RobotRuntimeState(),
@@ -209,7 +153,7 @@ fun RobotScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Robô e filtros de corrida",
+                        text = "Robô de aceitação",
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = TextPrimary,
                         maxLines = 1,
@@ -274,8 +218,6 @@ fun RobotScreen(
                     item {
                         PlatformsTabContent(
                             config = config,
-                            onUpdateOverlayConfig = onUpdateOverlayConfig,
-                            onTogglePlatformMode = onTogglePlatformMode,
                             onNavigateToPlatforms = onNavigateToPlatforms
                         )
                     }
@@ -488,8 +430,6 @@ private fun RobotStatusCard(
 @Composable
 private fun PlatformsTabContent(
     config: RideEvaluationConfig,
-    onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
-    onTogglePlatformMode: (String, PlatformBotMode) -> Unit,
     onNavigateToPlatforms: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -510,6 +450,30 @@ private fun PlatformsTabContent(
             )
         }
 
+        // Monitorar e AUTO/MANUAL moram só no grupo 4 de Ajustes; aqui é
+        // só o estado atual, sem segundo editor.
+        OutlinedButton(
+            onClick = onNavigateToPlatforms,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("robot_nav_platforms"),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, BorderNavy)
+        ) {
+            Icon(Icons.Filled.Tune, contentDescription = null, tint = RodaYellow, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                "Gerenciar plataformas em Ajustes → Robô de aceitação",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = RodaYellow, modifier = Modifier.size(20.dp))
+        }
+
         PlatformCatalog.allSpecs.forEach { spec ->
             val monitored = config.isPlatformMonitored(spec.id)
             val mode = PlatformCatalog.effectiveMode(spec, config.platformModeOverrides)
@@ -525,6 +489,7 @@ private fun PlatformsTabContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)
+                    .testTag("platform_monitored_${spec.id}")
             ) {
                 Row(
                     modifier = Modifier
@@ -588,37 +553,22 @@ private fun PlatformsTabContent(
                             )
                         }
                     }
-                    Switch(
-                        checked = monitored,
-                        onCheckedChange = { enabled ->
-                            // Fase C: a chave liga/desliga o monitoramento de
-                            // verdade; AUTO/MANUAL continua no chip ao lado.
-                            onUpdateOverlayConfig { it.withPlatformMonitored(spec.id, enabled) }
-                        },
-                        colors = SwitchDefaults.colors(checkedThumbColor = MidnightBg, checkedTrackColor = if (isAuto) ProfitGreen else RodaYellow),
-                        modifier = Modifier.testTag("platform_monitored_${spec.id}")
-                    )
                     if (monitored) {
-                        FilterChip(
-                            selected = isAuto,
-                            onClick = {
-                                val next = if (isAuto) PlatformBotMode.MANUAL else PlatformBotMode.AUTO
-                                onTogglePlatformMode(spec.id, next)
-                            },
-                            label = {
-                                Text(
-                                    mode.label.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ProfitGreen,
-                                selectedLabelColor = MidnightBg,
-                                containerColor = CardNavy,
-                                labelColor = TextSecondary
-                            ),
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (isAuto) ProfitGreen else CardNavy,
+                            border = BorderStroke(1.dp, if (isAuto) ProfitGreen else BorderNavy),
                             modifier = Modifier.testTag("platform_mode_${spec.id}")
-                        )
+                        ) {
+                            Text(
+                                text = mode.label.uppercase(),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (isAuto) MidnightBg else TextSecondary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -657,7 +607,7 @@ private fun RulesTabContent(
                         maxLines = 1
                     )
                     Text(
-                        "Corridas curtas (Robô 1) e corridas longas (Robô 2) — nota, valores, embarque e bloqueios moram só lá, na tela Regras de aceite",
+                        "Corridas curtas (Robô 1) e corridas longas (Robô 2) — nota, valores, embarque e bloqueios moram só em Ajustes → Robô de aceitação",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextMuted
                     )
@@ -668,7 +618,7 @@ private fun RulesTabContent(
         }
 
         Text(
-            text = "Nesta aba não se muda regra nenhuma: ela só leva para a tela certa. Cada configuração mora em um lugar só.",
+            text = "Nesta aba não se muda regra nenhuma: ela é operação e status. Cada configuração mora em um lugar só, no grupo Robô de aceitação.",
             style = MaterialTheme.typography.bodySmall,
             color = TextMuted,
             modifier = Modifier.padding(top = 8.dp)
@@ -785,14 +735,24 @@ private fun LogTabContent(
                 }
             }
 
-            OutlinedButton(
-                onClick = onNavigateToLog,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, BorderNavy)
-            ) {
-                Text("Ver Log completo", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = RodaYellow)
-            }
+        }
+
+        OutlinedButton(
+            onClick = onNavigateToLog,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 44.dp)
+                .testTag("robot_nav_log"),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, BorderNavy)
+        ) {
+            Text(
+                "Log completo em Ajustes → Robô de aceitação",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = RodaYellow,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

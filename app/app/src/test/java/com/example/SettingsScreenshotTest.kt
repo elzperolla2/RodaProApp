@@ -1,0 +1,190 @@
+package com.example
+
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.test.core.app.ApplicationProvider
+import com.example.ui.sections.FinanceCalendarScreen
+import com.example.ui.sections.MaintenanceScreen
+import com.example.ui.sections.SettingsGroup
+import com.example.ui.sections.SettingsScreen
+import com.example.ui.theme.RodaNorteTheme
+import java.io.File
+import java.io.FileOutputStream
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Captura prints reais das telas de Ajustes (7 grupos das Fases D+E),
+ * Manutenção e Financeiro/calendário sem emulador, usando os gráficos
+ * nativos do Robolectric. Trazido da branch prints/configuracoes e
+ * adaptado às telas novas.
+ * Saída: pasta definida por -Dprints.dir ou ../../prints (raiz do repo).
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
+class SettingsScreenshotTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private val outDir: File = File(
+        System.getProperty("prints.dir")
+            ?: File(System.getProperty("user.dir"), "../../prints").canonicalPath
+    ).apply { mkdirs() }
+
+    private fun capture(name: String) {
+        composeRule.mainClock.advanceTimeBy(500)
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        val view = composeRule.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(
+            view.width.coerceAtLeast(1), view.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888
+        )
+        view.draw(android.graphics.Canvas(bitmap))
+        FileOutputStream(File(outDir, "$name.png")).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        println("PRINT $name ${bitmap.width}x${bitmap.height}")
+    }
+
+    private fun scrollDown(times: Int = 2) {
+        repeat(times) {
+            composeRule.onRoot().performTouchInput {
+                swipe(
+                    start = center.copy(y = center.y + 600f),
+                    end = center.copy(y = center.y - 600f),
+                    durationMillis = 300
+                )
+            }
+            composeRule.mainClock.advanceTimeBy(1000)
+        }
+    }
+
+    @Test
+    fun captureSettingsGroupsMaintenanceAndFinance() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val updateManager = SettingsTestFixtures.updateManager(context)
+        val uiState = SettingsTestFixtures.uiState()
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            RodaNorteTheme {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF0B1021))
+                ) {
+                    SettingsScreen(
+                        uiState = uiState,
+                        snackbarHostState = remember { SnackbarHostState() },
+                        onUpdateOverlayConfig = {},
+                        onUpsertNeighborhoodRule = { _, _, _, _ -> },
+                        onDeleteNeighborhoodRule = {},
+                        onSaveVehicleProfile = { _, _, _, _, _, _ -> },
+                        onClearFeedback = {},
+                        appUpdateManager = updateManager,
+                        onNavigateToMaintenance = {}
+                    )
+                }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(500)
+
+        capture("depois-01-ajustes-inicial")
+
+        val groups = listOf(
+            SettingsGroup.CAR to "depois-02-grupo1-meu-carro-e-custos",
+            SettingsGroup.EVALUATION to "depois-03-grupo2-avaliacao-de-corridas",
+            SettingsGroup.GOALS to "depois-04-grupo3-metas",
+            SettingsGroup.ROBOT to "depois-05-grupo4-robo-de-aceitacao",
+            SettingsGroup.CARD to "depois-06-grupo5-cartao-da-corrida",
+            SettingsGroup.PERMISSIONS to "depois-07-grupo6-permissoes",
+            SettingsGroup.ACCOUNT to "depois-08-grupo7-minha-conta"
+        )
+        for ((group, file) in groups) {
+            composeRule.onNodeWithTag(group.testTag).performClick()
+            composeRule.mainClock.advanceTimeBy(500)
+            capture(file)
+            if (group == SettingsGroup.ROBOT || group == SettingsGroup.CARD) {
+                scrollDown(1)
+                capture("$file-meio")
+                scrollDown(2)
+            } else {
+                scrollDown(2)
+            }
+            capture("$file-rolado")
+            composeRule.onNodeWithTag("settings_detail_back_button").performClick()
+            composeRule.mainClock.advanceTimeBy(500)
+            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+
+    }
+
+    @Test
+    fun captureMaintenance() {
+        val uiState = SettingsTestFixtures.uiState()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            RodaNorteTheme {
+                Box(Modifier.fillMaxSize().background(Color(0xFF0B1021))) {
+                    MaintenanceScreen(
+                        uiState = uiState,
+                        snackbarHostState = remember { SnackbarHostState() },
+                        onAddMaintenanceItem = { _, _, _, _, _ -> },
+                        onRecordMaintenanceService = { _, _, _, _ -> },
+                        onDeleteMaintenanceItem = {},
+                        onLoadSuggestedTemplates = {},
+                        onNavigateToCarGroup = {},
+                        onNavigateBack = {},
+                        onClearFeedback = {}
+                    )
+                }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(500)
+        capture("depois-09-manutencao")
+        scrollDown(2)
+        capture("depois-09-manutencao-rolado")
+    }
+
+    @Test
+    fun captureFinanceCalendar() {
+        val uiState = SettingsTestFixtures.uiState()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            RodaNorteTheme {
+                Box(Modifier.fillMaxSize().background(Color(0xFF0B1021))) {
+                    FinanceCalendarScreen(
+                        uiState = uiState,
+                        snackbarHostState = remember { SnackbarHostState() },
+                        onSelectCalendarDay = {},
+                        onPreviousCalendarMonth = {},
+                        onNextCalendarMonth = {}
+                    )
+                }
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(500)
+        capture("depois-10-financeiro-calendario")
+        scrollDown(2)
+        capture("depois-10-financeiro-calendario-rolado")
+    }
+}

@@ -342,7 +342,7 @@ class HomeViewModel(
                 serverUrl = "",
                 hostLabel = "",
                 latencyMs = null,
-                detailMessage = "Configure a URL HTTPS do seu túnel local em Configurações > Sistema.",
+                detailMessage = "URL do servidor não configurada neste aparelho.",
                 lastCheckedMillis = System.currentTimeMillis()
             )
             return
@@ -490,15 +490,22 @@ class HomeViewModel(
         }
         val clampedDays = plannedWorkDays.coerceIn(1, 31)
         viewModelScope.launch {
-            operationsRepository.updateOverlayRobotConfig { curr ->
+            // Dias pela fonte única: DataStore canônico + espelho Room.
+            val result = operationsRepository.updatePlannedWorkDays(
+                driverId = uiState.value.driver?.id,
+                plannedWorkDays = clampedDays
+            ) { curr ->
                 curr.copy(
                     monthlyGoalBrl = monthlyGoalBrl,
-                    plannedWorkDaysPerMonth = clampedDays,
                     dailyGoalBrl = monthlyGoalBrl / clampedDays.toDouble(),
                     enableGoalCarryover = enableCarryover
                 )
             }
-            _feedback.value = "Metas financeiras e diluição automática salvas." to false
+            if (result is OperationFeedback.Error) {
+                applyFeedback(result)
+            } else {
+                _feedback.value = "Metas financeiras e diluição automática salvas." to false
+            }
         }
     }
 

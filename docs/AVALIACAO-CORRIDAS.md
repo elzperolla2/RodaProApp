@@ -110,7 +110,7 @@ Exemplos verificados em teste:
 
 ## 5. Central de configuração
 
-Configurações → **Custos e Avaliação de Corridas**, em três abas:
+Ajustes (7 grupos, 457) → **Meu carro e custos** e **Avaliação de corridas** (sem abas, autosave):
 
 ### Custos
 - Preço da gasolina ou energia.
@@ -139,11 +139,11 @@ Configurações → **Custos e Avaliação de Corridas**, em três abas:
 - Exibição do lucro (percentual ou líquido).
 - Prévia de classificação.
 - Restaurar critérios e preferências.
-- Salvar alterações.
+- Salvamento automático com validação (sem botão Salvar).
 
 ## 6. Metas do robô (aceite)
 
-Configurações → **Robô & Filtros de Corrida** → **Regras**:
+Ajustes → **Robô de aceitação** (robôs, plataformas, bairros e log no mesmo grupo):
 
 - Perfis: cada robô tem cartão próprio (robots[0] = Corridas Curtas,
   robots[1] = Corridas Longas); tocar no cartão abre o ajuste daquele robô e o

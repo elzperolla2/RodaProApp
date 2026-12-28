@@ -17,7 +17,6 @@ import com.example.domain.rides.ProfitDisplayMode
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RobotConfig
 import com.example.domain.rides.RobotPlatformFilter
-import com.example.domain.rides.SemaphoreGrade
 import com.example.domain.rides.SemaphoreOverlayStyle
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
@@ -63,6 +62,8 @@ class OverlayRobotConfigStore(private val context: Context) {
         val TARGET_PER_KM = doublePreferencesKey("target_per_km")
         val GOOD_PER_KM = doublePreferencesKey("good_per_km")
         val GREAT_PER_KM = doublePreferencesKey("great_per_km")
+        /** Faixa Extraordinária (Fases D+E, chave aditiva; ausente = 3,50). */
+        val EXTRAORDINARY_PER_KM = doublePreferencesKey("extraordinary_per_km")
         val BAD_PER_KM = doublePreferencesKey("bad_per_km")
         val TARGET_PER_HOUR = doublePreferencesKey("target_per_hour")
         val DAILY_GOAL = doublePreferencesKey("daily_goal")
@@ -140,7 +141,9 @@ class OverlayRobotConfigStore(private val context: Context) {
     val configFlow: Flow<RideEvaluationConfig> =
         context.overlayRobotConfigStore.data.map { p -> parsePreferences(p) }
 
-    private fun parsePreferences(p: Preferences): RideEvaluationConfig {
+    // internal (não private) para o teste cobrir leitura de chave ausente
+    // e coerções de leitura sem depender da ordem dos testes no DataStore.
+    internal fun parsePreferences(p: Preferences): RideEvaluationConfig {
         val rawTargetKm = p[Keys.TARGET_PER_KM] ?: 2.20
         val rawGoodKm = p[Keys.GOOD_PER_KM] ?: 2.50
         val rawGreatKm = p[Keys.GREAT_PER_KM] ?: 3.00
@@ -169,7 +172,8 @@ class OverlayRobotConfigStore(private val context: Context) {
             overlayOpacityPercent = (p[Keys.OVERLAY_OPACITY_PERCENT] ?: 94).coerceIn(65, 100),
             overlayPositionXPercent = (p[Keys.OVERLAY_POS_X] ?: 50).coerceIn(0, 100),
             overlayPositionYPercent = (p[Keys.OVERLAY_POS_Y] ?: 14).coerceIn(0, 100),
-            overlayScalePercent = (p[Keys.OVERLAY_SCALE_PERCENT] ?: 100).coerceIn(40, 110),
+            // Tamanho mínimo real do cartão é 60%: valor salvo 40-59 lê 60.
+            overlayScalePercent = (p[Keys.OVERLAY_SCALE_PERCENT] ?: 100).coerceIn(60, 110),
             overlayShowPerKm = p[Keys.OVERLAY_SHOW_PER_KM] ?: true,
             overlayShowPerHour = p[Keys.OVERLAY_SHOW_PER_HOUR] ?: true,
             overlayShowProfit = p[Keys.OVERLAY_SHOW_PROFIT] ?: true,
@@ -196,6 +200,8 @@ class OverlayRobotConfigStore(private val context: Context) {
             targetPerKmBrl = targetKm,
             goodPerKmBrl = goodKm,
             greatPerKmBrl = greatKm,
+            extraordinaryPerKmBrl = (p[Keys.EXTRAORDINARY_PER_KM] ?: 3.50)
+                .coerceIn(greatKm.coerceAtMost(50.0), 50.0),
             badPerKmBrl = p[Keys.BAD_PER_KM] ?: 1.30,
             targetPerHourBrl = p[Keys.TARGET_PER_HOUR] ?: 40.0,
             dailyGoalBrl = p[Keys.DAILY_GOAL] ?: 200.0,
@@ -348,7 +354,7 @@ class OverlayRobotConfigStore(private val context: Context) {
             putChanged(p, Keys.OVERLAY_OPACITY_PERCENT, next.overlayOpacityPercent.coerceIn(65, 100))
             putChanged(p, Keys.OVERLAY_POS_X, next.overlayPositionXPercent.coerceIn(0, 100))
             putChanged(p, Keys.OVERLAY_POS_Y, next.overlayPositionYPercent.coerceIn(0, 100))
-            putChanged(p, Keys.OVERLAY_SCALE_PERCENT, next.overlayScalePercent.coerceIn(40, 110))
+            putChanged(p, Keys.OVERLAY_SCALE_PERCENT, next.overlayScalePercent.coerceIn(60, 110))
             putChanged(p, Keys.OVERLAY_SHOW_PER_KM, next.overlayShowPerKm)
             putChanged(p, Keys.OVERLAY_SHOW_PER_HOUR, next.overlayShowPerHour)
             putChanged(p, Keys.OVERLAY_SHOW_PROFIT, next.overlayShowProfit)
@@ -372,6 +378,11 @@ class OverlayRobotConfigStore(private val context: Context) {
             putChanged(p, Keys.TARGET_PER_KM, safeTargetKm)
             putChanged(p, Keys.GOOD_PER_KM, safeGoodKm)
             putChanged(p, Keys.GREAT_PER_KM, safeGreatKm)
+            putChanged(
+                p,
+                Keys.EXTRAORDINARY_PER_KM,
+                maxOf(next.extraordinaryPerKmBrl, safeGreatKm).coerceIn(safeGreatKm, 50.0)
+            )
             putChanged(p, Keys.BAD_PER_KM, next.badPerKmBrl.coerceIn(0.0, safeTargetKm))
             putChanged(p, Keys.TARGET_PER_HOUR, next.targetPerHourBrl.coerceIn(1.0, 500.0))
             putChanged(p, Keys.DAILY_GOAL, next.dailyGoalBrl)
@@ -389,20 +400,29 @@ class OverlayRobotConfigStore(private val context: Context) {
             putChanged(p, Keys.ROBOTS_JSON, robotConfigAdapter.toJson(next.robots))
             // Mantém campos legados para compatibilidade (usa primeiro robô habilitado)
             val firstRobot = next.robots.firstOrNull { it.enabled } ?: next.robots.firstOrNull()
+            // Espelhos legados: uma escrita por chave, cada uma com um único
+            // dono. Antes robot_min_per_hour e min_profit_per_ride eram
+            // escritos duas vezes e a segunda escrita vencia em silêncio
+            // (min_profit_per_ride é do grupo 2; o lucro mínimo do robô mora
+            // em robots_json). Os valores finais gravados não mudam.
             putChanged(p, Keys.ROBOT_MIN_PER_KM, safeTargetKm)
-            putChanged(p, Keys.ROBOT_MIN_PER_HOUR, next.targetPerHourBrl.coerceIn(1.0, 500.0))
+            putChanged(p, Keys.ROBOT_MIN_PER_HOUR, firstRobot?.minPerHourBrl ?: 40.0)
             putChanged(p, Keys.ROBOT_MIN_FARE, firstRobot?.minFareBrl ?: 10.0)
             putChanged(p, Keys.ROBOT_MAX_PICKUP_KM, firstRobot?.maxPickupKm ?: 3.0)
-            // Salvando minPerHourBrl e minProfitBrl dos robôs para compatibilidade com código legado
-            putChanged(p, Keys.ROBOT_MIN_PER_HOUR, firstRobot?.minPerHourBrl ?: 40.0)
-            putChanged(p, Keys.MIN_PROFIT_PER_RIDE, firstRobot?.minProfitBrl ?: 5.0)
             putChanged(p, Keys.ROBOT_USE_CUSTOM_FILTERS, firstRobot?.useCustomFilters ?: false)
             putChanged(p, Keys.ROBOT_ACCEPT_MAX_PICKUP_KM, firstRobot?.customMaxPickupKm ?: 2.0)
             putChanged(p, Keys.ROBOT_ACCEPT_MAX_PICKUP_MINUTES, firstRobot?.customMaxPickupMinutes ?: 8)
             putChanged(p, Keys.ROBOT_ACCEPT_MIN_PER_KM, firstRobot?.customMinPerKmBrl ?: 2.50)
             putChanged(p, Keys.ROBOT_ACCEPT_MIN_PER_HOUR, firstRobot?.customMinPerHourBrl ?: 45.0)
             putChanged(p, Keys.ROBOT_ACCEPT_MIN_PROFIT, firstRobot?.customMinProfitBrl ?: 8.0)
-            putChanged(p, Keys.ROBOT_MIN_ACCEPT_GRADE, SemaphoreGrade.BOA.name)
+            // Espelho legado da nota mínima: grava a do primeiro robô quando
+            // há trava; sem trava (null) não apaga nem força BOA — o valor
+            // antigo fica como está. A leitura atual não usa esta chave nem
+            // a migra para o robô (o BOA gravado à força em toda gravação
+            // antiga não pode virar trava nova sem o motorista pedir).
+            firstRobot?.minAcceptGrade?.let { grade ->
+                putChanged(p, Keys.ROBOT_MIN_ACCEPT_GRADE, grade.name)
+            }
             putChanged(p, Keys.ROBOT_MIN_PASSENGER_RATING, firstRobot?.minPassengerRating ?: 4.50)
             putChanged(p, Keys.ROBOT_BLOCK_UNKNOWN_NEIGHBORHOOD, firstRobot?.blockUnknownNeighborhood ?: false)
             putChanged(p, Keys.ROBOT_REQUIRE_COMPLETE_DATA, firstRobot?.requireCompleteOfferData ?: true)

@@ -72,7 +72,6 @@ import com.example.domain.financial.HeatmapPeriodFilter
 import com.example.ui.components.AiDriverInsightsCard
 import com.example.ui.components.AnimatedHourlyEarningsCurveCard
 import com.example.ui.components.AnimatedWeeklyBarsCard
-import com.example.ui.components.EditMonthlyAndDailyGoalDialog
 import com.example.ui.components.GoalProgressDashboardCard
 import com.example.ui.components.InteractiveDriverThermometerCard
 import com.example.ui.components.RodaFormatters
@@ -93,9 +92,10 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
+// A Agenda/calendário mora só no Financeiro (estrutura única); aqui
+// ficam Geral, Mapa e Análises, com caminho direto para o Financeiro.
 private enum class MetricsMainSubTab(val label: String) {
     GERAL("Geral"),
-    CALENDARIO("Agenda"),
     MAPA_CALOR("Mapa"),
     ANALISES("Análises")
 }
@@ -105,29 +105,24 @@ fun MetricsScreen(
     uiState: SectionsUiState,
     onSelectPeriod: (MetricsPeriod) -> Unit,
     onToggleRealMode: (Boolean) -> Unit,
-    onUpdateDailyGoal: (Double) -> Unit,
-    onUpdateMonthlyGoalConfig: (Double, Int, Boolean) -> Unit = { _, _, _ -> },
-    onSelectCalendarDay: (Int) -> Unit = {},
-    onPreviousCalendarMonth: () -> Unit = {},
-    onNextCalendarMonth: () -> Unit = {},
-    onPreviousCalendarDay: () -> Unit = {},
-    onNextCalendarDay: () -> Unit = {},
-    onSelectYesterday: () -> Unit = {},
-    onSelectToday: () -> Unit = {},
+    // Editar meta é atalho para o grupo 3 de Ajustes (editor único).
+    onEditGoal: () -> Unit = {},
     onSelectHeatmapPeriod: (HeatmapPeriodFilter) -> Unit = {},
     onSelectHeatmapMetricMode: (HeatmapMetricMode) -> Unit = {},
     onGenerateAiInsights: () -> Unit = {},
     onDiscoverMapsHotspots: () -> Unit = {},
     onOpenFinanceCalendar: (() -> Unit)? = null,
-    onOpenJourneyClick: (() -> Unit)? = null,
-    onCorrectJourneyOdometer: (Long, Double, Double) -> Unit = { _, _, _ -> }
+    onOpenJourneyClick: (() -> Unit)? = null
 ) {
     val metrics = uiState.periodMetrics
     val config = uiState.overlayRobotConfig
     val monthly = uiState.monthlyAnalytics
     val isEv = uiState.vehicleIndicators.propulsionType == VehiclePropulsionType.ELECTRIC
-    var showEditGoalDialog by remember { mutableStateOf(false) }
-    var selectedMainTab by rememberSaveable { mutableStateOf(MetricsMainSubTab.GERAL) }
+    // Nome salvo (não o enum) para uma sub-aba removida em versão antiga
+    // não quebrar a restauração: cai em Geral.
+    var selectedMainTabName by rememberSaveable { mutableStateOf(MetricsMainSubTab.GERAL.name) }
+    val selectedMainTab = MetricsMainSubTab.entries
+        .firstOrNull { it.name == selectedMainTabName } ?: MetricsMainSubTab.GERAL
 
     val activeTotalBrl = if (uiState.showRealMetricsMode) {
         metrics?.realNetProfitBrl ?: 0.0
@@ -233,7 +228,7 @@ fun MetricsScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
-                                .clickable { selectedMainTab = tab }
+                                .clickable { selectedMainTabName = tab.name }
                                 .testTag("metrics_subtab_${tab.name.lowercase()}"),
                             shape = RoundedCornerShape(10.dp),
                             color = tabColor
@@ -279,6 +274,23 @@ fun MetricsScreen(
                 ) {
                     when (activeTab) {
                         MetricsMainSubTab.GERAL -> {
+                            if (onOpenFinanceCalendar != null) {
+                                OutlinedButton(
+                                    onClick = onOpenFinanceCalendar,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("metrics_open_dedicated_calendar_button"),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, RodaYellow.copy(alpha = 0.6f))
+                                ) {
+                                    Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = RodaYellow, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Abrir Financeiro (agenda, gastos e metas)", color = RodaYellow, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = RodaYellow, modifier = Modifier.size(16.dp))
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -392,7 +404,7 @@ fun MetricsScreen(
                                     analytics = monthly,
                                     isRealMode = uiState.showRealMetricsMode,
                                     defaultExpandedDetails = false,
-                                    onEditGoalClick = { showEditGoalDialog = true }
+                                    onEditGoalClick = onEditGoal
                                 )
                             }
 
@@ -405,51 +417,6 @@ fun MetricsScreen(
                                 comparisonDeltaPct = uiState.comparisonDeltaPct,
                                 periodLabel = uiState.selectedPeriod.label
                             )
-                        }
-
-                        MetricsMainSubTab.CALENDARIO -> {
-                            if (onOpenFinanceCalendar != null) {
-                                OutlinedButton(
-                                    onClick = onOpenFinanceCalendar,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("metrics_open_dedicated_calendar_button"),
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.dp, RodaYellow.copy(alpha = 0.6f))
-                                ) {
-                                    Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = RodaYellow, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Abrir aba completa Financeiro", color = RodaYellow)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, tint = RodaYellow, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                            val report = uiState.calendarReport
-                            if (report != null) {
-                                PerformanceCalendarSection(
-                                    report = report,
-                                    selectedDayOfMonth = uiState.selectedCalendarDay,
-                                    monthOffset = uiState.calendarMonthOffset,
-                                    isRealMode = uiState.showRealMetricsMode,
-                                    onSelectDay = onSelectCalendarDay,
-                                    onPreviousMonth = onPreviousCalendarMonth,
-                                    onNextMonth = onNextCalendarMonth,
-                                    onPreviousDay = onPreviousCalendarDay,
-                                    onNextDay = onNextCalendarDay,
-                                    onSelectYesterday = onSelectYesterday,
-                                    onSelectToday = onSelectToday,
-                                    onCorrectJourneyOdometer = onCorrectJourneyOdometer
-                                )
-                            } else {
-                                RodaNorteCard(modifier = Modifier.testTag("metrics_calendar_section")) {
-                                    Text(
-                                        text = "Carregando calendário de desempenho...",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = TextMuted
-                                    )
-                                }
-                            }
                         }
 
                         MetricsMainSubTab.MAPA_CALOR -> {
@@ -554,18 +521,6 @@ fun MetricsScreen(
         }
     }
 
-    if (showEditGoalDialog) {
-        EditMonthlyAndDailyGoalDialog(
-            currentMonthlyGoal = config.monthlyGoalBrl,
-            currentPlannedWorkDays = config.plannedWorkDaysPerMonth,
-            currentCarryoverEnabled = config.enableGoalCarryover,
-            onConfirm = { monthlyGoal, plannedDays, carryover ->
-                showEditGoalDialog = false
-                onUpdateMonthlyGoalConfig(monthlyGoal, plannedDays, carryover)
-            },
-            onDismiss = { showEditGoalDialog = false }
-        )
-    }
 }
 
 @Composable
