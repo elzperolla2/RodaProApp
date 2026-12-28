@@ -6,4 +6,10 @@ plugins {
   alias(libs.plugins.secrets) apply false
   alias(libs.plugins.google.services) apply false
   alias(libs.plugins.kotlin.serialization) apply false
+  alias(libs.plugins.kover) apply false
+  alias(libs.plugins.spotless) apply false
+  alias(libs.plugins.versions) apply false
+  alias(libs.plugins.roborazzi) apply false
+  alias(libs.plugins.android.test) apply false
+  alias(libs.plugins.androidx.baselineprofile) apply false
 }

@@ -1,0 +1,32 @@
+# Gitleaks — config pronta do RodaNorte (Grupo C, 2026-12-28)
+# Aplicar apos a tela Corridas: copiar para a raiz do repo como .gitleaks.toml
+# Uso: gitleaks git --pre-commit --staged --redact   (hook)
+#      gitleaks git --redact .                       (historico inteiro, manual)
+#      gitleaks dir --redact .                       (pasta atual, manual)
+# NUNCA rode sem --redact em relatorio/log compartilhado.
+
+title = "RodaNorte gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Artefatos gerados, dependencias e placeholders obvios — nao sao segredo real"
+paths = [
+  '''(^|/)node_modules/''',
+  '''(^|/)\.gradle/''',
+  '''(^|/)build/''',
+  '''(^|/)prints/''',
+  '''(^|/)releases/.*\.(apk|aab)$''',
+  # google-services.json contem a API key publica do Firebase (identifica o
+  # projeto, nao autentica). O Gitleaks marca como generic-api-key.
+  # Se um dia entrar chave de servidor nesse arquivo, remover esta linha.
+  '''(^|/)google-services\.json$''',
+]
+regexes = [
+  '''(?i)(exemplo|example|placeholder|troque-me|changeme|seu-token-aqui|xxxx+)''',
+]
+# Commits conhecidos e ja tratados entram aqui (fingerprint em .gitleaksignore),
+# nunca afrouxando regra global. Gerar baseline:
+#   gitleaks git --redact --report-format json --report-path baseline.json .
+#   gitleaks git --redact --baseline-path baseline.json .

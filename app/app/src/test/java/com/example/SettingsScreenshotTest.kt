@@ -23,6 +23,7 @@ import com.example.core.update.AppReleaseInfo
 import com.example.core.update.AppUpdateStatus
 import com.example.ui.sections.SettingsScreen
 import com.example.ui.theme.RodaNorteTheme
+import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import java.io.FileOutputStream
 import org.junit.Rule
@@ -65,6 +66,20 @@ class SettingsScreenshotTest {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
         println("PRINT $name ${bitmap.width}x${bitmap.height}")
+        // Regressão visual (Roborazzi): só grava/confere baseline quando a
+        // tarefa recordRoborazzi*/verifyRoborazzi* liga roborazzi.test.*;
+        // na suíte normal é no-op.
+        val roborazziActive = listOf(
+            "roborazzi.test.record",
+            "roborazzi.test.verify",
+            "roborazzi.test.compare"
+        ).any { System.getProperty(it) == "true" }
+        if (roborazziActive) {
+            // Caminho explícito (working dir do teste = módulo app):
+            // baselines versionadas em src/test/screenshots.
+            bitmap.captureRoboImage(File("src/test/screenshots/$name.png"))
+            println("ROBORAZZI $name")
+        }
     }
 
     private fun scrollDown(times: Int = 2) {

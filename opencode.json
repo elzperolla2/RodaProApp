@@ -1,5 +1,17 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "plugin": [
+    "cc-safety-net@2.12.5",
+    "envsitter-guard@0.1.1",
+    [
+      "@plannotator/opencode@0.29.58",
+      {
+        "workflow": "plan-agent",
+        "planningAgents": ["plan"]
+      }
+    ],
+    "@tarquinen/opencode-dcp@3.2.2"
+  ],
   "mcp": {
     "servers": {
       "git": {

@@ -24,4 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "RodaNorte"
 
-include(":app")
+include(":app", ":baselineprofile")

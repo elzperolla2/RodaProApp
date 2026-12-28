@@ -1,0 +1,63 @@
+# Semgrep CE — regras locais do RodaNorte (Grupo C, 2026-12-28)
+# Modo 100% local, sem login, sem registry, sem telemetria:
+#   SEMGREP_SEND_METRICS=off SEMGREP_ENABLE_VERSION_CHECK=0 \
+#     semgrep scan --metrics off --config semgrep-rodanorte.yml app/app/src painel/server painel/src
+# NUNCA use --config auto / p/... aqui: baixa regra do registry e liga metrica.
+# Regras proprias de proposito: as oficiais tem licenca propria (uso interno)
+# e o motor CE e LGPL-2.1; regra local nao tem esse problema.
+rules:
+  - id: rodanorte-kotlin-segredo-hardcoded
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Possivel segredo hardcoded em Kotlin. Segredo vai para local.properties /
+      variavel de ambiente / painel, nunca para o codigo do app.
+    patterns:
+      - pattern-either:
+          - pattern: val $VAR = $VAL
+          - pattern: var $VAR = $VAL
+          - pattern: const val $VAR = $VAL
+      - metavariable-regex:
+          metavariable: $VAR
+          regex: (?i).*(password|passwd|secret|token|api_?key|private_?key).*
+      - metavariable-regex:
+          metavariable: $VAL
+          regex: ^"[A-Za-z0-9_\-./+=]{12,}"$
+
+  - id: rodanorte-kotlin-log-sensivel
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      Log com nome sensivel (token/senha/chave). Log de producao vaza para
+      logcat e para relatorio de erro; remova ou mascare.
+    patterns:
+      - pattern-either:
+          - pattern: Log.$M($TAG, $MSG)
+          - pattern: println($MSG)
+      - metavariable-regex:
+          metavariable: $MSG
+          regex: (?i).*(token|password|senha|secret|api_?key).*
+
+  - id: rodanorte-http-sem-tls
+    languages: [kotlin, javascript, typescript]
+    severity: WARNING
+    message: >-
+      URL http:// sem TLS (fora localhost). App e painel falam com a API por
+      HTTPS; http puro expoe token Ed25519 na rede do motorista.
+    pattern-regex: 'http://(?!localhost|127\.0\.0\.1|10\.0\.2\.2)[A-Za-z0-9.\-]+'
+
+  - id: rodanorte-js-eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: eval() no painel — execucao de codigo arbitrario, proibido.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+
+  - id: rodanorte-js-innerhtml
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      innerHTML com dado dinamico no painel = risco de XSS. Use textContent
+      ou o escape do framework.
+    pattern: $EL.innerHTML = $VAL

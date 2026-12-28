@@ -1,0 +1,36 @@
+# Lefthook — RodaNorte (Grupo C, aplicado em 2026-12-28 apos a tela Corridas)
+# Instalacao local (uma vez por clone/maquina, grava em .git/hooks):
+#   ~/workspace/tools/lefthook/lefthook install
+# Desinstalar: ~/workspace/tools/lefthook/lefthook uninstall
+# Acompanha .gitleaks.toml e semgrep-rodanorte.yml na raiz do repo.
+# Desligar pontualmente: LEFTHOOK=0 git commit ...   (usar com consciencia)
+# Caminhos abaixo sao da VM (~/workspace/tools). No Windows do Eliezer,
+# trocar pelos binarios de la ou rodar so o gitleaks; o yml e o mesmo.
+
+pre-commit:
+  parallel: true
+  commands:
+    gitleaks:
+      # So o que esta staged, sempre com --redact: segredo nunca vai pro log.
+      run: ~/workspace/tools/gitleaks/gitleaks git --pre-commit --staged --redact --no-banner
+    ktlint:
+      # ADVISORY (nao bloqueia) por enquanto: o codigo existente tem muitas
+      # violacoes pre-existentes (amostra 2026-12-28: 167 num unico .kt), entao
+      # bloquear agora travaria todo commit que toca .kt/.kts antigo. Depois do
+      # commit de formatacao (plano Spotless do Grupo C), remover o "|| echo"
+      # para o ktlint voltar a bloquear.
+      glob: "*.{kt,kts}"
+      run: '~/workspace/tools/jdk17/bin/java -jar ~/workspace/tools/ktlint/ktlint-2.0.0.jar --relative {staged_files} || echo "ktlint advisory - violacoes acima NAO bloquearam este commit"'
+    semgrep-local:
+      glob: "*.{kt,js,ts,tsx}"
+      env:
+        SEMGREP_SEND_METRICS: "off"
+        SEMGREP_ENABLE_VERSION_CHECK: "0"
+      run: ~/workspace/tools/semgrep/venv/bin/semgrep scan --metrics off --error --quiet --config semgrep-rodanorte.yml {staged_files}
+
+# Detekt fica fora do pre-commit de proposito: e lento para cada commit.
+# Rodar manual / pre-push quando a equipe quiser:
+# pre-push:
+#   commands:
+#     detekt:
+#       run: ~/workspace/tools/jdk17/bin/java -jar ~/workspace/tools/detekt/detekt-cli-1.23.8-all.jar --input app/app/src/main/java

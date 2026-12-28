@@ -33,6 +33,7 @@ import com.example.domain.rides.SmartRideAdvisor
 import com.example.ui.sections.RidesScreen
 import com.example.ui.sections.SectionsUiState
 import com.example.ui.theme.RodaNorteTheme
+import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -68,6 +69,24 @@ class RidesScreenshotTest {
             ?: File(System.getProperty("user.dir"), "../../prints").canonicalPath
     ).apply { mkdirs() }
 
+    // Regressão visual (Roborazzi): só grava/confere baseline quando a
+    // tarefa record/verify do Roborazzi liga as propriedades
+    // roborazzi.test; na suíte normal é no-op. Baseline é sempre a tela
+    // aprovada (prefixo "depois"), independente de RIDES_PRINTS_PREFIX.
+    private fun captureRoborazziBaseline(name: String, bitmap: Bitmap) {
+        val roborazziActive = listOf(
+            "roborazzi.test.record",
+            "roborazzi.test.verify",
+            "roborazzi.test.compare"
+        ).any { System.getProperty(it) == "true" }
+        if (roborazziActive) {
+            // Caminho explícito (working dir do teste = módulo app):
+            // baselines versionadas em src/test/screenshots.
+            bitmap.captureRoboImage(File("src/test/screenshots/corridas-$name.png"))
+            println("ROBORAZZI corridas-$name")
+        }
+    }
+
     private fun capture(name: String) {
         composeRule.mainClock.advanceTimeBy(500)
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
@@ -80,6 +99,7 @@ class RidesScreenshotTest {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
         println("PRINT $prefix-corridas-$name ${bitmap.width}x${bitmap.height}")
+        captureRoborazziBaseline(name, bitmap)
     }
 
     private fun captureSheet(name: String) {
@@ -119,6 +139,7 @@ class RidesScreenshotTest {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
         println("PRINT $prefix-corridas-$name ${bitmap.width}x${bitmap.height} (sheet)")
+        captureRoborazziBaseline(name, bitmap)
     }
 
     private fun setRidesContent(state: SectionsUiState, fontScale: Float = 1f) {
