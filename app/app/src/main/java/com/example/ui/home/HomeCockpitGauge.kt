@@ -273,7 +273,7 @@ internal fun HomeCockpitGaugeColumn(
                         minFontSizeSp = 11f,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Text(
+                    AutoShrinkText(
                         text = "Lucro/km",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = if (compactGauge) 9.5.sp else 10.5.sp,
@@ -281,7 +281,9 @@ internal fun HomeCockpitGaugeColumn(
                             letterSpacing = 0.sp
                         ),
                         color = GaugeCyan,
-                        maxLines = 1
+                        textAlign = TextAlign.Center,
+                        minFontSizeSp = 8f,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -305,7 +307,8 @@ internal fun HomeCockpitPillsRow(
     sparklineValues: List<Double>,
     pulse: State<Float>,
     reducedMotion: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dense: Boolean = false
 ) {
     val ritmo = cockpitRitmo(profitPerKmBrl, targetPerKmBrl)
     val description = buildString {
@@ -322,11 +325,12 @@ internal fun HomeCockpitPillsRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RitmoPill(ritmo = ritmo, pulse = pulse, modifier = Modifier.weight(1f))
+        RitmoPill(ritmo = ritmo, pulse = pulse, dense = dense, modifier = Modifier.weight(1f))
         SparklinePill(
             values = sparklineValues,
             perHourBrl = perHourBrl,
             reducedMotion = reducedMotion,
+            dense = dense,
             modifier = Modifier.weight(1f)
         )
     }
@@ -477,7 +481,8 @@ private fun CockpitGaugeCanvas(
 private fun RitmoPill(
     ritmo: CockpitRitmo,
     pulse: State<Float>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dense: Boolean = false
 ) {
     val accent = when (ritmo) {
         CockpitRitmo.ALTO, CockpitRitmo.BOM -> ProfitGreen
@@ -487,7 +492,7 @@ private fun RitmoPill(
     }
     Row(
         modifier = modifier
-            .height(32.dp)
+            .height(if (dense) 26.dp else 32.dp)
             .background(MidnightBg.copy(alpha = 0.55f), RoundedCornerShape(50))
             .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(50))
             .padding(horizontal = 10.dp),
@@ -538,7 +543,8 @@ private fun SparklinePill(
     values: List<Double>,
     perHourBrl: Double?,
     reducedMotion: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dense: Boolean = false
 ) {
     val points = remember(values) { cockpitSparklineNormalized(values) }
     // Reveal da linha em 600ms via PathMeasure só na primeira vez:
@@ -558,7 +564,7 @@ private fun SparklinePill(
 
     Row(
         modifier = modifier
-            .height(32.dp)
+            .height(if (dense) 26.dp else 32.dp)
             .background(MidnightBg.copy(alpha = 0.55f), RoundedCornerShape(50))
             .border(1.dp, BorderNavy, RoundedCornerShape(50))
             .padding(horizontal = 10.dp),

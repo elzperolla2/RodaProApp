@@ -277,10 +277,17 @@ class ReformulacaoScreenshotTest {
 
     private fun scrollDown(times: Int = 2) {
         repeat(times) {
-            composeRule.onRoot().performTouchInput {
+            // Mira a área rolável da Início quando ela existe: swipe na
+            // raiz pode começar sobre o rodapé fixo (360dp) e não rolar.
+            val target = runCatching {
+                composeRule.onNodeWithTag("home_scroll")
+                    .fetchSemanticsNode()
+                composeRule.onNodeWithTag("home_scroll")
+            }.getOrNull() ?: composeRule.onRoot()
+            target.performTouchInput {
                 swipe(
-                    start = center.copy(y = center.y + 600f),
-                    end = center.copy(y = center.y - 600f),
+                    start = center.copy(y = center.y + 500f),
+                    end = center.copy(y = center.y - 500f),
                     durationMillis = 300
                 )
             }
@@ -581,6 +588,106 @@ class ReformulacaoScreenshotTest {
     fun captureDepois462Inicio360Fonte130() {
         setHomeEscalaRealContent(fontScale = 1.3f)
         capture("inicio-360dp-fonte130")
+    }
+
+    // ---------- 1d. Compactação 463: Início sem rolar na escala real ----------
+    //
+    // Rodar com REFORMULACAO_PRINTS_PREFIX=depois-463. A medição imprime
+    // MEDIDA463 com alturas reais (dp) de cada zona/bloco e o estouro:
+    // deslocamento máximo de rolagem = quanto o conteúdo passa da altura
+    // útil do meio. Sem rolagem possível, o deslocamento é 0 e o último
+    // bloco (Manutenção/Financeiro) já nasce inteiro acima do rodapé.
+
+    private fun boundsDp(tag: String): FloatArray? = runCatching {
+        val b = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        // xhdpi: 2px por dp.
+        floatArrayOf(b.top / 2f, b.bottom / 2f, b.height / 2f)
+    }.getOrNull()
+
+    private fun medirInicio463(rotulo: String) {
+        fun fmt(tag: String): String {
+            val b = boundsDp(tag)
+            return if (b == null) "$tag=ausente"
+            else "$tag[topo=%.1f fim=%.1f alt=%.1f]".format(b[0], b[1], b[2])
+        }
+        val turnoAntes = runCatching {
+            composeRule.onNodeWithText("Turno & Odômetro")
+                .fetchSemanticsNode().boundsInRoot.top / 2f
+        }.getOrNull()
+        println(
+            "MEDIDA463 $rotulo repouso: " + listOf(
+                "home_header", "robot_hard_lock_banner", "home_scroll",
+                "home_financial_panel", "home_journey_card",
+                "home_quick_actions_row", "home_weather_mini_card",
+                "home_maintenance_card", "home_pause_resume_button"
+            ).joinToString(" ") { fmt(it) }
+        )
+        scrollDown(6)
+        val turnoDepois = runCatching {
+            composeRule.onNodeWithText("Turno & Odômetro")
+                .fetchSemanticsNode().boundsInRoot.top / 2f
+        }.getOrNull()
+        val estouro = if (turnoAntes != null && turnoDepois != null) {
+            turnoAntes - turnoDepois
+        } else {
+            -1f
+        }
+        println(
+            "MEDIDA463 $rotulo rolado: estouroDp=%.1f ".format(estouro) +
+                listOf(
+                    "home_journey_card", "home_quick_actions_row",
+                    "home_weather_mini_card", "home_maintenance_card",
+                    "home_finance_card", "home_pause_resume_button"
+                ).joinToString(" ") { fmt(it) }
+        )
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun medir463InicioSemBanner() {
+        setHomeEscalaRealContent(fontScale = EscalaRealS23.FONT_SCALE)
+        medirInicio463("sem-banner")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun medir463InicioComBanner() {
+        setHomeEscalaRealContent(
+            fontScale = EscalaRealS23.FONT_SCALE, hardLocked = true
+        )
+        medirInicio463("com-banner")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureDepois463InicioTopoEProvaSemRolagem() {
+        setHomeEscalaRealContent(fontScale = EscalaRealS23.FONT_SCALE)
+        capture("inicio-topo")
+        // Prova de não-rolagem: tentar rolar não pode mover nada; o
+        // print após a tentativa tem que ser idêntico ao do topo
+        // (salvo o relógio do turno, que anda 1s por swipe simulado).
+        scrollDown(4)
+        capture("inicio-apos-tentar-rolar")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureDepois463InicioHardLock() {
+        setHomeEscalaRealContent(
+            fontScale = EscalaRealS23.FONT_SCALE, hardLocked = true
+        )
+        capture("inicio-hardlock")
+        scrollDown(4)
+        capture("inicio-hardlock-apos-tentar-rolar")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w360dp-h772dp-xhdpi")
+    fun captureDepois463Inicio360Fonte130() {
+        setHomeEscalaRealContent(fontScale = 1.3f)
+        capture("inicio-360dp-fonte130")
+        scrollDown(4)
+        capture("inicio-360dp-fonte130-rolado-fim")
     }
 
     @Test

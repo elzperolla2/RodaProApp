@@ -117,13 +117,14 @@ internal fun HomeHeader(
     unreadNotifications: Int,
     pulse: State<Float>,
     compact: Boolean = false,
+    dense: Boolean = false,
     onSettingsClick: () -> Unit,
     onNotificationsClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(if (dense) 48.dp else 54.dp)
             .testTag("home_header"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -132,7 +133,7 @@ internal fun HomeHeader(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            RodaNorteTowersEmblem(size = if (compact) 38.dp else 40.dp)
+            RodaNorteTowersEmblem(size = if (dense || compact) 38.dp else 40.dp)
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 // Saudação de 18sp sempre em 1 linha: nome longo encolhe a
@@ -273,6 +274,7 @@ internal fun HeroTodayPanelCard(
     pulse: State<Float>,
     reducedMotion: Boolean,
     compact: Boolean,
+    dense: Boolean = false,
     onOpenMetrics: () -> Unit,
     onEditGoalClick: () -> Unit,
     onCostPerKmClick: () -> Unit = {}
@@ -359,8 +361,17 @@ internal fun HeroTodayPanelCard(
                 .background(
                     Brush.linearGradient(colors = listOf(CockpitGradientStart, CardNavy))
                 )
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)
+                .padding(
+                    horizontal = 14.dp,
+                    vertical = if (dense) 8.dp else 12.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(
+                when {
+                    dense -> 6.dp
+                    compact -> 8.dp
+                    else -> 10.dp
+                }
+            )
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -397,7 +408,7 @@ internal fun HeroTodayPanelCard(
                 // título e sem espremer contra a borda do card.
                 Box(
                     modifier = Modifier
-                        .height(48.dp)
+                        .height(if (dense) 34.dp else 48.dp)
                         .clip(RoundedCornerShape(50))
                         .clickable { onCostPerKmClick() }
                         .semantics {
@@ -416,7 +427,7 @@ internal fun HeroTodayPanelCard(
                         label = "Custo/km",
                         value = costPerKm?.let { RodaFormatters.brl(it) } ?: "--",
                         accent = RodaYellow,
-                        modifier = Modifier.height(32.dp)
+                        pillHeight = if (dense) 26.dp else 32.dp
                     )
                 }
             }
@@ -429,7 +440,9 @@ internal fun HeroTodayPanelCard(
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(
+                        if (dense) 2.dp else 5.dp
+                    )
                 ) {
                     // Rótulo inteiro sempre em 1 linha: tracking curto e
                     // auto-shrink da fonte, nunca reticências.
@@ -455,7 +468,7 @@ internal fun HeroTodayPanelCard(
                         // fixo da mono que afastava ",69". Tracking
                         // levemente negativo; teto de 32sp.
                         val fitSp = (maxWidth.value / (valueText.length * 0.56f) / fontScale)
-                            .coerceIn(19f, 32f)
+                            .coerceIn(19f, if (dense) 23f else 32f)
                         Text(
                             text = valueText,
                             style = MetricHeroNumberStyle.copy(
@@ -503,7 +516,8 @@ internal fun HeroTodayPanelCard(
                         label = "Por corrida",
                         value = avgPerRide?.let { RodaFormatters.brl(it) } ?: "--",
                         accent = ProfitGreen,
-                        modifier = Modifier.fillMaxWidth().height(32.dp)
+                        pillHeight = if (dense) 26.dp else 32.dp,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
 
@@ -511,7 +525,12 @@ internal fun HeroTodayPanelCard(
                     profitPerKmBrl = profitPerKmToday,
                     pulse = pulse,
                     reducedMotion = reducedMotion,
-                    maxGaugeDiameter = if (compact) 124.dp else 156.dp,
+                    maxGaugeDiameter = when {
+                        dense && compact -> 112.dp
+                        dense -> 120.dp
+                        compact -> 124.dp
+                        else -> 156.dp
+                    },
                     modifier = Modifier.weight(1.05f)
                 )
             }
@@ -524,7 +543,8 @@ internal fun HeroTodayPanelCard(
                 perHourBrl = perHourToday,
                 sparklineValues = sparklineValues,
                 pulse = pulse,
-                reducedMotion = reducedMotion
+                reducedMotion = reducedMotion,
+                dense = dense
             )
 
             // 4 mini-cards EXATAMENTE gêmeos: mesma altura (60dp), rótulo
@@ -556,6 +576,7 @@ internal fun HeroTodayPanelCard(
                         value = miniValues[0],
                         valueFontSp = valueFontSp,
                         accent = TextPrimary,
+                        cardHeight = if (dense) 44.dp else 60.dp,
                         modifier = Modifier.weight(1f)
                     )
                     CockpitMiniCard(
@@ -564,6 +585,7 @@ internal fun HeroTodayPanelCard(
                         value = miniValues[1],
                         valueFontSp = valueFontSp,
                         accent = SkyAccent,
+                        cardHeight = if (dense) 44.dp else 60.dp,
                         modifier = Modifier.weight(1f)
                     )
                     CockpitMiniCard(
@@ -572,6 +594,7 @@ internal fun HeroTodayPanelCard(
                         value = miniValues[2],
                         valueFontSp = valueFontSp,
                         accent = ProfitGreen,
+                        cardHeight = if (dense) 44.dp else 60.dp,
                         modifier = Modifier.weight(1f)
                     )
                     CockpitMiniCard(
@@ -580,6 +603,7 @@ internal fun HeroTodayPanelCard(
                         value = miniValues[3],
                         valueFontSp = valueFontSp,
                         accent = ProfitGreen,
+                        cardHeight = if (dense) 44.dp else 60.dp,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -591,6 +615,7 @@ internal fun HeroTodayPanelCard(
                 goalPct = goalPct,
                 progress = animatedGoalProgress,
                 instantProgress = rawProgress,
+                dense = dense,
                 onEditGoalClick = onEditGoalClick,
                 onOpenMetrics = onOpenMetrics
             )
@@ -605,11 +630,12 @@ private fun CockpitInlinePill(
     value: String,
     accent: Color,
     modifier: Modifier = Modifier,
-    fillText: Boolean = true
+    fillText: Boolean = true,
+    pillHeight: androidx.compose.ui.unit.Dp = 32.dp
 ) {
     Row(
         modifier = modifier
-            .height(32.dp)
+            .height(pillHeight)
             .background(MidnightBg.copy(alpha = 0.55f), RoundedCornerShape(50))
             .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(50))
             .padding(horizontal = 8.dp),
@@ -654,16 +680,17 @@ private fun CockpitMiniCard(
     value: String,
     valueFontSp: Float,
     accent: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cardHeight: androidx.compose.ui.unit.Dp = 60.dp
 ) {
     Column(
         modifier = modifier
-            .height(60.dp)
+            .height(cardHeight)
             .clip(RoundedCornerShape(12.dp))
             .background(MidnightBg.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
             .border(1.dp, BorderNavy.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
             .semantics(mergeDescendants = true) { contentDescription = spokenLabel }
-            .padding(horizontal = 4.dp, vertical = 8.dp),
+            .padding(horizontal = 4.dp, vertical = if (cardHeight < 60.dp) 4.dp else 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -686,7 +713,7 @@ private fun CockpitMiniCard(
             style = MaterialTheme.typography.titleSmall.copy(
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = valueFontSp.sp,
-                lineHeight = 17.sp,
+                lineHeight = if (cardHeight < 60.dp) 15.sp else 17.sp,
                 letterSpacing = 0.sp,
                 fontFeatureSettings = "tnum"
             ),
@@ -711,6 +738,7 @@ private fun CockpitGoalStrip(
     goalPct: Int,
     progress: State<Float>,
     instantProgress: Float,
+    dense: Boolean = false,
     onEditGoalClick: () -> Unit,
     onOpenMetrics: () -> Unit
 ) {
@@ -732,8 +760,14 @@ private fun CockpitGoalStrip(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(
+                        start = 12.dp, end = 12.dp,
+                        top = if (dense) 7.dp else 10.dp,
+                        bottom = if (dense) 5.dp else 4.dp
+                    ),
+                verticalArrangement = Arrangement.spacedBy(
+                    if (dense) 3.dp else 6.dp
+                )
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(end = 54.dp),
@@ -835,7 +869,7 @@ private fun CockpitGoalStrip(
                     )
                     Box(
                         modifier = Modifier
-                            .height(48.dp)
+                            .height(if (dense) 28.dp else 48.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { onOpenMetrics() }
                             .semantics {
@@ -866,7 +900,7 @@ private fun CockpitGoalStrip(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .height(48.dp)
+                    .height(if (dense) 36.dp else 48.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { onEditGoalClick() }
                     .semantics {
@@ -898,6 +932,7 @@ private fun CockpitGoalStrip(
 internal fun HomeWeatherMiniCard(
     radarState: RadarUiState,
     compact: Boolean,
+    dense: Boolean = false,
     onOpenRadar: () -> Unit
 ) {
     val weather = radarState.weather
@@ -906,7 +941,13 @@ internal fun HomeWeatherMiniCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (compact) 56.dp else 64.dp)
+            .height(
+                when {
+                    dense -> 50.dp
+                    compact -> 56.dp
+                    else -> 64.dp
+                }
+            )
             .clip(RoundedCornerShape(16.dp))
             .clickable { onOpenRadar() }
             .semantics {
@@ -928,7 +969,7 @@ internal fun HomeWeatherMiniCard(
         Row(
             modifier = Modifier
                 .background(Brush.linearGradient(listOf(WeatherGradientStart, CardNavy)))
-                .padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 10.dp),
+                .padding(horizontal = 14.dp, vertical = if (dense) 4.dp else if (compact) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -936,7 +977,7 @@ internal fun HomeWeatherMiniCard(
                 QuickActionIconBadge(
                     icon = weatherMiniIcon(weather.currentCondition),
                     tint = weatherMiniTint(weather.currentCondition),
-                    size = if (compact) 36.dp else 44.dp
+                    size = if (dense || compact) 36.dp else 44.dp
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
@@ -1010,7 +1051,7 @@ internal fun HomeWeatherMiniCard(
                 QuickActionIconBadge(
                     icon = Icons.Filled.Thunderstorm,
                     tint = SkyAccent,
-                    size = if (compact) 36.dp else 44.dp
+                    size = if (dense || compact) 36.dp else 44.dp
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -1066,12 +1107,19 @@ internal fun HomeWeatherMiniCard(
 internal fun QuickActionsStrip(
     todayExpensesTotalBrl: Double,
     compact: Boolean = false,
+    dense: Boolean = false,
     onExpenseClick: () -> Unit,
     onRidesClick: () -> Unit,
     onMetricsClick: () -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(if (compact) 52.dp else 56.dp).testTag("home_quick_actions_row"),
+        modifier = Modifier.fillMaxWidth().height(
+            when {
+                dense -> 50.dp
+                compact -> 52.dp
+                else -> 56.dp
+            }
+        ).testTag("home_quick_actions_row"),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         HomeQuickActionTile(

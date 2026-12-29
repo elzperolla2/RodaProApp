@@ -427,7 +427,17 @@ fun HomeScreen(
         // Escala real do S23 (384dp, fonte 1,15) é o caso NORMAL; o
         // compacto entra só na fonte 1,3 ou na largura de 360dp.
         val compact = fontScale > 1.15f || maxWidth < 370.dp
-        val blockGap = if (compact) 8.dp else 12.dp
+        // Modo DENSO por altura (463): pedido do Eliezer de não precisar
+        // rolar a Início. Medido na escala real: conteúdo da 462 =
+        // 857,5dp contra 597dp de viewport do meio (estouro de 260,5dp
+        // sem banner). No denso, paddings/gaps/alturas encolhem e duas
+        // linhas se fundem (timer+KM do Turno; tiles Manutenção/
+        // Financeiro horizontais) até o conteúdo caber inteiro sem
+        // rolar; a rolagem vira só rede de segurança (banner, fonte
+        // maior, tela menor). Telefones altos o bastante para o visual
+        // espaçoso da 462 (>= 900dp úteis) mantêm a 462 intacta.
+        val dense = maxHeight < 900.dp
+        val blockGap = if (dense || compact) 8.dp else 12.dp
 
         Column(
             modifier = Modifier
@@ -438,7 +448,7 @@ fun HomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = if (dense) 4.dp else 8.dp),
                 verticalArrangement = Arrangement.spacedBy(blockGap)
             ) {
                 HomeHeader(
@@ -451,6 +461,7 @@ fun HomeScreen(
                     unreadNotifications = uiState.unreadNotificationsCount,
                     pulse = pulse,
                     compact = compact,
+                    dense = dense,
                     onSettingsClick = onNavigateToSettings,
                     // Sino abre o Mural direto (destino único de avisos).
                     onNotificationsClick = {
@@ -513,7 +524,7 @@ fun HomeScreen(
                     start = 16.dp,
                     end = 16.dp,
                     top = blockGap,
-                    bottom = 12.dp
+                    bottom = if (dense) 8.dp else 12.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(blockGap)
             ) {
@@ -524,6 +535,7 @@ fun HomeScreen(
                         pulse = pulse,
                         reducedMotion = reducedMotion,
                         compact = compact,
+                        dense = dense,
                         onOpenMetrics = onNavigateToMetrics,
                         onEditGoalClick = onNavigateToGoals,
                         onCostPerKmClick = onNavigateToCarCosts
@@ -540,6 +552,7 @@ fun HomeScreen(
                         isLocationProviderEnabled = isLocationProviderEnabled,
                         liveGpsTelemetry = uiState.liveGpsTelemetry,
                         compact = compact,
+                        dense = dense,
                         onRequestGpsPermission = ::requestLocationPermissionsSafely,
                         onOpenLocationSettings = {
                             SystemPermissionsHelper.openLocationSettings(context)
@@ -552,6 +565,7 @@ fun HomeScreen(
                     QuickActionsStrip(
                         todayExpensesTotalBrl = uiState.todayExpenses.sumOf { it.amountBrl },
                         compact = compact,
+                        dense = dense,
                         onExpenseClick = { showExpenseDialog = true },
                         onRidesClick = onNavigateToRides,
                         onMetricsClick = onNavigateToMetrics
@@ -562,6 +576,7 @@ fun HomeScreen(
                     HomeWeatherMiniCard(
                         radarState = radarState,
                         compact = compact,
+                        dense = dense,
                         onOpenRadar = onNavigateToRadar
                     )
                 }
@@ -575,6 +590,7 @@ fun HomeScreen(
                         latestFuelingIsElectric =
                             uiState.latestFueling?.isElectricCharge == true,
                         compact = compact,
+                        dense = dense,
                         onOpenMaintenance = onNavigateToMaintenance,
                         onOpenFinance = onNavigateToFinance,
                         onOpenFuelingHistory = { showFuelingHistorySheet = true }
@@ -608,9 +624,14 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0xFF0B1220))
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
+                    .padding(
+                        start = 16.dp, end = 16.dp,
+                        top = if (dense) 6.dp else 8.dp,
+                        bottom = if (dense) 6.dp else 8.dp
+                    )
             ) {
                 JourneyBottomBar(
+                    dense = dense,
                     status = uiState.journeyStatus,
                     onStartClick = { showStartJourneyDialog = true },
                     onHistoryClick = { showJourneyHistorySheet = true },
@@ -770,6 +791,7 @@ fun HomeScreen(
 @Composable
 fun JourneyBottomBar(
     status: JourneyStatus,
+    dense: Boolean = false,
     onStartClick: () -> Unit,
     onHistoryClick: () -> Unit,
     onPauseClick: () -> Unit,
@@ -777,8 +799,9 @@ fun JourneyBottomBar(
     onFinishClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val barHeight = if (dense) 48.dp else 52.dp
     Row(
-        modifier = modifier.fillMaxWidth().height(52.dp),
+        modifier = modifier.fillMaxWidth().height(barHeight),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -789,7 +812,7 @@ fun JourneyBottomBar(
                     onClick = if (isActive) onPauseClick else onResumeClick,
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
+                        .height(barHeight)
                         .testTag("home_pause_resume_button"),
                     shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp),
@@ -826,7 +849,7 @@ fun JourneyBottomBar(
                     onClick = onFinishClick,
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
+                        .height(barHeight)
                         .testTag("home_finish_button"),
                     shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp),
@@ -857,7 +880,7 @@ fun JourneyBottomBar(
                     onClick = onStartClick,
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
+                        .height(barHeight)
                         .testTag("journey_start_button"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -884,7 +907,7 @@ fun JourneyBottomBar(
                 ) {
                     IconButton(
                         onClick = onHistoryClick,
-                        modifier = Modifier.size(52.dp).testTag("journey_history_button")
+                        modifier = Modifier.size(barHeight).testTag("journey_history_button")
                     ) {
                         Icon(
                             Icons.Filled.History,
@@ -993,6 +1016,7 @@ private fun HomeMaintenanceFinanceRow(
     latestFuelingLabel: String?,
     latestFuelingIsElectric: Boolean,
     compact: Boolean,
+    dense: Boolean = false,
     onOpenMaintenance: () -> Unit,
     onOpenFinance: () -> Unit,
     onOpenFuelingHistory: () -> Unit
@@ -1015,15 +1039,37 @@ private fun HomeMaintenanceFinanceRow(
         else -> "Óleo, pneus e revisões"
     }
     val showSubtitles = !compact && latestFuelingLabel == null
+    // No denso o tile é horizontal e estreito: subtítulo curto que
+    // nunca corta ("Faltam 1.460,0 km"); o texto completo continua na
+    // semântica do tile e na tela de Manutenção.
+    val maintenanceSubtitleShown = if (!dense) {
+        maintenanceSubtitle
+    } else {
+        when {
+            maintenanceSummary.overdueCount > 0 ->
+                "${maintenanceSummary.overdueCount} vencida(s)"
+            maintenanceSummary.warningCount > 0 ->
+                "${maintenanceSummary.warningCount} próxima(s)"
+            nextItem != null ->
+                "Faltam ${RodaFormatters.km(nextItem.kmRemaining.coerceAtLeast(0.0))}"
+            else -> "Óleo, pneus e revisões"
+        }
+    }
 
     Row(
-        modifier = Modifier.fillMaxWidth().height(if (compact) 68.dp else 72.dp),
+        modifier = Modifier.fillMaxWidth().height(
+            when {
+                dense -> 52.dp
+                compact -> 68.dp
+                else -> 72.dp
+            }
+        ),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         HomeShortcutTile(
             icon = Icons.Filled.Build,
             title = "Manutenção",
-            subtitle = if (showSubtitles) maintenanceSubtitle else null,
+            subtitle = if (showSubtitles) maintenanceSubtitleShown else null,
             subtitleColor = if (alertCount > 0) AlertAmber else TextMuted,
             tint = RodaYellow,
             borderColor = when {
@@ -1035,6 +1081,7 @@ private fun HomeMaintenanceFinanceRow(
             badgeColor = if (maintenanceSummary.overdueCount > 0) AlertRed else AlertAmber,
             contentDescription = "Abrir Manutenção. $maintenanceSubtitle",
             onClick = onOpenMaintenance,
+            dense = dense,
             modifier = Modifier.weight(1f).testTag("home_maintenance_card")
         )
         HomeShortcutTile(
@@ -1048,6 +1095,7 @@ private fun HomeMaintenanceFinanceRow(
             badgeColor = AlertAmber,
             contentDescription = "Abrir Financeiro. Agenda, gastos e metas",
             onClick = onOpenFinance,
+            dense = dense,
             modifier = Modifier.weight(1f).testTag("home_finance_card")
         )
         if (latestFuelingLabel != null) {
@@ -1072,6 +1120,7 @@ private fun HomeMaintenanceFinanceRow(
                 contentDescription =
                     "Último abastecimento: $latestFuelingLabel. Abrir histórico",
                 onClick = onOpenFuelingHistory,
+                dense = dense,
                 modifier = Modifier.weight(1f).testTag("home_latest_fueling_pill")
             )
         }
@@ -1091,7 +1140,8 @@ private fun HomeShortcutTile(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    badgeText: String? = null
+    badgeText: String? = null,
+    dense: Boolean = false
 ) {
     Surface(
         modifier = modifier
@@ -1106,20 +1156,17 @@ private fun HomeShortcutTile(
         color = CardNavy,
         border = BorderStroke(1.dp, borderColor)
     ) {
-        // Ícone sobre o rótulo, centralizado, sem chevron: o título
-        // inteiro ("Manutenção"/"Financeiro"/"Abastecer") cabe até
-        // 360dp; sub-rótulo só nos 2 tiles, senão vira badge.
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
+        // Normal (462): ícone sobre o rótulo, centralizado, sem chevron.
+        // Denso (463): ícone à esquerda e título+subtítulo à direita,
+        // mesmos textos, para o tile cair de 72dp para 56dp sem perder
+        // o subtítulo (ex.: próximo item de manutenção).
+        val iconWithBadge: @Composable () -> Unit = {
             Box(contentAlignment = Alignment.TopEnd) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = tint,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(if (dense) 20.dp else 22.dp)
                 )
                 if (badgeCount > 0) {
                     Surface(
@@ -1142,17 +1189,18 @@ private fun HomeShortcutTile(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(3.dp))
+        }
+        val texts: @Composable (TextAlign) -> Unit = { align ->
             AutoShrinkText(
                 text = title,
                 style = MaterialTheme.typography.titleSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    lineHeight = 16.sp,
+                    fontSize = if (dense) 13.5.sp else 14.sp,
+                    lineHeight = if (dense) 15.sp else 16.sp,
                     letterSpacing = 0.sp
                 ),
                 color = TextPrimary,
-                textAlign = TextAlign.Center,
+                textAlign = align,
                 modifier = Modifier.fillMaxWidth()
             )
             if (subtitle != null) {
@@ -1164,7 +1212,7 @@ private fun HomeShortcutTile(
                         letterSpacing = 0.sp
                     ),
                     color = subtitleColor,
-                    textAlign = TextAlign.Center,
+                    textAlign = align,
                     modifier = Modifier.fillMaxWidth()
                 )
             } else if (badgeText != null) {
@@ -1188,6 +1236,28 @@ private fun HomeShortcutTile(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                     )
                 }
+            }
+        }
+        if (dense) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                iconWithBadge()
+                Column(modifier = Modifier.weight(1f)) {
+                    texts(TextAlign.Start)
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                iconWithBadge()
+                Spacer(modifier = Modifier.height(3.dp))
+                texts(TextAlign.Center)
             }
         }
     }
