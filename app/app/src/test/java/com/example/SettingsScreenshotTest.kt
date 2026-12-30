@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -51,7 +52,7 @@ class SettingsScreenshotTest {
 
     private val outDir: File = File(
         System.getProperty("prints.dir")
-            ?: File(System.getProperty("user.dir"), "../../prints").canonicalPath
+            ?: File(System.getProperty("user.dir"), "build/prints").canonicalPath
     ).apply { mkdirs() }
 
     private fun capture(name: String) {
@@ -136,9 +137,21 @@ class SettingsScreenshotTest {
             SettingsGroup.PERMISSIONS to "depois-07-grupo6-permissoes",
             SettingsGroup.ACCOUNT to "depois-08-grupo7-minha-conta"
         )
+        fun waitForTag(tag: String) {
+            repeat(20) {
+                if (composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) {
+                    return
+                }
+                composeRule.mainClock.advanceTimeBy(100)
+                Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                composeRule.waitForIdle()
+            }
+        }
+
         for ((group, file) in groups) {
+            waitForTag(group.testTag)
             composeRule.onNodeWithTag(group.testTag).performClick()
-            composeRule.mainClock.advanceTimeBy(500)
+            waitForTag("settings_detail_back_button")
             capture(file)
             if (group == SettingsGroup.ROBOT || group == SettingsGroup.CARD) {
                 scrollDown(1)
@@ -149,8 +162,8 @@ class SettingsScreenshotTest {
             }
             capture("$file-rolado")
             composeRule.onNodeWithTag("settings_detail_back_button").performClick()
-            composeRule.mainClock.advanceTimeBy(500)
-            Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            composeRule.mainClock.advanceTimeByFrame()
+            waitForTag("settings_group_list")
         }
 
     }

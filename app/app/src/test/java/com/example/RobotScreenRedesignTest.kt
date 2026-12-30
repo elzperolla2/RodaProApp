@@ -22,9 +22,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import com.example.core.security.DriverProfile
-import com.example.data.local.NeighborhoodRuleEntity
+import com.example.data.local.MapZoneEntity
 import com.example.data.local.RidePlatform
-import com.example.domain.rides.NeighborhoodRisk
+import com.example.domain.rides.MapZoneBlockMode
+import com.example.domain.rides.MapZoneShape
 import com.example.domain.rides.PlatformBotMode
 import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.PlatformSpec
@@ -127,7 +128,7 @@ class RobotScreenRedesignTest {
         // Aba Robôs inteira visível sem rolar: abas + chave geral + botão Novo Robô
         composeRule.onNodeWithTag("robot_tab_robots").assertIsDisplayed()
         composeRule.onNodeWithTag("robot_tab_platforms").assertIsDisplayed()
-        composeRule.onNodeWithTag("robot_tab_neighborhoods").assertIsDisplayed()
+        composeRule.onNodeWithTag("robot_tab_zones").assertIsDisplayed()
         composeRule.onNodeWithTag("robot_tab_log").assertIsDisplayed()
         composeRule.onNodeWithTag("robot_main_switch").assertIsDisplayed()
         composeRule.onNodeWithTag("robot_add_new_button").assertIsDisplayed().performClick()
@@ -168,12 +169,30 @@ class RobotScreenRedesignTest {
     }
 
     @Test
-    fun `compact platforms 1-tap neighborhood classification and log filters work on one screen`() {
+    fun `compact platforms map zones and log filters work on one screen`() {
         var latestConfig by mutableStateOf(RideEvaluationConfig(autoAcceptEnabled = true))
-        var rules by mutableStateOf(
+        var zones by mutableStateOf(
             listOf(
-                NeighborhoodRuleEntity(1L, "Av. Brasil", "av. brasil", NeighborhoodRisk.RUIM.name, "Perigoso"),
-                NeighborhoodRuleEntity(2L, "Nova Brasília", "nova brasilia", NeighborhoodRisk.BOM.name)
+                MapZoneEntity(
+                    id = 1L,
+                    name = "Area Central Restrita",
+                    shapeType = MapZoneShape.SQUARE.name,
+                    blockMode = MapZoneBlockMode.DROPOFF.name,
+                    pointsSerialized = "-10.8800,-61.9500;-10.8800,-61.9400;-10.8900,-61.9400;-10.8900,-61.9500",
+                    centerLat = -10.8850,
+                    centerLon = -61.9450,
+                    enabled = true
+                ),
+                MapZoneEntity(
+                    id = 2L,
+                    name = "Distrito Norte",
+                    shapeType = MapZoneShape.HEXAGON.name,
+                    blockMode = MapZoneBlockMode.BOTH.name,
+                    pointsSerialized = "-10.8600,-61.9500;-10.8600,-61.9400;-10.8700,-61.9400",
+                    centerLat = -10.8650,
+                    centerLon = -61.9450,
+                    enabled = false
+                )
             )
         )
         var lastToggledMode: Pair<String, PlatformBotMode>? = null
@@ -190,20 +209,22 @@ class RobotScreenRedesignTest {
                         onToggleFloatingBubble = {},
                         onUnlockRobot = {},
                         onClearRobotLog = { clearedLog = true },
-                        neighborhoodRules = rules,
+                        mapZones = zones,
                         onTogglePlatformMode = { id, mode ->
                             lastToggledMode = id to mode
                             latestConfig = latestConfig.copy(
                                 platformModeOverrides = latestConfig.platformModeOverrides + (id to mode)
                             )
                         },
-                        onUpsertNeighborhoodRule = { id, name, risk, notes ->
-                            val newId = if (id == 0L) (rules.maxOfOrNull { it.id } ?: 0L) + 1L else id
-                            rules = rules.filterNot { it.id == id } +
-                                NeighborhoodRuleEntity(newId, name, name.lowercase(), risk.name, notes)
+                        onUpsertMapZone = { zone ->
+                            val nextId = if (zone.id == 0L) (zones.maxOfOrNull { it.id } ?: 0L) + 1L else zone.id
+                            zones = zones.filterNot { it.id == zone.id } + zone.copy(id = nextId)
                         },
-                        onDeleteNeighborhoodRule = { id ->
-                            rules = rules.filterNot { it.id == id }
+                        onToggleMapZoneEnabled = { id, enabled ->
+                            zones = zones.map { if (it.id == id) it.copy(enabled = enabled) else it }
+                        },
+                        onDeleteMapZone = { id ->
+                            zones = zones.filterNot { it.id == id }
                         }
                     )
                 }
@@ -226,24 +247,28 @@ class RobotScreenRedesignTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("robot_tab_platform_filter_enabled").assertIsDisplayed()
 
-        // Aba Bairros: classificação em 1 toque direto na linha (Av. Brasil -> Bom) + Novo bairro
-        composeRule.onNodeWithTag("robot_tab_neighborhoods").performClick()
+        // Aba Zonas: listagem, toggle ativo/inativo e abertura do editor interativo no mapa
+        composeRule.onNodeWithTag("robot_tab_zones").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("robot_neighborhood_1_bom").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("robot_tab_zones_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("robot_zone_item_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("robot_zone_toggle_1").performClick()
         composeRule.waitForIdle()
-        assertEquals(NeighborhoodRisk.BOM.name, rules.first { it.id == 1L }.riskLevel)
+        assertFalse(zones.first { it.id == 1L }.enabled)
 
-        composeRule.onNodeWithTag("robot_tab_new_neighborhood").performClick()
+        // Abre editor de mapa de zonas com ferramentas Mover, Quadrado, Hexagono e Livre
+        composeRule.onNodeWithTag("robot_open_map_zones_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("robot_tab_neighborhood_name").performTextInput("Centro")
-        composeRule.onNodeWithTag("robot_tab_neighborhood_risk_ruim").performClick()
-        composeRule.onNodeWithTag("robot_tab_save_neighborhood").performClick()
+        composeRule.onNodeWithTag("map_zone_editor_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("zone_tool_move").assertIsDisplayed()
+        composeRule.onNodeWithTag("zone_tool_square").assertIsDisplayed()
+        composeRule.onNodeWithTag("zone_tool_hexagon").assertIsDisplayed()
+        composeRule.onNodeWithTag("zone_tool_freehand").assertIsDisplayed()
+        composeRule.onNodeWithTag("map_zone_search_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("map_zone_gps_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("map_zone_editor_back").performClick()
         composeRule.waitForIdle()
-        assertTrue(rules.any { it.name == "Centro" && it.riskLevel == NeighborhoodRisk.RUIM.name })
-
-        composeRule.onNodeWithTag("robot_neighborhood_block_bad").performClick()
-        composeRule.waitForIdle()
-        assertFalse(latestConfig.robots.first().blockBadNeighborhood)
+        composeRule.onNodeWithTag("robot_screen").assertIsDisplayed()
 
         // Aba Log: filtros Aceitos/Barrados e limpar no cabeçalho sem rolagem
         composeRule.onNodeWithTag("robot_tab_log").performClick()

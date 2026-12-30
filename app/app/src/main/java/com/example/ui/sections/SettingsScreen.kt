@@ -1,6 +1,7 @@
 package com.example.ui.sections
 
 import android.Manifest
+import android.content.Context
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -63,6 +64,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.update.AppUpdateManager
 import com.example.core.update.AppUpdateStatus
 import com.example.ui.components.RodaNorteCard
+import com.example.core.network.GeoPoint
+import com.example.data.local.MapZoneEntity
 import com.example.data.local.VehicleProfileEntity
 import com.example.data.local.VehiclePropulsionType
 import com.example.domain.rides.NeighborhoodRisk
@@ -111,8 +114,8 @@ fun SettingsScreen(
     uiState: SectionsUiState,
     snackbarHostState: SnackbarHostState,
     onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
-    onUpsertNeighborhoodRule: (Long, String, NeighborhoodRisk, String) -> Unit,
-    onDeleteNeighborhoodRule: (Long) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onUpsertNeighborhoodRule: (Long, String, NeighborhoodRisk, String) -> Unit = { _, _, _, _ -> },
+    @Suppress("UNUSED_PARAMETER") onDeleteNeighborhoodRule: (Long) -> Unit = {},
     onSaveVehicleProfile: (String, String, Double, Double, Double, Double) -> Unit,
     onSaveFullVehicleProfile: (
         String,
@@ -165,7 +168,11 @@ fun SettingsScreen(
     onNavigateToGroup: ((SettingsGroup) -> Unit)? = null,
     onSignOut: (() -> Unit)? = null,
     initialGroup: SettingsGroup? = null,
-    lastSyncAtMillis: Long? = null
+    lastSyncAtMillis: Long? = null,
+    onUpsertMapZone: (MapZoneEntity) -> Unit = {},
+    onToggleMapZoneEnabled: (Long, Boolean) -> Unit = { _, _ -> },
+    onDeleteMapZone: (Long) -> Unit = {},
+    onSearchMapPlaces: suspend (Context, String) -> List<GeoPoint> = { _, _ -> emptyList() }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -179,6 +186,8 @@ fun SettingsScreen(
     }
 
     var selectedGroup by rememberSaveable { mutableStateOf(initialGroup) }
+    var showMapZoneEditor by rememberSaveable { mutableStateOf(false) }
+    var editingMapZoneId by rememberSaveable { mutableStateOf<Long?>(null) }
     LaunchedEffect(initialGroup) {
         selectedGroup = initialGroup
     }
@@ -276,6 +285,22 @@ fun SettingsScreen(
         }
     val effectiveSignOut: () -> Unit = onSignOut ?: onNavigateToProfile
 
+    if (showMapZoneEditor) {
+        MapZoneEditorScreen(
+            zones = uiState.mapZones,
+            driver = uiState.driver,
+            initialEditingZoneId = editingMapZoneId,
+            onUpsertZone = onUpsertMapZone,
+            onDeleteZone = onDeleteMapZone,
+            onSearchPlaces = onSearchMapPlaces,
+            onBack = {
+                showMapZoneEditor = false
+                editingMapZoneId = null
+            }
+        )
+        return
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -314,9 +339,10 @@ fun SettingsScreen(
                     item {
                         val monitoredCount = PlatformCatalog.allSpecs.count { config.isPlatformMonitored(it.id) }
                         val robotLabel = if (config.autoAcceptEnabled) "Robô ativo" else "Modo manual"
+                        val enabledZonesCount = uiState.mapZones.count { it.enabled }
                         SettingsHeroBanner(
                             driverName = uiState.driver?.fullName.orEmpty().ifBlank { "RodaNorte Cockpit" },
-                            activeCountLabel = "$robotLabel • $monitoredCount plataformas • ${uiState.neighborhoodRules.size} bairros"
+                            activeCountLabel = "$robotLabel • $monitoredCount plataformas • $enabledZonesCount zonas no mapa"
                         )
                     }
                     if (availableUpdate != null) {
@@ -416,10 +442,14 @@ fun SettingsScreen(
                             onUpdateOverlayConfig = onUpdateOverlayConfig,
                             onToggleFloatingBubble = onToggleFloatingBubble,
                             onTogglePlatformMode = onTogglePlatformMode,
-                            onUpsertNeighborhoodRule = onUpsertNeighborhoodRule,
-                            onDeleteNeighborhoodRule = onDeleteNeighborhoodRule,
                             onUnlockRobot = onUnlockRobot,
-                            onNavigateToGroup = { openGroup(it) }
+                            onNavigateToGroup = { openGroup(it) },
+                            onOpenMapZones = { zoneId ->
+                                editingMapZoneId = zoneId
+                                showMapZoneEditor = true
+                            },
+                            onToggleMapZoneEnabled = onToggleMapZoneEnabled,
+                            onDeleteMapZone = onDeleteMapZone
                         )
                         SettingsGroup.CARD -> CardSettingsScreen(
                             config = config,
@@ -540,7 +570,7 @@ private fun settingsHomeRows(
             group = SettingsGroup.ROBOT,
             subtitle = if (robotOn) {
                 "$monitoredCount plataformas • " +
-                    "${uiState.neighborhoodRules.size} bairros mapeados"
+                    "${uiState.mapZones.count { it.enabled }} zonas no mapa"
             } else {
                 "Desligado • $monitoredCount plataformas"
             },

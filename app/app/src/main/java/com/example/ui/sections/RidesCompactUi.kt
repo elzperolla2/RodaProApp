@@ -739,49 +739,6 @@ internal fun RideDetailsBottomSheet(
                         address = destination,
                         mapQuery = destinationMapQuery
                     )
-                    HorizontalDivider(color = RidesPalette.Divider)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val riskColor = neighborhoodRiskColor(risk)
-                        Surface(
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(50),
-                            color = riskColor.copy(alpha = 0.15f),
-                            border = BorderStroke(1.dp, riskColor.copy(alpha = 0.35f))
-                        ) {
-                            Text(
-                                text = "Bairro: ${ride.destinationNeighborhood.ifBlank { "Não identificado" }} • ${zoneLabel(risk)}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = riskColor,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        TextButton(
-                            onClick = onClassify,
-                            enabled = ride.destinationNeighborhood.isNotBlank(),
-                            modifier = Modifier
-                                .widthIn(min = 104.dp)
-                                .heightIn(min = 48.dp)
-                        ) {
-                            Text(
-                                text = "Classificar >",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (ride.destinationNeighborhood.isNotBlank()) {
-                                    RidesPalette.Yellow
-                                } else {
-                                    RidesPalette.TextMuted
-                                },
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                    }
                 }
             }
 

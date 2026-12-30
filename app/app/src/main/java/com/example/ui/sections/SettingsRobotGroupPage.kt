@@ -26,8 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.LocationCity
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,7 +60,10 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.core.network.PlatformLogoCache
 import com.example.ui.components.PlatformLogoAvatar
+import com.example.data.local.MapZoneEntity
 import com.example.data.local.NeighborhoodRuleEntity
+import com.example.domain.rides.MapZoneBlockMode
+import com.example.domain.rides.MapZoneShape
 import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.PlatformBotMode
 import com.example.domain.rides.PlatformCatalog
@@ -73,7 +75,6 @@ import com.example.domain.rides.SemaphoreGrade
 import com.example.service.SystemPermissionsSnapshot
 import com.example.ui.components.PlatformMonogramTile
 import com.example.ui.components.RobotHardLockBanner
-import com.example.ui.components.neighborhoodRiskColor
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertRed
 import com.example.ui.theme.BorderNavy
@@ -102,10 +103,13 @@ internal fun SettingsRobotGroupPage(
     onUpdateOverlayConfig: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit,
     onToggleFloatingBubble: (Boolean) -> Unit,
     onTogglePlatformMode: (String, PlatformBotMode) -> Unit,
-    onUpsertNeighborhoodRule: (Long, String, NeighborhoodRisk, String) -> Unit,
-    onDeleteNeighborhoodRule: (Long) -> Unit,
+    @Suppress("UNUSED_PARAMETER") onUpsertNeighborhoodRule: (Long, String, NeighborhoodRisk, String) -> Unit = { _, _, _, _ -> },
+    @Suppress("UNUSED_PARAMETER") onDeleteNeighborhoodRule: (Long) -> Unit = {},
     onUnlockRobot: () -> Unit,
-    onNavigateToGroup: (SettingsGroup) -> Unit
+    onNavigateToGroup: (SettingsGroup) -> Unit,
+    onOpenMapZones: (Long?) -> Unit = {},
+    onToggleMapZoneEnabled: (Long, Boolean) -> Unit = { _, _ -> },
+    onDeleteMapZone: (Long) -> Unit = {}
 ) {
     val config = uiState.overlayRobotConfig
     var showAccessibilityDialog by rememberSaveable { mutableStateOf(false) }
@@ -489,11 +493,12 @@ internal fun SettingsRobotGroupPage(
             onUpdateOverlayConfig = onUpdateOverlayConfig
         )
 
-        // 4.8 Bairros e zonas.
-        NeighborhoodsSection(
-            rules = uiState.neighborhoodRules,
-            onUpsertNeighborhoodRule = onUpsertNeighborhoodRule,
-            onDeleteNeighborhoodRule = onDeleteNeighborhoodRule
+        // 4.8 Zonas de bloqueio no mapa.
+        MapZonesSection(
+            zones = uiState.mapZones,
+            onOpenMapZones = onOpenMapZones,
+            onToggleMapZoneEnabled = onToggleMapZoneEnabled,
+            onDeleteMapZone = onDeleteMapZone
         )
 
         // 4.9 Log do robô (recolhido, com filtro).
@@ -772,379 +777,154 @@ private fun PlatformRuleSection(
     }
 }
 
-/* ==================== BAIRROS E ZONAS ==================== */
-
-private fun normalizeNeighborhoodName(name: String): String =
-    Normalizer.normalize(name.trim().lowercase(), Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "")
+/* ==================== ZONAS DE BLOQUEIO NO MAPA ==================== */
 
 @Composable
-private fun NeighborhoodsSection(
-    rules: List<NeighborhoodRuleEntity>,
-    onUpsertNeighborhoodRule: (Long, String, NeighborhoodRisk, String) -> Unit,
-    onDeleteNeighborhoodRule: (Long) -> Unit
+private fun MapZonesSection(
+    zones: List<MapZoneEntity>,
+    onOpenMapZones: (Long?) -> Unit,
+    onToggleMapZoneEnabled: (Long, Boolean) -> Unit,
+    onDeleteMapZone: (Long) -> Unit
 ) {
-    var search by rememberSaveable { mutableStateOf("") }
-    var formVisible by rememberSaveable { mutableStateOf(false) }
-    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var name by rememberSaveable { mutableStateOf("") }
-    var risk by rememberSaveable { mutableStateOf(NeighborhoodRisk.RUIM) }
-    var note by rememberSaveable { mutableStateOf("") }
-    var formError by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingDelete by remember { mutableStateOf<NeighborhoodRuleEntity?>(null) }
-    var lastDeleted by remember { mutableStateOf<NeighborhoodRuleEntity?>(null) }
-
-    fun openForm(rule: NeighborhoodRuleEntity?) {
-        editingId = rule?.id
-        name = rule?.name.orEmpty()
-        val ruleRisk = rule?.let {
-            runCatching { NeighborhoodRisk.valueOf(it.riskLevel) }.getOrNull()
-        }
-        risk = when (ruleRisk) {
-            null, NeighborhoodRisk.DESCONHECIDO -> NeighborhoodRisk.MEDIO
-            else -> ruleRisk
-        }
-        note = rule?.notes.orEmpty()
-        formError = null
-        formVisible = true
-    }
-
-    val filtered = remember(rules, search) {
-        val query = normalizeNeighborhoodName(search)
-        if (query.isBlank()) {
-            rules
-        } else {
-            rules.filter { normalizeNeighborhoodName(it.name).contains(query) }
-        }
-    }
+    var pendingDelete by remember { mutableStateOf<MapZoneEntity?>(null) }
+    val activeCount = remember(zones) { zones.count { it.enabled } }
 
     SettingsSectionCard(
-        title = "BAIRROS E ZONAS",
-        modifier = Modifier.testTag("settings_neighborhoods_card")
+        title = "ZONAS NO MAPA",
+        modifier = Modifier.testTag("settings_map_zones_card")
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                Icons.Filled.LocationCity,
+                Icons.Filled.Map,
                 contentDescription = null,
-                tint = ProfitGreen
+                tint = AlertRed
             )
             Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "${rules.size} bairro(s) mapeado(s)",
+                    "$activeCount zona(s) ativa(s) de ${zones.size}",
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontWeight = FontWeight.Bold
                     ),
                     color = TextPrimary
                 )
                 Text(
-                    "Classifique os bairros de destino. O robô usa isso para " +
-                        "bloquear; a nota usa para rebaixar destino Ruim.",
+                    "Desenhe áreas no mapa para bloquear embarque, desembarque ou ambos via Google.",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMuted
                 )
             }
-            TextButton(
-                onClick = { openForm(null) },
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("settings_neighborhood_new_button")
-            ) {
-                Icon(
-                    Icons.Filled.Add,
-                    contentDescription = null,
-                    tint = RodaYellow,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text("Novo", color = RodaYellow, fontWeight = FontWeight.Bold)
-            }
         }
 
-        OutlinedTextField(
-            value = search,
-            onValueChange = { search = it },
-            label = { Text("Buscar bairro…") },
-            singleLine = true,
+        Button(
+            onClick = { onOpenMapZones(null) },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = RodaYellow,
+                contentColor = MidnightBg
+            ),
             shape = RoundedCornerShape(12.dp),
-            colors = semaforoFieldColors(),
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("settings_neighborhood_search")
-        )
-
-        if (lastDeleted != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Bairro '${lastDeleted?.name}' excluído.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    onClick = {
-                        lastDeleted?.let { deleted ->
-                            val deletedRisk = runCatching {
-                                NeighborhoodRisk.valueOf(deleted.riskLevel)
-                            }.getOrDefault(NeighborhoodRisk.MEDIO)
-                            onUpsertNeighborhoodRule(
-                                0L,
-                                deleted.name,
-                                deletedRisk,
-                                deleted.notes
-                            )
-                        }
-                        lastDeleted = null
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("Desfazer", color = RodaYellow, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-
-        if (formVisible) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    if (editingId != null) "Classificar bairro" else "Cadastrar novo bairro",
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = TextPrimary
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it.take(60)
-                        formError = null
-                    },
-                    label = { Text("Nome do bairro (ex: Nova Brasília)", maxLines = 1) },
-                    singleLine = true,
-                    isError = formError != null,
-                    supportingText = formError?.let { error ->
-                        { Text(error, color = AlertRed) }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = semaforoFieldColors(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_neighborhood_name_input")
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        NeighborhoodRisk.BOM,
-                        NeighborhoodRisk.MEDIO,
-                        NeighborhoodRisk.RUIM
-                    ).forEach { option ->
-                        val optionColor = neighborhoodRiskColor(option)
-                        FilterChip(
-                            selected = risk == option,
-                            onClick = { risk = option },
-                            label = { Text(option.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = optionColor,
-                                selectedLabelColor = MidnightBg,
-                                containerColor = MidnightBg,
-                                labelColor = TextSecondary
-                            )
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it.take(120) },
-                    label = { Text("Motivo / observação (opcional)") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = semaforoFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(
-                        onClick = {
-                            formVisible = false
-                            editingId = null
-                            formError = null
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 52.dp)
-                    ) {
-                        Text("Cancelar", color = TextMuted)
-                    }
-                    Button(
-                        onClick = {
-                            val cleanName = name.trim()
-                            val duplicate = rules.any { rule ->
-                                rule.id != editingId &&
-                                    normalizeNeighborhoodName(rule.name) ==
-                                    normalizeNeighborhoodName(cleanName)
-                            }
-                            formError = when {
-                                cleanName.isBlank() -> "Dê um nome ao bairro."
-                                duplicate -> "Esse bairro já está na lista."
-                                else -> null
-                            }
-                            if (formError == null) {
-                                onUpsertNeighborhoodRule(
-                                    editingId ?: 0L,
-                                    cleanName,
-                                    risk,
-                                    note.trim()
-                                )
-                                formVisible = false
-                                editingId = null
-                                name = ""
-                                note = ""
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 52.dp)
-                            .testTag("settings_add_neighborhood_button"),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = RodaYellow,
-                            contentColor = MidnightBg
-                        )
-                    ) {
-                        Text(
-                            if (editingId != null) "Salvar bairro" else "Adicionar bairro",
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-
-        if (rules.isEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    Icons.Filled.LocationCity,
-                    contentDescription = null,
-                    tint = TextMuted,
-                    modifier = Modifier.size(40.dp)
-                )
-                Text(
-                    "Nenhum bairro mapeado ainda.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextPrimary
-                )
-                Text(
-                    "Eles entram sozinhos quando o app lê uma oferta, ou " +
-                        "cadastre pelo botão Novo.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextMuted
-                )
-            }
-        } else if (filtered.isEmpty()) {
+                .heightIn(min = 50.dp)
+                .testTag("settings_open_map_zones_button")
+        ) {
+            Icon(Icons.Filled.Map, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
-                "Nenhum bairro com \"$search\".",
+                if (zones.isEmpty()) "Abrir Mapa e Desenhar" else "Abrir Mapa de Zonas",
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+
+        if (zones.isEmpty()) {
+            Text(
+                "Nenhuma zona configurada ainda.",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextMuted
             )
-        }
-        filtered.forEach { rule ->
-            val ruleRisk = runCatching { NeighborhoodRisk.valueOf(rule.riskLevel) }
-                .getOrDefault(NeighborhoodRisk.DESCONHECIDO)
-            val isUnknown = ruleRisk == NeighborhoodRisk.DESCONHECIDO
-            val riskColor = neighborhoodRiskColor(ruleRisk)
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MidnightBg,
-                border = BorderStroke(1.dp, riskColor.copy(alpha = 0.55f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { openForm(rule) }
-            ) {
-                Row(
-                    modifier = Modifier.padding(
-                        start = 12.dp,
-                        top = 6.dp,
-                        bottom = 6.dp,
-                        end = 2.dp
+        } else {
+            zones.forEach { zone ->
+                val mode = runCatching { MapZoneBlockMode.valueOf(zone.blockMode) }
+                    .getOrDefault(MapZoneBlockMode.BOTH)
+                val shape = runCatching { MapZoneShape.valueOf(zone.shapeType) }
+                    .getOrDefault(MapZoneShape.SQUARE)
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MidnightBg,
+                    border = BorderStroke(
+                        1.dp,
+                        if (zone.enabled) AlertRed.copy(alpha = 0.55f) else BorderNavy
                     ),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenMapZones(zone.id) }
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            rule.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = when {
-                                isUnknown -> "Não mapeado • toque para classificar"
-                                rule.notes.isNotBlank() -> "${ruleRisk.label} • ${rule.notes}"
-                                else -> ruleRisk.label
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isUnknown) AlertAmber else riskColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    SettingsBadge(
-                        text = if (isUnknown) "Não mapeado" else ruleRisk.label,
-                        color = if (isUnknown) TextMuted else riskColor
-                    )
-                    IconButton(
-                        onClick = { openForm(rule) },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("settings_edit_neighborhood_${rule.id}")
+                    Row(
+                        modifier = Modifier.padding(
+                            start = 12.dp,
+                            top = 6.dp,
+                            bottom = 6.dp,
+                            end = 2.dp
+                        ),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            Icons.Filled.Edit,
-                            contentDescription = "Classificar bairro ${rule.name}",
-                            tint = RodaYellow
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                zone.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (zone.enabled) TextPrimary else TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${shape.label} • ${mode.label}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (zone.enabled) AlertRed else TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Switch(
+                            checked = zone.enabled,
+                            onCheckedChange = { checked -> onToggleMapZoneEnabled(zone.id, checked) },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MidnightBg,
+                                checkedTrackColor = ProfitGreen
+                            ),
+                            modifier = Modifier.testTag("settings_zone_toggle_${zone.id}")
                         )
-                    }
-                    IconButton(
-                        onClick = { pendingDelete = rule },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("settings_delete_neighborhood_${rule.id}")
-                    ) {
-                        Icon(
-                            Icons.Filled.DeleteOutline,
-                            contentDescription = "Excluir bairro ${rule.name}",
-                            tint = AlertRed
-                        )
+                        IconButton(
+                            onClick = { pendingDelete = zone },
+                            modifier = Modifier.testTag("settings_delete_zone_${zone.id}")
+                        ) {
+                            Icon(
+                                Icons.Filled.DeleteOutline,
+                                contentDescription = "Excluir zona ${zone.name}",
+                                tint = AlertRed
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
-    pendingDelete?.let { rule ->
+    pendingDelete?.let { zone ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             containerColor = NightNavy,
-            title = { Text("Excluir bairro?", color = TextPrimary) },
+            title = { Text("Excluir zona?", color = TextPrimary) },
             text = {
                 Text(
-                    "'${rule.name}' sai da lista e o robô para de bloquear " +
-                        "por ele. Dá para cadastrar de novo depois.",
+                    "'${zone.name}' será removida e deixará de bloquear ofertas.",
                     color = TextSecondary
                 )
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        onDeleteNeighborhoodRule(rule.id)
-                        lastDeleted = rule
-                        if (editingId == rule.id) {
-                            formVisible = false
-                            editingId = null
-                        }
+                        onDeleteMapZone(zone.id)
                         pendingDelete = null
                     },
                     colors = ButtonDefaults.buttonColors(

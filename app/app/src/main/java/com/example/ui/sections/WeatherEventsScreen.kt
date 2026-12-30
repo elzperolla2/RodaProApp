@@ -147,10 +147,10 @@ fun WeatherEventsScreen(
     var selectedFilter by rememberSaveable { mutableStateOf(RadarSubFilter.CLIMA_PRINCIPAL) }
     var showCityDialog by remember { mutableStateOf(false) }
     val currentClockLabel = remember {
-        SimpleDateFormat("HH:mm", Locale("pt", "BR")).format(Date())
+        com.example.core.time.RodaTime.formatTimeOnly(System.currentTimeMillis())
     }
     val currentHourInt = remember {
-        java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        com.example.core.time.RodaTime.hourOfDay(System.currentTimeMillis())
     }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(

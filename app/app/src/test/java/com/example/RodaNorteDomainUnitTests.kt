@@ -761,7 +761,7 @@ class RodaNorteDomainUnitTests {
     }
 
     @Test
-    fun `ride evaluation engine detects bad neighborhood accent-insensitively and blocks auto-accept robot`() {
+    fun `ride evaluation extracts neighborhood labels but blocks auto-accept only via map zone reason`() {
         val parser = RideTextAndRouteParser()
         val engine = RideEvaluationEngine()
         val rules = listOf(
@@ -789,15 +789,13 @@ class RodaNorteDomainUnitTests {
                     minPerKmBrl = 2.0,
                     minPerHourBrl = 45.0,
                     minFareBrl = 10.0,
-                    maxPickupKm = 3.0,
-                    blockBadNeighborhood = true
+                    maxPickupKm = 3.0
                 ),
                 RobotConfig.longRidesDefault().copy(enabled = false)
             )
         )
 
-        // Great pay per km/hr, but destination is "Sao Pedro" (without accent) -> blocked!
-        val badAreaOffer = parser.parseOffer(
+        val offer = parser.parseOffer(
             """
             99Pop
             R$ 24,00
@@ -809,38 +807,34 @@ class RodaNorteDomainUnitTests {
             "com.taxis99.driver"
         )!!
 
-        val badEval = engine.evaluateOffer(
-            offer = badAreaOffer,
+        // Legado de bairro RUIM não limita nota nem bloqueia mais o robô por nome de bairro.
+        val unblockedEval = engine.evaluateOffer(
+            offer = offer,
             config = config,
             fuelCostPerKmBrl = 0.60,
             maintenanceCostPerKmBrl = 0.10,
             dailyFixedCostPerRideBrl = 0.0,
             neighborhoodRules = rules
         )
-        assertEquals(NeighborhoodRisk.BOM, badEval.originNeighborhood.risk)
-        assertEquals(NeighborhoodRisk.RUIM, badEval.destinationNeighborhood.risk)
-        // Bairro RUIM é risco operacional: a nota fica no máximo MÉDIA e o
-        // robô continua barrado.
-        assertEquals(SemaphoreGrade.MEDIA, badEval.semaphoreGrade)
-        assertTrue(badEval.smartAlertMessage?.contains("risco", ignoreCase = true) == true)
-        assertFalse(badEval.autoAcceptApproved)
+        assertEquals(NeighborhoodRisk.BOM, unblockedEval.originNeighborhood.risk)
+        assertEquals(NeighborhoodRisk.RUIM, unblockedEval.destinationNeighborhood.risk)
+        assertEquals(SemaphoreGrade.EXTRAORDINARIA, unblockedEval.semaphoreGrade)
+        assertTrue(unblockedEval.autoAcceptApproved)
 
-        // Good neighborhood + high R$/km & R$/h -> approved by robot!
-        val goodAreaOffer = badAreaOffer.copy(
-            originText = "Rua X - Sao Pedro",
-            destinationText = "Av. Brasil - Nova Brasília"
-        )
-        val goodEval = engine.evaluateOffer(
-            offer = goodAreaOffer,
+        // Bloqueio geográfico por Zona desenhada no mapa impede o robô e propaga motivo.
+        val zoneReason = "Zona bloqueada para desembarque (Setor Industrial)"
+        val zoneBlockedEval = engine.evaluateOffer(
+            offer = offer,
             config = config,
             fuelCostPerKmBrl = 0.60,
             maintenanceCostPerKmBrl = 0.10,
             dailyFixedCostPerRideBrl = 0.0,
-            neighborhoodRules = rules
+            neighborhoodRules = rules,
+            mapZoneBlockReason = zoneReason
         )
-        assertEquals(NeighborhoodRisk.BOM, goodEval.destinationNeighborhood.risk)
-        assertEquals(SemaphoreGrade.EXTRAORDINARIA, goodEval.semaphoreGrade)
-        assertTrue(goodEval.autoAcceptApproved)
+        assertFalse(zoneBlockedEval.autoAcceptApproved)
+        assertEquals("Recusada pelo robô: $zoneReason.", zoneBlockedEval.autoAcceptReason)
+        assertEquals(zoneReason, zoneBlockedEval.smartAlertMessage)
     }
 
     @Test
@@ -1275,7 +1269,7 @@ class RodaNorteDomainUnitTests {
         )
         assertTrue(greatResult.rentabilityScore >= 75)
         assertEquals("Alto", greatResult.returnPotentialLabel)
-        assertEquals("Zona favorável • Retorno alto", greatResult.smartAlertMessage)
+        assertEquals("Retorno alto", greatResult.smartAlertMessage)
 
         val riskyOffer = com.example.domain.rides.ParsedRideOffer(
             platform = RidePlatform.NINE_NINE,
@@ -1296,7 +1290,7 @@ class RodaNorteDomainUnitTests {
         )
         assertTrue(riskyResult.rentabilityScore < 50)
         assertEquals("Baixo", riskyResult.returnPotentialLabel)
-        assertTrue(riskyResult.smartAlertMessage?.contains("risco", ignoreCase = true) == true)
+        assertTrue(riskyResult.smartAlertMessage?.contains("abaixo", ignoreCase = true) == true)
     }
 
     @Test

@@ -403,37 +403,24 @@ object RideMapCacheManager {
         rawQuery: String,
         cityHint: String
     ): GeoPoint? = withContext(Dispatchers.IO) {
+        val lastLoc = readLastKnownLocation(context)
+        val googleResolved = com.example.core.location.GoogleFirstGeocoder.resolveCoordinates(
+            context = context,
+            rawAddress = rawQuery,
+            cityBias = cityHint,
+            focusLat = lastLoc?.lat,
+            focusLon = lastLoc?.lon,
+            allowNetwork = true,
+            timeoutMs = 4200L
+        )
+        if (googleResolved != null) {
+            return@withContext GeoPoint(googleResolved.latitude, googleResolved.longitude)
+        }
         val cleaned = rawQuery.trim()
         val city = cityHint.trim()
         if (cleaned.length < 3 && city.length < 3) return@withContext null
-
-        val cityShort = city.substringBefore("-").trim()
-        val hasCity = cityShort.isNotBlank() && cleaned.contains(cityShort, ignoreCase = true)
-
-        val candidates = buildList {
-            if (cleaned.length >= 3) {
-                add(if (hasCity || city.isBlank()) "$cleaned, Brasil" else "$cleaned, $city, Brasil")
-                val streetOnly = cleaned
-                    .substringBefore(" - ")
-                    .replace(Regex(",?\\s*\\d+\\w*"), "")
-                    .replace(Regex("^R\\.\\s*", RegexOption.IGNORE_CASE), "Rua ")
-                    .replace(Regex("^Av\\.\\s*", RegexOption.IGNORE_CASE), "Avenida ")
-                    .trim()
-                if (streetOnly.length >= 4 && streetOnly != cleaned) {
-                    add(if (city.isBlank()) "$streetOnly, Brasil" else "$streetOnly, $city, Brasil")
-                }
-                val afterDash = cleaned.substringAfter(" - ", "").substringBefore(",").trim()
-                if (afterDash.length >= 3 && city.isNotBlank()) {
-                    add("$afterDash, $city, Brasil")
-                }
-            }
-            if (city.isNotBlank()) {
-                add("$city, Brasil")
-            }
-        }.distinct()
-
-        for (candidate in candidates) {
-            queryNominatim(context, candidate)?.let { return@withContext it }
+        if (city.isNotBlank()) {
+            queryNominatim(context, "$city, Brasil")?.let { return@withContext it }
         }
         null
     }
@@ -733,10 +720,11 @@ object RideMapCacheManager {
         destinationText: String,
         cityHint: String,
         gradeColorArgb: Int,
-        allowNetwork: Boolean = true
+        allowNetwork: Boolean = true,
+        forceRefresh: Boolean = false
     ): RideMapSnapshot? = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
-        if (rideId > 0L) {
+        if (rideId > 0L && !forceRefresh) {
             loadSnapshot(appCtx, rideId)?.let { return@withContext it }
         }
         if (originText.isBlank() && destinationText.isBlank() && cityHint.isBlank()) {
@@ -828,9 +816,11 @@ object RideMapCacheManager {
         originText: String,
         destinationText: String,
         cityHint: String,
-        gradeColorArgb: Int
+        gradeColorArgb: Int,
+        forceRefresh: Boolean = false
     ) {
-        if (rideId <= 0L || hasSnapshot(context, rideId)) return
+        if (rideId <= 0L) return
+        if (!forceRefresh && hasSnapshot(context, rideId)) return
         // Chamador deve executar dentro de um CoroutineScope(Dispatchers.IO)
         // Mantemos esta função leve para reusar em repositórios e serviços.
         val appCtx = context.applicationContext
@@ -845,7 +835,8 @@ object RideMapCacheManager {
                             destinationText = destinationText,
                             cityHint = cityHint,
                             gradeColorArgb = gradeColorArgb,
-                            allowNetwork = true
+                            allowNetwork = true,
+                            forceRefresh = forceRefresh
                         )
                     }
                 }

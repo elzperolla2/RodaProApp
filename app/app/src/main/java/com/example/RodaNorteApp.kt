@@ -57,7 +57,8 @@ class AppContainer(application: Application) {
         }
     )
     val routeCalculatorService = FreeRouteCalculatorService(
-        panelBaseUrlProvider = { sessionStore.getConfiguredHttpsBaseUrl() }
+        panelBaseUrlProvider = { sessionStore.getConfiguredHttpsBaseUrl() },
+        appContext = application.applicationContext
     )
     val weatherAndEventsService = WeatherAndEventsService(routeCalculatorService)
     val geminiAiService = RodaNorteGeminiAiService()
@@ -93,7 +94,8 @@ class AppContainer(application: Application) {
         networkMonitor = networkMonitor,
         httpsClientFactory = httpsClientFactory,
         daySessionStore = daySessionStore,
-        appContext = application.applicationContext
+        appContext = application.applicationContext,
+        mapZoneDao = database.mapZoneDao()
     )
 
     /**
@@ -181,9 +183,6 @@ class RodaNorteApp : Application() {
                 }
             }
         }
-        // Limpeza única dos bairros-lixo que a extração antiga deixou
-        // (fragmentos de endereço como "RO)" ou "Destino R. Garibaldi").
-        runCatching { container.driverRepository.scheduleNeighborhoodJunkCleanupAsync() }
         // Restaura a trava antes de qualquer oferta ser processada e mantém o
         // arquivo sincronizado com o estado real do robô.
         RobotRuntimeController.restoreLock(container.robotLockStore.load())

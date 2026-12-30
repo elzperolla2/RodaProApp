@@ -118,6 +118,51 @@ interface RideDao {
     )
     suspend fun updateRideTripDistance(rideId: Long, tripKm: Double, notes: String)
 
+    /** Atualiza rota + tempo + custos + lucro líquido + nota após cálculo em 2º plano. */
+    @Query(
+        "UPDATE rides SET distanceKm = :tripKm, durationMinutes = :durationMinutes, " +
+            "estimatedCostBrl = :estimatedCostBrl, estimatedNetProfitBrl = :estimatedNetProfitBrl, " +
+            "qualityRating = :qualityRating, notes = :notes, syncStatus = 'PENDING_SYNC' WHERE id = :rideId"
+    )
+    suspend fun updateEnrichedRideMetrics(
+        rideId: Long,
+        tripKm: Double,
+        durationMinutes: Int,
+        estimatedCostBrl: Double,
+        estimatedNetProfitBrl: Double,
+        qualityRating: String,
+        notes: String
+    )
+
+    /** Atualiza oferta TOCADA existente quando chegam nós mais completos (evita spam da inDrive). */
+    @Query(
+        "UPDATE rides SET grossAmount = :grossAmount, netPlatformAmount = :netPlatformAmount, " +
+            "pickupDistanceKm = :pickupDistanceKm, distanceKm = :tripDistanceKm, " +
+            "durationMinutes = :durationMinutes, originText = :originText, " +
+            "destinationText = :destinationText, originNeighborhood = :originNeighborhood, " +
+            "destinationNeighborhood = :destinationNeighborhood, estimatedCostBrl = :estimatedCostBrl, " +
+            "estimatedNetProfitBrl = :estimatedNetProfitBrl, qualityRating = :qualityRating, " +
+            "timestampMillis = :timestampMillis, notes = :notes, syncStatus = 'PENDING_SYNC' " +
+            "WHERE id = :rideId AND rideState = 'TOCADA'"
+    )
+    suspend fun updateDetectedOfferCoalesced(
+        rideId: Long,
+        grossAmount: Double,
+        netPlatformAmount: Double,
+        pickupDistanceKm: Double,
+        tripDistanceKm: Double,
+        durationMinutes: Int,
+        originText: String,
+        destinationText: String,
+        originNeighborhood: String,
+        destinationNeighborhood: String,
+        estimatedCostBrl: Double,
+        estimatedNetProfitBrl: Double,
+        qualityRating: String,
+        timestampMillis: Long,
+        notes: String
+    )
+
     @Query("DELETE FROM rides WHERE id = :rideId")
     suspend fun deleteRideById(rideId: Long)
 
@@ -160,6 +205,27 @@ interface NeighborhoodRuleDao {
 
     @Query("DELETE FROM neighborhood_rules WHERE id = :ruleId")
     suspend fun deleteRuleById(ruleId: Long)
+}
+
+@Dao
+interface MapZoneDao {
+    @Query("SELECT * FROM map_zones ORDER BY updatedAtMillis DESC")
+    fun observeZones(): Flow<List<MapZoneEntity>>
+
+    @Query("SELECT * FROM map_zones ORDER BY updatedAtMillis DESC")
+    suspend fun getZonesOnce(): List<MapZoneEntity>
+
+    @Query("SELECT * FROM map_zones WHERE enabled = 1 ORDER BY updatedAtMillis DESC")
+    suspend fun getEnabledZonesOnce(): List<MapZoneEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertZone(zone: MapZoneEntity): Long
+
+    @Query("UPDATE map_zones SET enabled = :enabled, updatedAtMillis = :updatedAtMillis WHERE id = :zoneId")
+    suspend fun setZoneEnabled(zoneId: Long, enabled: Boolean, updatedAtMillis: Long)
+
+    @Query("DELETE FROM map_zones WHERE id = :zoneId")
+    suspend fun deleteZoneById(zoneId: Long)
 }
 
 @Dao

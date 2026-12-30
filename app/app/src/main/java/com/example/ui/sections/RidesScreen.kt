@@ -99,14 +99,13 @@ fun RidesScreen(
     onUnlockRobot: () -> Unit = {},
     onSimulateOfferWithAutoGates: ((String, String?) -> Unit)? = null,
     onAiExtractOffer: (suspend (String) -> com.example.core.network.AiOfferExtractionDto?)? = null,
-    onClassifyNeighborhood: (String, NeighborhoodRisk) -> Unit = { _, _ -> }
+    @Suppress("UNUSED_PARAMETER") onClassifyNeighborhood: (String, NeighborhoodRisk) -> Unit = { _, _ -> }
 ) {
     var selectedTab by remember { mutableStateOf(RidesHistoryTab.TOCADAS) }
     var selectedPlatformFilter by remember { mutableStateOf<RidePlatform?>(null) }
     var showAddRideDialog by remember { mutableStateOf(false) }
     var showOfferReaderDialog by remember { mutableStateOf(false) }
     var selectedRideDetail by remember { mutableStateOf<RideEntity?>(null) }
-    var classifyTarget by remember { mutableStateOf<RideEntity?>(null) }
     var deleteTarget by remember { mutableStateOf<RideEntity?>(null) }
     var deletingRideIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var collapsingRideIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -435,26 +434,10 @@ fun RidesScreen(
                 selectedRideDetail = null
                 onAcceptTouchedRide(ride.id)
             },
-            onClassify = { classifyTarget = ride },
             onDelete = {
                 selectedRideDetail = null
                 triggerAnimatedDelete(ride.id)
             }
-        )
-    }
-
-    classifyTarget?.let { ride ->
-        NeighborhoodClassifyDialog(
-            ride = ride,
-            onSelect = { risk ->
-                val neighborhood = ride.destinationNeighborhood.trim()
-                if (neighborhood.isNotBlank()) {
-                    onClassifyNeighborhood(neighborhood, risk)
-                }
-                selectedRideDetail = ride.copy(destinationRisk = risk.name)
-                classifyTarget = null
-            },
-            onDismiss = { classifyTarget = null }
         )
     }
 
@@ -464,7 +447,7 @@ fun RidesScreen(
                 ?: PlatformCatalog.inferPlatform(null, null, ride.platform)).displayName
         }
         val timeText = remember(ride.timestampMillis) {
-            SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ride.timestampMillis))
+            com.example.core.time.RodaTime.formatTimeOnly(ride.timestampMillis)
         }
         AlertDialog(
             onDismissRequest = { deleteTarget = null },

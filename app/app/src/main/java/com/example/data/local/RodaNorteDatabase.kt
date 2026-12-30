@@ -19,9 +19,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MaintenanceLogEntity::class,
         NotificationEntity::class,
         MuralPostEntity::class,
-        ExpenseEntity::class
+        ExpenseEntity::class,
+        MapZoneEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class RodaNorteDatabase : RoomDatabase() {
@@ -30,6 +31,7 @@ abstract class RodaNorteDatabase : RoomDatabase() {
     abstract fun fuelingDao(): FuelingDao
     abstract fun rideDao(): RideDao
     abstract fun neighborhoodRuleDao(): NeighborhoodRuleDao
+    abstract fun mapZoneDao(): MapZoneDao
     abstract fun vehicleProfileDao(): VehicleProfileDao
     abstract fun maintenanceDao(): MaintenanceDao
     abstract fun notificationDao(): NotificationDao
@@ -176,13 +178,41 @@ abstract class RodaNorteDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS map_zones (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        name TEXT NOT NULL,
+                        shapeType TEXT NOT NULL,
+                        blockMode TEXT NOT NULL,
+                        pointsSerialized TEXT NOT NULL,
+                        centerLat REAL NOT NULL,
+                        centerLon REAL NOT NULL,
+                        enabled INTEGER NOT NULL DEFAULT 1,
+                        updatedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun build(context: Context): RodaNorteDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 RodaNorteDatabase::class.java,
                 "rodanorte_local.db"
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8
+                )
                 .build()
         }
     }

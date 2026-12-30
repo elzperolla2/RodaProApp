@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
  * elementos do preview: selo da nota, barras de retorno, rodapé e progresso.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class OverlayPremiumBuilderTest {
 
     @Test

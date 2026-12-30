@@ -23,6 +23,7 @@ O plugin *Secrets Gradle* lê `app/.env` (fallback `app/.env.example`). Nunca ve
 |---|---|---|
 | `GEMINI_API_KEY` | sim | Chave da API Gemini usada pelo Firebase AI |
 | `RODANORTE_API_BASE_URL` | não | Sobrescreve a URL base do backend no build |
+| `GOOGLE_MAPS_API_KEY` | não | Geocoding/Places opcional para zonas do mapa; sem chave real, o app usa Geocoder Android e OpenStreetMap/Photon |
 | `KEYSTORE_PATH` | só release | Caminho do `.jks` de assinatura |
 | `STORE_PASSWORD` | só release | Senha do keystore |
 | `KEY_PASSWORD` | só release | Senha da chave |

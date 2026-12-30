@@ -20,6 +20,9 @@ import com.example.RodaNorteApp
 import com.example.data.local.PrintJob
 import com.example.data.local.RidePlatform
 import com.example.data.repository.DetectedOfferOutcome
+import com.example.core.location.GoogleFirstGeocoder
+import com.example.domain.rides.LatLonPoint
+import com.example.domain.rides.MapZoneEvaluator
 import com.example.domain.rides.OfferGateResult
 import com.example.domain.rides.OfferWindowPolicy
 import com.example.domain.rides.ParsedRideOffer
@@ -33,7 +36,9 @@ import com.example.domain.rides.TextNormalizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 
@@ -118,6 +123,25 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     private val appLabelCache = mutableMapOf<String, String?>()
     /** Dedupe por assinatura de oferta (nao global). */
     private val offerSignatureTimestamps = mutableMapOf<String, Long>()
+    private data class ActiveOfferFingerprint(
+        val platformId: String,
+        val fareBrl: Double,
+        val originKey: String,
+        val destKey: String,
+        val originLen: Int,
+        val destLen: Int,
+        val tripKm: Double,
+        val pickupKm: Double,
+        @Volatile var rideId: Long,
+        @Volatile var lastSeenAt: Long
+    )
+    private sealed class OfferEmissionDecision {
+        data object Ignore : OfferEmissionDecision()
+        data object New : OfferEmissionDecision()
+        data class UpdateExisting(val rideId: Long) : OfferEmissionDecision()
+    }
+    private val activeOfferByPlatform = java.util.concurrent.ConcurrentHashMap<String, ActiveOfferFingerprint>()
+    private val enrichedRouteRideIds = java.util.concurrent.ConcurrentHashMap<Long, Boolean>()
     /**
      * Momento do PRIMEIRO evento da rajada atual por pacote: o settle tem
      * teto (SETTLE_MS) contado daqui, nao do ultimo evento. Sem isso a
@@ -453,7 +477,12 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 val looksLikeOffer = !isRideScreen && lenient != null && (
                     parser.hasAcceptAnchors(nodeTexts) ||
                         (lenient.fareBrl > 0.0 &&
-                            (lenient.tripDistanceKm > 0.0 || lenient.pickupDistanceKm > 0.0))
+                            (lenient.tripDistanceKm > 0.0 ||
+                                lenient.pickupDistanceKm > 0.0 ||
+                                (lenient.platform == RidePlatform.INDRIVE &&
+                                    lenient.fareBrl >= 3.0 &&
+                                    lenient.originText.isNotBlank() &&
+                                    lenient.destinationText.isNotBlank())))
                     )
                 if (lenient != null && looksLikeOffer) {
                     perf.detectAt = System.currentTimeMillis()
@@ -551,7 +580,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         reason = "Embarque nao lido apos 3s; seguindo sem deslocamento" + offerDiagnostics(offer)
                     )
                 }
-                if (isDuplicateOrTooSoon(spec.id, offer)) return
+                val emission = classifyOfferEmission(spec.id, offer)
+                if (emission is OfferEmissionDecision.Ignore) return
                 // P0 em atividade: a fila de prints (P1) suspende o envio
                 // enquanto a oferta é lida, avaliada e o card vai à tela.
                 container.printUploadQueue.markP0Busy()
@@ -619,6 +649,17 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     val passesPlatformFare = (spec.minFareBrl <= 0.0 || offer.fareBrl >= spec.minFareBrl) &&
                         (spec.maxFareBrl <= 0.0 || offer.fareBrl <= spec.maxFareBrl)
 
+                    val mapZoneBlockReason = if (allowAutoForPlatform && robotEnabled && !duringRide) {
+                        evaluateBlockedMapZonesFast(
+                            container = container,
+                            driverCity = session.driver.city.orEmpty(),
+                            offer = offer
+                        )
+                    } else {
+                        null
+                    }
+
+                    val existingRideId = (emission as? OfferEmissionDecision.UpdateExisting)?.rideId
                     val outcome = container.driverRepository.processDetectedOffer(
                         driverId = driverId,
                         offer = offer,
@@ -626,8 +667,11 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         // falhar, a corrida fica "tocada" e o motorista decide.
                         // Antes o app gravava ACEITA mesmo sem clicar.
                         promoteImmediatelyIfRobotAccepts = false,
-                        configOverride = config
+                        configOverride = config,
+                        existingRideId = existingRideId,
+                        mapZoneBlockReason = mapZoneBlockReason
                     )
+                    registerEmittedRideId(spec.id, offer, outcome.rideId)
                     perf.evalAt = System.currentTimeMillis()
                     registerCandidateIfNeeded(spec, offer, container)
 
@@ -643,6 +687,14 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             action = "OFERTA_FILTRADA",
                             reason = "Nota ${grade.label} • filtro de apenas corridas boas" +
                                 offerDiagnostics(offer)
+                        )
+                        // Mesmo filtrada, enriquece distância/custo/mapa em 2º plano para Detalhes.
+                        launchBackgroundRouteEnrichmentIfNeeded(
+                            spec = spec,
+                            driverId = driverId,
+                            outcome = outcome,
+                            mapZoneBlockReason = mapZoneBlockReason,
+                            updateOverlay = false
                         )
                         // A oferta fica registrada em Tocadas. Se o motorista
                         // aceitar manualmente, o probe ainda detecta.
@@ -747,6 +799,13 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                     }
                                 }
                                 startPendingAcceptProbe(spec, outcome, autoAccepted = true)
+                                launchBackgroundRouteEnrichmentIfNeeded(
+                                    spec = spec,
+                                    driverId = driverId,
+                                    outcome = outcome,
+                                    mapZoneBlockReason = mapZoneBlockReason,
+                                    updateOverlay = false
+                                )
                             } else {
                                 // O toque não aconteceu: NÃO trava o robô e NÃO
                                 // registra como aceita. O card aparece para o
@@ -761,8 +820,14 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                     reason = "Aprovada pelo robô, mas o toque de aceite não foi executado. Sem Hard-Lock; decisão manual." + offerDiagnostics(offer)
                                 )
                                 showCardOrRecord(outcome, offer, spec, runtime, perf)
-                                container.driverRepository.rememberBairrosAsync(offer.originText, offer.destinationText)
                                 startPendingAcceptProbe(spec, outcome)
+                                launchBackgroundRouteEnrichmentIfNeeded(
+                                    spec = spec,
+                                    driverId = driverId,
+                                    outcome = outcome,
+                                    mapZoneBlockReason = mapZoneBlockReason,
+                                    updateOverlay = true
+                                )
                             }
                         } else if (hasAutoAcceptInFlight) {
                             // Já existe um aceite automático aguardando
@@ -793,83 +858,16 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                 }) + offerDiagnostics(offer) + " • " + perf.partial()
                             )
                             showCardOrRecord(outcome, offer, spec, runtime, perf)
-                            container.driverRepository.rememberBairrosAsync(offer.originText, offer.destinationText)
                             if (outcome.savedState == RideRecordState.TOCADA) {
                                 startPendingAcceptProbe(spec, outcome)
                             }
-
-                            // Enriquecimento por rota (inDrive e afins): o
-                            // card JÁ foi exibido com o essencial. Quando a
-                            // plataforma esconde a viagem, calculamos
-                            // embarque→destino em SEGUNDO PLANO e reexibimos o
-                            // card com a avaliação completa (marcada como
-                            // estimada). Nada disso bloqueia o P0.
-                            if (offer.tripDistanceKm <= 0.0 &&
-                                offer.originText.isNotBlank() &&
-                                offer.destinationText.isNotBlank() &&
-                                !isCandidateSpec(spec)
-                            ) {
-                                val rideId = outcome.rideId
-                                val offeredAt = System.currentTimeMillis()
-                                val originForRoute = offer.originText
-                                val destForRoute = offer.destinationText
-                                scope.launch {
-                                    val success = runCatching {
-                                        container.routeCalculatorService.calculateRoute(
-                                            originAddress = originForRoute,
-                                            destinationAddress = destForRoute
-                                        )
-                                    }.getOrNull() as? com.example.core.network.RouteCalculationResult.Success
-                                        ?: return@launch
-                                    if (success.distanceKm < 0.15) return@launch
-                                    val updatedOffer = offer.copy(
-                                        tripDistanceKm = success.distanceKm,
-                                        durationMinutes = maxOf(offer.durationMinutes, success.durationMinutes),
-                                        etaEstimated = true
-                                    )
-                                    val newEval = runCatching {
-                                        container.driverRepository.evaluateOfferForCard(driverId, updatedOffer)
-                                    }.getOrNull() ?: return@launch
-                                    runCatching {
-                                        container.driverRepository.applyEstimatedTripDistance(
-                                            rideId = rideId,
-                                            tripKm = success.distanceKm,
-                                            providerNote = "viagem estimada por rota (${success.providerLabel})"
-                                        )
-                                    }
-                                    // Só reexibe se a oferta ainda é atual.
-                                    if (System.currentTimeMillis() - offeredAt < 10_000L) {
-                                        val updatedOutcome = DetectedOfferOutcome(
-                                            rideId = rideId,
-                                            offer = updatedOffer,
-                                            evaluation = newEval,
-                                            savedState = outcome.savedState,
-                                            config = config
-                                        )
-                                        mainHandler.post {
-                                            runCatching {
-                                                RodaNorteOverlayService.showOffer(
-                                                    this@RodaNorteAccessibilityService,
-                                                    updatedOutcome
-                                                )
-                                            }
-                                        }
-                                        // A notificação também recebe a
-                                        // distância estimada, sem alertar de
-                                        // novo (é a mesma oferta).
-                                        scope.launch {
-                                            runCatching {
-                                                RideOfferNotifier.notifyOffer(
-                                                    this@RodaNorteAccessibilityService,
-                                                    spec.name,
-                                                    updatedOutcome,
-                                                    silentUpdate = true
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            launchBackgroundRouteEnrichmentIfNeeded(
+                                spec = spec,
+                                driverId = driverId,
+                                outcome = outcome,
+                                mapZoneBlockReason = mapZoneBlockReason,
+                                updateOverlay = true
+                            )
                         }
                     }
                     // Print vai para o painel ADM depois de o card já ter sido
@@ -1032,10 +1030,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                                 // usa os atalhos de embarque/destino).
                                 RodaNorteOverlayService.dismissIfShowing(this@RodaNorteAccessibilityService)
                             }
-                            container.driverRepository.rememberBairrosAsync(
-                                chosenOutcome.offer.originText,
-                                chosenOutcome.offer.destinationText
-                            )
                             startRideEndWatch(chosenSpec, chosenOutcome.rideId)
                             // Se o aceite aconteceu com o Maps em primeiro
                             // plano, devolve o Maps à frente com a rota atual.
@@ -1420,7 +1414,9 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             return
         }
         if (!offer.fareBrl.isFinite() || offer.fareBrl <= 0.0) return
-        if (isDuplicateOrTooSoon(spec.id, offer)) return
+        val emission = classifyOfferEmission(spec.id, offer)
+        if (emission is OfferEmissionDecision.Ignore) return
+        val existingRideId = (emission as? OfferEmissionDecision.UpdateExisting)?.rideId
         scope.launch {
             val driverId = container.authRepository.activeSessionFlow.firstOrNull()?.driver?.id
                 ?: return@launch
@@ -1429,9 +1425,11 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     driverId = driverId,
                     offer = offer,
                     promoteImmediatelyIfRobotAccepts = false,
-                    configOverride = robotConfigCache
+                    configOverride = robotConfigCache,
+                    existingRideId = existingRideId
                 )
             }.getOrNull() ?: return@launch
+            registerEmittedRideId(spec.id, offer, outcome.rideId)
             perf?.evalAt = System.currentTimeMillis()
             runtime.recordCapture(
                 platformName = spec.name,
@@ -1446,7 +1444,6 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             mainHandler.post {
                 perf?.overlayReqAt = System.currentTimeMillis()
                 showCardOrRecord(outcome, offer, spec, runtime, perf)
-                container.driverRepository.rememberBairrosAsync(offer.originText, offer.destinationText)
                 if (outcome.savedState == RideRecordState.TOCADA) {
                     startPendingAcceptProbe(spec, outcome)
                 }
@@ -1454,6 +1451,13 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                     scheduleDuringRideReject(spec, offer, runtime, container)
                 }
             }
+            launchBackgroundRouteEnrichmentIfNeeded(
+                spec = spec,
+                driverId = driverId,
+                outcome = outcome,
+                mapZoneBlockReason = null,
+                updateOverlay = true
+            )
         }
     }
 
@@ -1542,33 +1546,229 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun isDuplicateOrTooSoon(platformId: String, offer: ParsedRideOffer): Boolean {
+    private suspend fun evaluateBlockedMapZonesFast(
+        container: AppContainer,
+        driverCity: String,
+        offer: ParsedRideOffer
+    ): String? {
+        val zones = runCatching { container.driverRepository.getEnabledMapZonesOnce() }
+            .getOrDefault(emptyList())
+        if (zones.isEmpty()) return null
+        val ctx = applicationContext
+        val (originPt, destPt) = coroutineScope {
+            val oDeferred = async {
+                if (offer.originText.isBlank()) null
+                else GoogleFirstGeocoder.resolveForRobotZoneCheck(
+                    context = ctx,
+                    rawAddress = offer.originText,
+                    cityBias = driverCity,
+                    timeoutMs = 750L
+                )
+            }
+            val dDeferred = async {
+                if (offer.destinationText.isBlank()) null
+                else GoogleFirstGeocoder.resolveForRobotZoneCheck(
+                    context = ctx,
+                    rawAddress = offer.destinationText,
+                    cityBias = driverCity,
+                    timeoutMs = 750L
+                )
+            }
+            oDeferred.await() to dDeferred.await()
+        }
+        val result = MapZoneEvaluator.evaluateZones(
+            zones = zones,
+            originCoords = originPt?.let { LatLonPoint(it.latitude, it.longitude) },
+            destinationCoords = destPt?.let { LatLonPoint(it.latitude, it.longitude) }
+        )
+        return if (result.blocked) result.reason else null
+    }
+
+    private fun launchBackgroundRouteEnrichmentIfNeeded(
+        spec: PlatformSpec,
+        driverId: String,
+        outcome: DetectedOfferOutcome,
+        mapZoneBlockReason: String?,
+        updateOverlay: Boolean
+    ) {
+        val app = application as? RodaNorteApp ?: return
+        val container = app.container
+        val offer = outcome.offer
+        if (isCandidateSpec(spec)) return
+        if (offer.tripDistanceKm > 0.0) return
+        if (offer.originText.isBlank() || offer.destinationText.isBlank()) return
+        val rideId = outcome.rideId
+        if (rideId <= 0L) return
+        if (enrichedRouteRideIds.putIfAbsent(rideId, true) != null) return
+        if (enrichedRouteRideIds.size > 200) {
+            enrichedRouteRideIds.clear()
+            enrichedRouteRideIds[rideId] = true
+        }
+
+        val offeredAt = System.currentTimeMillis()
+        val cleanOrigin = GoogleFirstGeocoder.cleanRawAddress(offer.originText)
+        val cleanDest = GoogleFirstGeocoder.cleanRawAddress(offer.destinationText)
+        scope.launch {
+            val success = runCatching {
+                container.routeCalculatorService.calculateRoute(
+                    originAddress = cleanOrigin,
+                    destinationAddress = cleanDest
+                )
+            }.getOrNull() as? com.example.core.network.RouteCalculationResult.Success
+            if (success == null || success.distanceKm < 0.15) {
+                enrichedRouteRideIds.remove(rideId)
+                return@launch
+            }
+            val updatedOffer = offer.copy(
+                originText = cleanOrigin,
+                destinationText = cleanDest,
+                tripDistanceKm = success.distanceKm,
+                durationMinutes = maxOf(offer.durationMinutes, success.durationMinutes),
+                etaEstimated = true
+            )
+            val newEval = runCatching {
+                container.driverRepository.evaluateOfferForCard(
+                    driverId = driverId,
+                    offer = updatedOffer,
+                    mapZoneBlockReason = mapZoneBlockReason
+                )
+            }.getOrNull() ?: return@launch
+            runCatching {
+                container.driverRepository.applyFullRouteEnrichment(
+                    driverId = driverId,
+                    rideId = rideId,
+                    updatedOffer = updatedOffer,
+                    evaluation = newEval,
+                    providerNote = "viagem estimada por rota (${success.providerLabel})"
+                )
+            }
+            if (updateOverlay && System.currentTimeMillis() - offeredAt < 20_000L) {
+                val updatedOutcome = DetectedOfferOutcome(
+                    rideId = rideId,
+                    offer = updatedOffer,
+                    evaluation = newEval,
+                    savedState = outcome.savedState,
+                    config = outcome.config
+                )
+                mainHandler.post {
+                    runCatching {
+                        RodaNorteOverlayService.showOffer(
+                            this@RodaNorteAccessibilityService,
+                            updatedOutcome
+                        )
+                    }
+                }
+                runCatching {
+                    RideOfferNotifier.notifyOffer(
+                        this@RodaNorteAccessibilityService,
+                        spec.name,
+                        updatedOutcome,
+                        silentUpdate = true
+                    )
+                }
+            }
+        }
+    }
+
+    private fun normalizeOfferAddressKey(raw: String): String =
+        TextNormalizer.normalize(GoogleFirstGeocoder.cleanRawAddress(raw))
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    private fun offerAddressKeysOverlap(a: String, b: String): Boolean {
+        if (a.isBlank() || b.isBlank()) return a == b
+        if (a.contains(b) || b.contains(a)) return true
+        val ta = a.split(' ').filter { it.length >= 4 }.toSet()
+        val tb = b.split(' ').filter { it.length >= 4 }.toSet()
+        if (ta.isEmpty() || tb.isEmpty()) return a == b
+        val common = ta.intersect(tb).size
+        return common >= minOf(2, minOf(ta.size, tb.size))
+    }
+
+    private fun classifyOfferEmission(platformId: String, offer: ParsedRideOffer): OfferEmissionDecision {
         val now = System.currentTimeMillis()
         // Throttle POR PLATAFORMA: ofertas de apps diferentes nao se bloqueiam.
         val lastForPlatform = lastProcessedAtByPlatform[platformId] ?: 0L
-        if (now - lastForPlatform < MIN_INTERVAL_MS) return true
+        if (now - lastForPlatform < MIN_INTERVAL_MS) return OfferEmissionDecision.Ignore
+
+        val originKey = normalizeOfferAddressKey(offer.originText)
+        val destKey = normalizeOfferAddressKey(offer.destinationText)
+
+        val active = activeOfferByPlatform[platformId]
+        if (active != null && now - active.lastSeenAt <= DEDUPE_WINDOW_MS) {
+            val sameFare = kotlin.math.abs(active.fareBrl - offer.fareBrl) < 0.01
+            val sameRoute = offerAddressKeysOverlap(active.originKey, originKey) &&
+                offerAddressKeysOverlap(active.destKey, destKey)
+            if (sameFare && sameRoute) {
+                val richer = originKey.length > active.originLen + 4 ||
+                    destKey.length > active.destLen + 4 ||
+                    (active.tripKm <= 0.0 && offer.tripDistanceKm > 0.0) ||
+                    (active.pickupKm <= 0.0 && offer.pickupDistanceKm > 0.0)
+                active.lastSeenAt = now
+                lastProcessedAtByPlatform[platformId] = now
+                if (!richer) {
+                    return OfferEmissionDecision.Ignore
+                }
+                activeOfferByPlatform[platformId] = active.copy(
+                    originKey = if (originKey.length > active.originLen) originKey else active.originKey,
+                    destKey = if (destKey.length > active.destLen) destKey else active.destKey,
+                    originLen = maxOf(active.originLen, originKey.length),
+                    destLen = maxOf(active.destLen, destKey.length),
+                    tripKm = if (offer.tripDistanceKm > 0.0) offer.tripDistanceKm else active.tripKm,
+                    pickupKm = if (offer.pickupDistanceKm > 0.0) offer.pickupDistanceKm else active.pickupKm,
+                    lastSeenAt = now
+                )
+                return if (active.rideId > 0L) {
+                    OfferEmissionDecision.UpdateExisting(active.rideId)
+                } else {
+                    OfferEmissionDecision.New
+                }
+            }
+        }
+
         val signature = buildString {
             append(platformId).append('|')
             append("%.2f".format(offer.fareBrl)).append('|')
-            // A distância de EMBARQUE não entra: ela muda enquanto o motorista
-            // se aproxima (1,5 km -> 0,9 km) e a mesma oferta virava "nova" a
-            // cada atualização, gerando cards e registros duplicados.
             append("%.2f".format(offer.tripDistanceKm)).append('|')
-            // Tempo/contagem regressiva muda a cada leitura; nao entra na
-            // assinatura para a mesma oferta nao ser registrada duas vezes.
-            append(offer.originText.trim().lowercase()).append('|')
-            append(offer.destinationText.trim().lowercase())
+            append(originKey).append('|')
+            append(destKey)
         }
         val lastSameOffer = offerSignatureTimestamps[signature] ?: 0L
-        if (now - lastSameOffer < DEDUPE_WINDOW_MS) return true
+        if (now - lastSameOffer < DEDUPE_WINDOW_MS) return OfferEmissionDecision.Ignore
 
         lastProcessedAtByPlatform[platformId] = now
         offerSignatureTimestamps[signature] = now
+        activeOfferByPlatform[platformId] = ActiveOfferFingerprint(
+            platformId = platformId,
+            fareBrl = offer.fareBrl,
+            originKey = originKey,
+            destKey = destKey,
+            originLen = originKey.length,
+            destLen = destKey.length,
+            tripKm = offer.tripDistanceKm,
+            pickupKm = offer.pickupDistanceKm,
+            rideId = -1L,
+            lastSeenAt = now
+        )
         // Limpa assinaturas antigas para o mapa nao crescer sem limite.
         if (offerSignatureTimestamps.size > 64) {
             offerSignatureTimestamps.entries.removeAll { now - it.value > DEDUPE_WINDOW_MS }
         }
-        return false
+        return OfferEmissionDecision.New
+    }
+
+    private fun registerEmittedRideId(platformId: String, offer: ParsedRideOffer, rideId: Long) {
+        if (rideId <= 0L) return
+        val active = activeOfferByPlatform[platformId] ?: return
+        val originKey = normalizeOfferAddressKey(offer.originText)
+        val destKey = normalizeOfferAddressKey(offer.destinationText)
+        if (kotlin.math.abs(active.fareBrl - offer.fareBrl) < 0.01 &&
+            offerAddressKeysOverlap(active.originKey, originKey) &&
+            offerAddressKeysOverlap(active.destKey, destKey)
+        ) {
+            active.rideId = rideId
+        }
     }
 
     override fun onInterrupt() = Unit

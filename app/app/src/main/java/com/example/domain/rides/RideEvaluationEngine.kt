@@ -148,7 +148,9 @@ data class RobotConfig(
     val maxPickupKm: Double = 3.0,
     val maxPickupMinutes: Int = 10,
     val minPassengerRating: Double = 4.50,
-    val blockBadNeighborhood: Boolean = true,
+    @Deprecated("Substituído por Zonas no Mapa")
+    val blockBadNeighborhood: Boolean = false,
+    @Deprecated("Substituído por Zonas no Mapa")
     val blockUnknownNeighborhood: Boolean = false,
     val requireCompleteOfferData: Boolean = true,
     val requireExactCardRead: Boolean = true,
@@ -198,7 +200,7 @@ data class RobotConfig(
             maxPickupKm = 3.5,
             maxPickupMinutes = 10,
             minPassengerRating = 4.50,
-            blockBadNeighborhood = true,
+            blockBadNeighborhood = false,
             blockUnknownNeighborhood = false,
             requireCompleteOfferData = true,
             requireExactCardRead = true,
@@ -222,7 +224,7 @@ data class RobotConfig(
             maxPickupKm = 4.0,
             maxPickupMinutes = 12,
             minPassengerRating = 4.50,
-            blockBadNeighborhood = true,
+            blockBadNeighborhood = false,
             blockUnknownNeighborhood = false,
             requireCompleteOfferData = true,
             requireExactCardRead = true,
@@ -925,7 +927,8 @@ class RideEvaluationEngine {
         neighborhoodRules: List<NeighborhoodRuleEntity>,
         referencePerKm: Double? = null,
         referencePerHour: Double? = null,
-        fixedCostPerHourBrl: Double = 0.0
+        fixedCostPerHourBrl: Double = 0.0,
+        mapZoneBlockReason: String? = null
     ): RideEvaluationResult {
         val totalKm = (offer.tripDistanceKm + offer.pickupDistanceKm).coerceAtLeast(0.0)
         val hasDistance = totalKm > 0.0
@@ -1060,7 +1063,8 @@ class RideEvaluationEngine {
             destinationName = destinationMatch.name,
             dataConsistent = dataConsistent,
             dataQuality = dataQuality,
-            config = config
+            config = config,
+            mapZoneBlockReason = mapZoneBlockReason
         )
 
         val returnLabel = computeReturnPotential(
@@ -1072,7 +1076,8 @@ class RideEvaluationEngine {
             perKm = grossPerKm,
             destinationMatch = destinationMatch,
             grade = classification.grade,
-            config = config
+            config = config,
+            mapZoneBlockReason = mapZoneBlockReason
         )
 
         return RideEvaluationResult(
@@ -1236,11 +1241,6 @@ class RideEvaluationEngine {
             finalGrade = worseGrade(finalGrade, pickupCap)
         }
 
-        // Bairro RUIM é risco operacional: no máximo MÉDIA.
-        if (destinationRisk == NeighborhoodRisk.RUIM) {
-            finalGrade = worseGrade(finalGrade, SemaphoreGrade.MEDIA)
-        }
-
         // Sem dados confiáveis não inventamos uma nota alta. Tempo de
         // embarque estimado continua marcado, mas não impede uma oferta
         // excelente quando distância e tempo total são confiáveis.
@@ -1355,9 +1355,6 @@ class RideEvaluationEngine {
         } else if (maxPickupMinutes > 0 && pickupMinutes > maxPickupMinutes) {
             problems += "tempo de embarque alto"
         }
-        if (destinationRisk == NeighborhoodRisk.RUIM) {
-            problems += "bairro de risco"
-        }
         if (marginPct < targetMargin && netProfit > 0.0) {
             problems += "margem abaixo do desejado"
         }
@@ -1379,12 +1376,10 @@ class RideEvaluationEngine {
     }
 
     private fun computeReturnPotential(
-        destinationRisk: NeighborhoodRisk,
+        @Suppress("UNUSED_PARAMETER") destinationRisk: NeighborhoodRisk,
         score: Int
     ): String = when {
-        destinationRisk == NeighborhoodRisk.RUIM -> "Baixo"
-        destinationRisk == NeighborhoodRisk.BOM && score >= 68 -> "Alto"
-        destinationRisk == NeighborhoodRisk.DESCONHECIDO && score >= 82 -> "Alto"
+        score >= 82 -> "Alto"
         score >= 52 -> "Médio"
         else -> "Baixo"
     }
@@ -1392,23 +1387,20 @@ class RideEvaluationEngine {
     private fun buildSmartAlertMessage(
         offer: ParsedRideOffer,
         perKm: Double,
-        destinationMatch: MatchedNeighborhood,
+        @Suppress("UNUSED_PARAMETER") destinationMatch: MatchedNeighborhood,
         grade: SemaphoreGrade,
-        config: RideEvaluationConfig
+        config: RideEvaluationConfig,
+        mapZoneBlockReason: String? = null
     ): String? = when {
-        destinationMatch.risk == NeighborhoodRisk.RUIM ->
-            "Área de risco (${destinationMatch.name.ifBlank { "destino" }})"
+        !mapZoneBlockReason.isNullOrBlank() -> mapZoneBlockReason
         offer.pickupDistanceKm > config.enabledRobots.firstOrNull()?.maxPickupKm ?: config.robotMaxPickupKm ->
             "Deslocamento longo até embarque (${"%.1f".format(offer.pickupDistanceKm).replace('.', ',')} km)"
-        destinationMatch.risk == NeighborhoodRisk.MEDIO ->
-            "Destino com demanda moderada"
         perKm < config.badPerKmBrl * 0.6 ->
             "Catástrofe: a corrida paga para trabalhar"
         perKm < config.badPerKmBrl ->
             "R$/km abaixo do ideal da operação"
-        (grade == SemaphoreGrade.OTIMA || grade == SemaphoreGrade.EXTRAORDINARIA) &&
-            destinationMatch.risk == NeighborhoodRisk.BOM ->
-            "Zona favorável • Retorno alto"
+        grade == SemaphoreGrade.OTIMA || grade == SemaphoreGrade.EXTRAORDINARIA ->
+            "Retorno alto"
         else -> null
     }
 
@@ -1609,13 +1601,6 @@ class RideEvaluationEngine {
         if (robot.requireCompleteOfferData && dataQuality == EvaluationDataQuality.INCOMPLETA) {
             return Triple(false, "[$ruleLabel] Recusada: dados da oferta incompletos.", robot.id)
         }
-        if (robot.blockBadNeighborhood && destinationRisk == NeighborhoodRisk.RUIM) {
-            val label = destinationName.ifBlank { "destino" }
-            return Triple(false, "[$ruleLabel] Recusada pelo robô: bairro \"$label\" classificado como RUIM.", robot.id)
-        }
-        if (robot.blockUnknownNeighborhood && destinationRisk == NeighborhoodRisk.DESCONHECIDO) {
-            return Triple(false, "[$ruleLabel] Recusada pelo robô: bairro de destino não mapeado.", robot.id)
-        }
         val rating = offer.passengerRating
         if (robot.minPassengerRating > 0.0 && rating != null && rating < robot.minPassengerRating) {
             return Triple(false, "[$ruleLabel] Recusada: nota do passageiro ${"%.2f".format(rating)} abaixo do mínimo (${"%.2f".format(robot.minPassengerRating)}).", robot.id)
@@ -1716,7 +1701,8 @@ class RideEvaluationEngine {
         destinationName: String,
         dataConsistent: Boolean,
         dataQuality: EvaluationDataQuality,
-        config: RideEvaluationConfig
+        config: RideEvaluationConfig,
+        mapZoneBlockReason: String? = null
     ): Triple<Boolean, String, String?> {
         if (!config.autoAcceptEnabled) {
             return Triple(false, "Robô de aceite automático desativado.", null)
@@ -1740,6 +1726,10 @@ class RideEvaluationEngine {
                 "Nenhum perfil de robô ligado vale para ${offer.platform.displayName}.",
                 null
             )
+        }
+
+        if (!mapZoneBlockReason.isNullOrBlank()) {
+            return Triple(false, "Recusada pelo robô: $mapZoneBlockReason.", null)
         }
 
         val rejectionReasons = mutableListOf<String>()

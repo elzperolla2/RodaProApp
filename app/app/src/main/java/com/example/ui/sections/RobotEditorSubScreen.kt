@@ -355,24 +355,6 @@ internal fun RobotEditorSubScreen(
                             },
                             testTag = "robot_editor_require_complete"
                         )
-                        AnimatedLockToggleChip(
-                            label = "Bloq. bairro Ruim",
-                            checked = robot.blockBadNeighborhood,
-                            activeColor = RobotCoral,
-                            onClick = {
-                                onRobotChange { it.copy(blockBadNeighborhood = !it.blockBadNeighborhood) }
-                            },
-                            testTag = "robot_editor_block_bad"
-                        )
-                        AnimatedLockToggleChip(
-                            label = "Bloq. não mapeado",
-                            checked = robot.blockUnknownNeighborhood,
-                            activeColor = RobotGold,
-                            onClick = {
-                                onRobotChange { it.copy(blockUnknownNeighborhood = !it.blockUnknownNeighborhood) }
-                            },
-                            testTag = "robot_editor_block_unknown"
-                        )
                     }
                 }
             }

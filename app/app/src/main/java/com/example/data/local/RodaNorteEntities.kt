@@ -144,6 +144,19 @@ data class NeighborhoodRuleEntity(
     val updatedAtMillis: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "map_zones")
+data class MapZoneEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val shapeType: String,
+    val blockMode: String,
+    val pointsSerialized: String,
+    val centerLat: Double,
+    val centerLon: Double,
+    val enabled: Boolean = true,
+    val updatedAtMillis: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "vehicle_profiles")
 data class VehicleProfileEntity(
     @PrimaryKey val driverId: String,

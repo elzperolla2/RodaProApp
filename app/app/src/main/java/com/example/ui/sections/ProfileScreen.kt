@@ -235,7 +235,7 @@ fun ProfileScreen(
                             accent = ProfitGreen,
                             title = "Permissões do aparelho",
                             subtitle = "GPS (${if (uiState.overlayRobotConfig.useGpsJourneyTracking) "ON" else "OFF"}) • " +
-                                "${uiState.neighborhoodRules.size} bairros mapeados",
+                                "${uiState.mapZones.count { it.enabled }} zonas bloqueadas",
                             onClick = {
                                 onNavigateToGroup?.invoke(SettingsGroup.PERMISSIONS)
                                     ?: onNavigateToSettings()
@@ -837,10 +837,11 @@ private fun ProfileNavRow(
 
 private fun formatLastSync(lastSyncAtMillis: Long?): String {
     if (lastSyncAtMillis == null || lastSyncAtMillis <= 0L) return "—"
-    val now = Calendar.getInstance()
-    val then = Calendar.getInstance().apply { timeInMillis = lastSyncAtMillis }
-    val sameDay = now.get(Calendar.YEAR) == then.get(Calendar.YEAR) &&
-        now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
-    val pattern = if (sameDay) "'hoje,' HH:mm" else "dd/MM/yyyy 'às' HH:mm"
-    return SimpleDateFormat(pattern, Locale("pt", "BR")).format(Date(lastSyncAtMillis))
+    val sameDay = com.example.core.time.RodaTime.dayKey(System.currentTimeMillis()) ==
+        com.example.core.time.RodaTime.dayKey(lastSyncAtMillis)
+    return if (sameDay) {
+        "hoje, ${com.example.core.time.RodaTime.formatTimeOnly(lastSyncAtMillis)}"
+    } else {
+        com.example.core.time.RodaTime.formatDateTime(lastSyncAtMillis)
+    }
 }

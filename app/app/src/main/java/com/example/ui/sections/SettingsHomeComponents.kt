@@ -461,7 +461,7 @@ fun SettingsHomeSections(
             SettingsGroupRowData(
                 group = SettingsGroup.ROBOT,
                 subtitle = "${PlatformCatalog.allSpecs.count { config.isPlatformMonitored(it.id) }} " +
-                    "plataformas • $neighborhoodCount bairros",
+                    "plataformas • $neighborhoodCount zonas",
                 badgeText = if (robotOn) "Ativo" else "Desligado",
                 badgeColor = if (robotOn) ProfitGreen else TextMuted
             ),

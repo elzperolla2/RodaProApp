@@ -564,6 +564,7 @@ internal fun RobotRuleEditor(
                         "Máximo de ${settingsDecimal(RobotProfiles.MAX_TRIP_KM, 0)} km."
                     else -> null
                 }
+
             },
             digits = 1,
             emptyAsZero = true,
@@ -797,25 +798,6 @@ internal fun RobotRuleEditor(
                     }
                 }
             }
-
-            CostToggleRow(
-                title = "Bloquear bairros RUIM",
-                subtitle = "Não aceita destino em bairro classificado Ruim.",
-                checked = robot.blockBadNeighborhood,
-                onCheckedChange = { checked ->
-                    update { it.copy(blockBadNeighborhood = checked) }
-                },
-                modifier = Modifier.testTag("robot_rule_${robot.id}_block_bad")
-            )
-            CostToggleRow(
-                title = "Bloquear bairro não mapeado",
-                subtitle = "Não aceita destino ainda não classificado em Bairros e zonas.",
-                checked = robot.blockUnknownNeighborhood,
-                onCheckedChange = { checked ->
-                    update { it.copy(blockUnknownNeighborhood = checked) }
-                },
-                modifier = Modifier.testTag("robot_rule_${robot.id}_block_unknown")
-            )
             CostToggleRow(
                 title = "Exigir distância e tempo completos",
                 subtitle = "Não aceita se a leitura da oferta vier incompleta.",

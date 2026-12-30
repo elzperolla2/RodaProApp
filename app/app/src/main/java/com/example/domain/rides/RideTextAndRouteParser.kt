@@ -390,10 +390,14 @@ class RideTextAndRouteParser {
         val hasMetrics = parsed.pickupDistanceKm > 0.0 ||
             parsed.tripDistanceKm > 0.0 ||
             parsed.durationMinutes > 0
-        if (!hasMetrics) return false
+        val hasBothAddresses = parsed.originText.isNotBlank() && parsed.destinationText.isNotBlank()
+        val isIndriveWithAddresses = parsed.platform == RidePlatform.INDRIVE &&
+            parsed.fareBrl >= MIN_VALID_FARE_BRL &&
+            hasBothAddresses
+        if (!hasMetrics && !isIndriveWithAddresses) return false
 
         if (hasAcceptAnchors(nodes)) return true
-        if (parsed.originText.isNotBlank() && parsed.destinationText.isNotBlank()) return true
+        if (hasBothAddresses) return true
 
         val addressCount = nodes.count { isLikelyStreetAddress(it) }
         return addressCount >= 2
@@ -429,18 +433,45 @@ class RideTextAndRouteParser {
      * ela a oferta fica com viagem 0 e o motor marca a avaliação como
      * INCOMPLETA em vez de inventar nota.
      */
+    private fun cleanIndriveNodeAddress(raw: String): String {
+        var text = raw.trim()
+        if (text.length > 2 && (text.startsWith("A ") || text.startsWith("B "))) {
+            text = text.substring(2).trim()
+        }
+        text = text.replace(Regex("(\\.\\.\\.|…)\\s*$"), "").trim()
+        val openIdx = text.lastIndexOf('(')
+        val closeIdx = text.lastIndexOf(')')
+        if (openIdx >= 0 && closeIdx < openIdx) {
+            text = "$text)"
+        }
+        return text.replace(Regex("\\s*-\\s*\\)$"), ")").trim()
+    }
+
     private fun parseIndrive(
         nodes: List<String>,
         joinedRawText: String,
         platform: RidePlatform
     ): ParsedRideOffer? {
-        // Marcadores A/B do inDrive às vezes vêm grudados no endereço
-        // ("A Avenida..."). Remove para o extrator de rota funcionar.
+        var explicitOrigin = ""
+        var explicitDest = ""
         val normalized = nodes.map { raw ->
-            if (raw.length > 2 && (raw.startsWith("A ") || raw.startsWith("B "))) {
-                raw.substring(2).trim()
-            } else {
-                raw
+            val trimmed = raw.trim()
+            when {
+                trimmed.length > 3 && trimmed.startsWith("A ") -> {
+                    val cleaned = cleanIndriveNodeAddress(trimmed)
+                    if (explicitOrigin.isBlank() && cleaned.length >= 4 && !isDistanceOnly(cleaned)) {
+                        explicitOrigin = cleaned
+                    }
+                    cleaned
+                }
+                trimmed.length > 3 && trimmed.startsWith("B ") -> {
+                    val cleaned = cleanIndriveNodeAddress(trimmed)
+                    if (explicitDest.isBlank() && cleaned.length >= 4 && !isDistanceOnly(cleaned)) {
+                        explicitDest = cleaned
+                    }
+                    cleaned
+                }
+                else -> cleanIndriveNodeAddress(trimmed)
             }
         }
 
@@ -481,7 +512,6 @@ class RideTextAndRouteParser {
                     }
                 }
             }
-            if (pickupKm <= 0.0) return null
         }
 
         // 2) Tarifa: primeiro "R$" do card é a oferta do passageiro
@@ -522,7 +552,14 @@ class RideTextAndRouteParser {
         }
         val totalMin = minuteLegs.take(2).sum().coerceAtMost(360)
 
-        val (origin, destination) = extractOriginAndDestination(normalized)
+        val (extractedOrigin, extractedDest) = extractOriginAndDestination(normalized)
+        val origin = explicitOrigin.ifBlank { extractedOrigin }
+        val destination = explicitDest.ifBlank { extractedDest }
+
+        val hasAnyAddressPair = origin.isNotBlank() && destination.isNotBlank()
+        if (pickupKm <= 0.0 && tripKm <= 0.0 && totalMin <= 0 && !hasAnyAddressPair) {
+            return null
+        }
 
         return ParsedRideOffer(
             platform = platform,

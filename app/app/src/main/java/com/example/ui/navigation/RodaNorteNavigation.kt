@@ -439,7 +439,7 @@ fun RodaNorteRoot(
                 val p = splashProgress.value
                 val statusMsg = when {
                     p < 0.35f -> "Conectando telemetria GPS..."
-                    p < 0.72f -> "Calibrando semáforo e bairros..."
+                    p < 0.72f -> "Calibrando semáforo e zonas..."
                     else -> "Preparando seu painel..."
                 }
                 RodaNorteSplashLoadingScreen(
@@ -874,11 +874,13 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onBack = { popBackOrHome() },
                                 onClearRobotLog = { sectionsViewModel.clearRobotLog() },
                                 driver = sectionsState.driver,
-                                neighborhoodRules = sectionsState.neighborhoodRules,
                                 onTogglePlatformMode = sectionsViewModel::togglePlatformBotMode,
-                                onUpsertNeighborhoodRule = sectionsViewModel::upsertNeighborhoodRule,
-                                onDeleteNeighborhoodRule = sectionsViewModel::deleteNeighborhoodRule,
-                                onOpenPermissions = { openSettingsGroup(SettingsGroup.PERMISSIONS) }
+                                onOpenPermissions = { openSettingsGroup(SettingsGroup.PERMISSIONS) },
+                                mapZones = sectionsState.mapZones,
+                                onUpsertMapZone = sectionsViewModel::upsertMapZone,
+                                onToggleMapZoneEnabled = sectionsViewModel::toggleMapZoneEnabled,
+                                onDeleteMapZone = sectionsViewModel::deleteMapZone,
+                                onSearchMapPlaces = sectionsViewModel::searchMapZonePlaces
                             )
                         }
 
@@ -896,10 +898,7 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onCalculateRoute = sectionsViewModel::calculateRouteForAddresses,
                                 onUnlockRobot = { sectionsViewModel.unlockRobot() },
                                 onSimulateOfferWithAutoGates = sectionsViewModel::simulateOfferWithAutoGates,
-                                onAiExtractOffer = sectionsViewModel::extractOfferWithAi,
-                                onClassifyNeighborhood = { name, risk ->
-                                    sectionsViewModel.upsertNeighborhoodRule(name = name, risk = risk)
-                                }
+                                onAiExtractOffer = sectionsViewModel::extractOfferWithAi
                             )
                         }
 
@@ -1024,7 +1023,11 @@ fun RodaNorteMainShell(container: AppContainer) {
                                 onSignOut = sectionsViewModel::signOut,
                                 initialGroup = initialGroup,
                                 // Sem fonte real de última sincronização ainda.
-                                lastSyncAtMillis = null
+                                lastSyncAtMillis = null,
+                                onUpsertMapZone = sectionsViewModel::upsertMapZone,
+                                onToggleMapZoneEnabled = sectionsViewModel::toggleMapZoneEnabled,
+                                onDeleteMapZone = sectionsViewModel::deleteMapZone,
+                                onSearchMapPlaces = sectionsViewModel::searchMapZonePlaces
                             )
                             }
                         }

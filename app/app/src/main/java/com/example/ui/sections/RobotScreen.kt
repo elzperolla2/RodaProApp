@@ -17,9 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.content.Context
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
@@ -57,7 +58,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.network.GeoPoint
 import com.example.core.security.DriverProfile
+import com.example.data.local.MapZoneEntity
 import com.example.data.local.NeighborhoodRuleEntity
 import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.PlatformBotMode
@@ -85,8 +88,8 @@ import com.example.ui.components.StatusPill
 import com.example.ui.theme.ProfitGreenContainer
 
 /**
- * Central unificada do Robô de Aceitação (4 abas: Robôs | Plataformas | Bairros | Log)
- * + editor direto do robô selecionado, no visual Obsidian-Slate + Ouro + Esmeralda.
+ * Central unificada do Robô de Aceitação (4 abas: Robôs | Plataformas | Zonas | Log)
+ * + editor direto do robô e editor interativo de zonas no mapa.
  */
 @Composable
 fun RobotScreen(
@@ -103,17 +106,24 @@ fun RobotScreen(
     onBack: () -> Unit = {},
     onClearRobotLog: () -> Unit = {},
     driver: DriverProfile? = null,
-    neighborhoodRules: List<NeighborhoodRuleEntity> = emptyList(),
+    @Suppress("UNUSED_PARAMETER") neighborhoodRules: List<NeighborhoodRuleEntity> = emptyList(),
     onTogglePlatformMode: (String, PlatformBotMode) -> Unit = { _, _ -> },
-    onUpsertNeighborhoodRule: (Long, String, NeighborhoodRisk, String) -> Unit = { _, _, _, _ -> },
-    onDeleteNeighborhoodRule: (Long) -> Unit = {},
-    onOpenPermissions: () -> Unit = {}
+    @Suppress("UNUSED_PARAMETER") onUpsertNeighborhoodRule: (Long, String, NeighborhoodRisk, String) -> Unit = { _, _, _, _ -> },
+    @Suppress("UNUSED_PARAMETER") onDeleteNeighborhoodRule: (Long) -> Unit = {},
+    onOpenPermissions: () -> Unit = {},
+    mapZones: List<MapZoneEntity> = emptyList(),
+    onUpsertMapZone: (MapZoneEntity) -> Unit = {},
+    onToggleMapZoneEnabled: (Long, Boolean) -> Unit = { _, _ -> },
+    onDeleteMapZone: (Long) -> Unit = {},
+    onSearchMapPlaces: suspend (Context, String) -> List<GeoPoint> = { _, _ -> emptyList() }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var robotTab by rememberSaveable { mutableIntStateOf(0) }
     var editingRobotId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showMapZoneEditor by rememberSaveable { mutableStateOf(false) }
+    var editingMapZoneId by rememberSaveable { mutableStateOf<Long?>(null) }
     var missingPermDialog by rememberSaveable { mutableStateOf<String?>(null) }
 
     var permissionsSnapshot by remember {
@@ -195,6 +205,22 @@ fun RobotScreen(
             )
         }
         editingRobotId = null
+    }
+
+    if (showMapZoneEditor) {
+        MapZoneEditorScreen(
+            zones = mapZones,
+            driver = driver,
+            initialEditingZoneId = editingMapZoneId,
+            onUpsertZone = onUpsertMapZone,
+            onDeleteZone = onDeleteMapZone,
+            onSearchPlaces = onSearchMapPlaces,
+            onBack = {
+                showMapZoneEditor = false
+                editingMapZoneId = null
+            }
+        )
+        return
     }
 
     // Sub-tela de edição de UM robô específico (substitui múltiplos modais)
@@ -418,45 +444,14 @@ fun RobotScreen(
                     }
 
                     2 -> item {
-                        RobotNeighborhoodsTabContent(
-                            rules = neighborhoodRules,
-                            robots = robots,
-                            onToggleBlockBad = { block ->
-                                onUpdateOverlayConfig { current ->
-                                    val base = if (current.robots.isEmpty()) {
-                                        listOf(RobotConfig.shortRidesDefault(), RobotConfig.longRidesDefault())
-                                    } else {
-                                        current.robots
-                                    }
-                                    val anyEnabled = base.any { it.enabled }
-                                    current.copy(
-                                        robots = base.mapIndexed { idx, r ->
-                                            if ((anyEnabled && r.enabled) || (!anyEnabled && idx == 0)) {
-                                                r.copy(blockBadNeighborhood = block)
-                                            } else r
-                                        }
-                                    )
-                                }
+                        RobotMapZonesTabContent(
+                            zones = mapZones,
+                            onOpenMapEditor = { zoneId ->
+                                editingMapZoneId = zoneId
+                                showMapZoneEditor = true
                             },
-                            onToggleBlockUnknown = { block ->
-                                onUpdateOverlayConfig { current ->
-                                    val base = if (current.robots.isEmpty()) {
-                                        listOf(RobotConfig.shortRidesDefault(), RobotConfig.longRidesDefault())
-                                    } else {
-                                        current.robots
-                                    }
-                                    val anyEnabled = base.any { it.enabled }
-                                    current.copy(
-                                        robots = base.mapIndexed { idx, r ->
-                                            if ((anyEnabled && r.enabled) || (!anyEnabled && idx == 0)) {
-                                                r.copy(blockUnknownNeighborhood = block)
-                                            } else r
-                                        }
-                                    )
-                                }
-                            },
-                            onUpsertNeighborhoodRule = onUpsertNeighborhoodRule,
-                            onDeleteNeighborhoodRule = onDeleteNeighborhoodRule
+                            onToggleZoneEnabled = onToggleMapZoneEnabled,
+                            onDeleteZone = onDeleteMapZone
                         )
                     }
 
@@ -531,7 +526,7 @@ private fun RobotSegmentedTabBar(
         listOf(
             RobotTabItem("Robôs", Icons.Filled.SmartToy, "robot_tab_robots"),
             RobotTabItem("Plataformas", Icons.Filled.Widgets, "robot_tab_platforms"),
-            RobotTabItem("Bairros", Icons.Filled.LocationOn, "robot_tab_neighborhoods"),
+            RobotTabItem("Zonas", Icons.Filled.Map, "robot_tab_zones"),
             RobotTabItem("Log", Icons.Filled.ReceiptLong, "robot_tab_log")
         )
     }

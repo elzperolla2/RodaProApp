@@ -2003,26 +2003,11 @@ private fun financeKm(value: Double): String {
 private fun financePercent(value: Float): String =
     "${"%.1f".format(value * 100f).replace('.', ',')}%"
 
-private fun financeShortDate(millis: Long): String {
-    val cal = Calendar.getInstance().apply { timeInMillis = millis }
-    return "%02d/%02d".format(cal.get(Calendar.DAY_OF_MONTH), cal.get(Calendar.MONTH) + 1)
-}
+private fun financeShortDate(millis: Long): String =
+    com.example.core.time.RodaTime.formatDayMonth(millis)
 
 private fun financeStartOfDay(millis: Long): Long =
-    Calendar.getInstance().apply {
-        timeInMillis = millis
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
+    com.example.core.time.RodaTime.startOfDayMillis(millis)
 
 private fun financeStartOfMonth(millis: Long): Long =
-    Calendar.getInstance().apply {
-        timeInMillis = millis
-        set(Calendar.DAY_OF_MONTH, 1)
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
+    com.example.core.time.RodaTime.startOfMonthMillis(millis)

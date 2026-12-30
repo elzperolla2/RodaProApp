@@ -8,8 +8,10 @@ import com.example.core.ai.AiMapsHotspotsReport
 import com.example.core.ai.AiOperationResult
 import com.example.core.ai.RodaNorteGeminiAiService
 import com.example.core.location.DriverLocationHelper
+import com.example.core.location.GoogleFirstGeocoder
 import com.example.core.network.AiOfferExtractionDto
 import com.example.core.network.FreeRouteCalculatorService
+import com.example.core.network.GeoPoint
 import com.example.core.network.LocalEventNewsItem
 import com.example.core.network.RouteCalculationResult
 import com.example.core.network.WeatherAndEventsService
@@ -23,6 +25,7 @@ import com.example.data.local.JourneyStatus
 import com.example.data.local.MaintenanceCategory
 import com.example.data.local.MaintenanceItemEntity
 import com.example.data.local.MaintenanceLogEntity
+import com.example.data.local.MapZoneEntity
 import com.example.data.local.MuralPostEntity
 import com.example.data.local.NeighborhoodRuleEntity
 import com.example.data.local.NotificationEntity
@@ -105,7 +108,7 @@ data class SectionsUiState(
     val fuelings: List<FuelingEntity> = emptyList(),
     val radarState: RadarUiState = RadarUiState(),
     val calendarMonthOffset: Int = 0,
-    val selectedCalendarDay: Int = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_MONTH),
+    val selectedCalendarDay: Int = com.example.core.time.RodaTime.dayOfMonth(System.currentTimeMillis()),
     val vehicleIndicators: VehicleIndicators = VehicleIndicators(null, null, null, null, null),
     val maintenanceSummary: MaintenanceSummary = MaintenanceSummary(0.0, 0.0, null, 0, 0, emptyList()),
     val maintenanceItems: List<MaintenanceItemEntity> = emptyList(),
@@ -120,6 +123,7 @@ data class SectionsUiState(
     /** Inicio do dia/turno exibido em Corridas. Fechar o turno avanca essa marca. */
     val dayViewStartMillis: Long = 0L,
     val neighborhoodRules: List<NeighborhoodRuleEntity> = emptyList(),
+    val mapZones: List<MapZoneEntity> = emptyList(),
     val overlayRobotConfig: RideEvaluationConfig = RideEvaluationConfig(),
     val robotRuntime: RobotRuntimeState = RobotRuntimeState(),
     val latestDetectedOutcome: DetectedOfferOutcome? = null,
@@ -173,7 +177,7 @@ class AppSectionsViewModel(
     private val _showRealMetricsMode = MutableStateFlow(true)
     private val _calendarMonthOffset = MutableStateFlow(0)
     private val _selectedCalendarDay = MutableStateFlow(
-        java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_MONTH)
+        com.example.core.time.RodaTime.dayOfMonth(System.currentTimeMillis())
     )
     private val _heatmapPeriod = MutableStateFlow(HeatmapPeriodFilter.MES)
     private val _heatmapMetricMode = MutableStateFlow(HeatmapMetricMode.PER_HOUR)
@@ -271,9 +275,10 @@ class AppSectionsViewModel(
             val maintenanceFlow = combine(
                 operationsRepository.observeMaintenanceItems(driverId),
                 operationsRepository.observeMaintenanceLogs(driverId),
-                operationsRepository.observeExpenses(driverId)
-            ) { items, logs, expenses ->
-                MaintenanceBundle(items = items, logs = logs, expenses = expenses)
+                operationsRepository.observeExpenses(driverId),
+                operationsRepository.observeMapZones()
+            ) { items, logs, expenses, mapZones ->
+                MaintenanceBundle(items = items, logs = logs, expenses = expenses, mapZones = mapZones)
             }
 
             val analyticsUiFlow = combine(
@@ -433,6 +438,7 @@ class AppSectionsViewModel(
                     touchedRides = touchedRides,
                     dayViewStartMillis = base.dayViewStartMillis,
                     neighborhoodRules = base.rules,
+                    mapZones = maint.mapZones,
                     overlayRobotConfig = base.config,
                     robotRuntime = runtimeState,
                     latestDetectedOutcome = prefs.detectedOutcome,
@@ -471,7 +477,8 @@ class AppSectionsViewModel(
     private data class MaintenanceBundle(
         val items: List<MaintenanceItemEntity>,
         val logs: List<MaintenanceLogEntity>,
-        val expenses: List<ExpenseEntity>
+        val expenses: List<ExpenseEntity>,
+        val mapZones: List<MapZoneEntity> = emptyList()
     )
 
     private data class PrefsBundle(
@@ -587,10 +594,8 @@ class AppSectionsViewModel(
             }
             return
         }
-        val displayedCal = java.util.Calendar.getInstance().apply {
-            add(java.util.Calendar.MONTH, offset)
-        }
-        val maxDayInMonth = displayedCal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+        val displayedMonthStart = com.example.core.time.RodaTime.startOfMonthMillis(now, offset)
+        val maxDayInMonth = com.example.core.time.RodaTime.daysInMonth(displayedMonthStart)
         if (currentDay < maxDayInMonth) {
             _selectedCalendarDay.value = currentDay + 1
         } else if (offset < 0) {
@@ -600,19 +605,17 @@ class AppSectionsViewModel(
     }
 
     fun selectYesterdayCalendarDay() {
-        val yesterday = java.util.Calendar.getInstance().apply {
-            add(java.util.Calendar.DAY_OF_MONTH, -1)
-        }
-        val today = java.util.Calendar.getInstance()
-        val monthDiff = (yesterday.get(java.util.Calendar.YEAR) - today.get(java.util.Calendar.YEAR)) * 12 +
-            (yesterday.get(java.util.Calendar.MONTH) - today.get(java.util.Calendar.MONTH))
+        val now = System.currentTimeMillis()
+        val yesterday = com.example.core.time.RodaTime.addDaysMillis(now, -1)
+        val monthDiff = (com.example.core.time.RodaTime.year(yesterday) - com.example.core.time.RodaTime.year(now)) * 12 +
+            (com.example.core.time.RodaTime.monthZeroBased(yesterday) - com.example.core.time.RodaTime.monthZeroBased(now))
         _calendarMonthOffset.value = monthDiff
-        _selectedCalendarDay.value = yesterday.get(java.util.Calendar.DAY_OF_MONTH)
+        _selectedCalendarDay.value = com.example.core.time.RodaTime.dayOfMonth(yesterday)
     }
 
     fun selectTodayCalendarDay() {
         _calendarMonthOffset.value = 0
-        _selectedCalendarDay.value = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_MONTH)
+        _selectedCalendarDay.value = com.example.core.time.RodaTime.dayOfMonth(System.currentTimeMillis())
     }
 
     fun previousCalendarMonth() {
@@ -623,9 +626,8 @@ class AppSectionsViewModel(
     fun nextCalendarMonth() {
         if (_calendarMonthOffset.value < 0) {
             _calendarMonthOffset.value += 1
-            val todayCal = java.util.Calendar.getInstance()
             _selectedCalendarDay.value = if (_calendarMonthOffset.value == 0) {
-                todayCal.get(java.util.Calendar.DAY_OF_MONTH)
+                com.example.core.time.RodaTime.dayOfMonth(System.currentTimeMillis())
             } else {
                 1
             }
@@ -890,8 +892,7 @@ class AppSectionsViewModel(
             isFilteringEventsWithAi = true,
             aiEventsFilterError = null
         )
-        val currentHourLabel = java.text.SimpleDateFormat("HH:mm", java.util.Locale("pt", "BR"))
-            .format(java.util.Date())
+        val currentHourLabel = com.example.core.time.RodaTime.formatTimeOnly(System.currentTimeMillis())
         when (val result = geminiAiService.filterDriverUsefulEvents(cityLabel, currentHourLabel, rawItems)) {
             is AiOperationResult.Success -> {
                 _radarState.value = _radarState.value.copy(
@@ -944,8 +945,7 @@ class AppSectionsViewModel(
         if (_aiAnalyticsState.value.isLoading) return
         val snapshot = uiState.value
         val city = snapshot.driver?.city?.takeIf { it.isNotBlank() } ?: snapshot.radarState.activeCity
-        val currentHourLabel = java.text.SimpleDateFormat("HH:mm", java.util.Locale("pt", "BR"))
-            .format(java.util.Date())
+        val currentHourLabel = com.example.core.time.RodaTime.formatTimeOnly(System.currentTimeMillis())
 
         viewModelScope.launch {
             _aiAnalyticsState.value = _aiAnalyticsState.value.copy(
@@ -984,8 +984,7 @@ class AppSectionsViewModel(
         if (_mapsHotspotsState.value.isLoading) return
         val snapshot = uiState.value
         val city = snapshot.driver?.city?.takeIf { it.isNotBlank() } ?: snapshot.radarState.activeCity
-        val currentHourLabel = java.text.SimpleDateFormat("HH:mm", java.util.Locale("pt", "BR"))
-            .format(java.util.Date())
+        val currentHourLabel = com.example.core.time.RodaTime.formatTimeOnly(System.currentTimeMillis())
         val topNeighborhoods = snapshot.heatmapReport?.bestNeighborhoods?.map { it.name }.orEmpty()
 
         viewModelScope.launch {
@@ -1438,6 +1437,43 @@ class AppSectionsViewModel(
         viewModelScope.launch {
             applyFeedback(operationsRepository.deleteNeighborhoodRule(ruleId))
         }
+    }
+
+    fun upsertMapZone(zone: MapZoneEntity) {
+        viewModelScope.launch {
+            runCatching { operationsRepository.upsertMapZone(zone) }
+                .onSuccess { markSaved() }
+                .onFailure { applyFeedback(OperationFeedback.Error("Não foi possível salvar a zona no mapa.")) }
+        }
+    }
+
+    fun toggleMapZoneEnabled(zoneId: Long, enabled: Boolean) {
+        viewModelScope.launch {
+            runCatching { operationsRepository.toggleMapZoneEnabled(zoneId, enabled) }
+                .onSuccess { markSaved() }
+                .onFailure { applyFeedback(OperationFeedback.Error("Não foi possível atualizar a zona no mapa.")) }
+        }
+    }
+
+    fun deleteMapZone(zoneId: Long) {
+        viewModelScope.launch {
+            runCatching { operationsRepository.deleteMapZone(zoneId) }
+                .onSuccess { markSaved() }
+                .onFailure { applyFeedback(OperationFeedback.Error("Não foi possível remover a zona no mapa.")) }
+        }
+    }
+
+    suspend fun searchMapZonePlaces(context: Context, query: String): List<GeoPoint> {
+        val driver = uiState.value.driver
+        val cityBias = driver?.city?.takeIf { it.isNotBlank() }
+            ?: uiState.value.radarState.activeCity.ifBlank { "Ji-Paraná, RO" }
+        return GoogleFirstGeocoder.searchPlaceCandidates(
+            context = context,
+            query = query,
+            cityBias = cityBias,
+            focusLat = driver?.focusLatitude,
+            focusLon = driver?.focusLongitude
+        )
     }
 
     fun saveVehicleProfile(

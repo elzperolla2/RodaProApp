@@ -37,6 +37,9 @@ import com.example.data.local.MaintenanceItemEntity
 import com.example.data.local.MaintenanceLogEntity
 import com.example.data.local.MuralDao
 import com.example.data.local.MuralPostEntity
+import com.example.core.location.GoogleFirstGeocoder
+import com.example.data.local.MapZoneDao
+import com.example.data.local.MapZoneEntity
 import com.example.data.local.NeighborhoodRuleDao
 import com.example.data.local.NeighborhoodRuleEntity
 import com.example.data.local.NotificationDao
@@ -158,7 +161,8 @@ class DriverOperationsRepository(
     val maintenanceEngine: MaintenanceEngine = MaintenanceEngine(),
     val rideEvaluationEngine: RideEvaluationEngine = RideEvaluationEngine(),
     val rideTextParser: RideTextAndRouteParser = RideTextAndRouteParser(),
-    private val appContext: Context? = null
+    private val appContext: Context? = null,
+    private val mapZoneDao: MapZoneDao? = null
 ) {
     /**
      * Custos do veículo mudam raramente. Guardar por 60s evita 2 consultas ao
@@ -229,6 +233,23 @@ class DriverOperationsRepository(
 
     fun observeNeighborhoodRules(): Flow<List<NeighborhoodRuleEntity>> =
         neighborhoodRuleDao.observeRules()
+
+    fun observeMapZones(): Flow<List<MapZoneEntity>> =
+        mapZoneDao?.observeZones() ?: flowOf(emptyList())
+
+    suspend fun getEnabledMapZonesOnce(): List<MapZoneEntity> =
+        mapZoneDao?.getEnabledZonesOnce().orEmpty()
+
+    suspend fun upsertMapZone(zone: MapZoneEntity): Long =
+        mapZoneDao?.upsertZone(zone.copy(updatedAtMillis = System.currentTimeMillis())) ?: 0L
+
+    suspend fun toggleMapZoneEnabled(zoneId: Long, enabled: Boolean) {
+        mapZoneDao?.setZoneEnabled(zoneId, enabled, System.currentTimeMillis())
+    }
+
+    suspend fun deleteMapZone(zoneId: Long) {
+        mapZoneDao?.deleteZoneById(zoneId)
+    }
 
     fun observeOverlayRobotConfig(): Flow<RideEvaluationConfig> =
         overlayRobotConfigStore.configFlow
@@ -726,7 +747,8 @@ class DriverOperationsRepository(
      */
     suspend fun evaluateOfferForCard(
         driverId: String,
-        offer: ParsedRideOffer
+        offer: ParsedRideOffer,
+        mapZoneBlockReason: String? = null
     ): com.example.domain.rides.RideEvaluationResult {
         val config = overlayRobotConfigStore.getCurrent()
         val rules = neighborhoodRuleDao.getRulesOnce()
@@ -746,7 +768,8 @@ class DriverOperationsRepository(
                 indicators.depreciationPerKmBrl,
             dailyFixedCostPerRideBrl = 0.0,
             neighborhoodRules = rules,
-            fixedCostPerHourBrl = financialEngine.fixedCostPerHour(vehicleProfile, config)
+            fixedCostPerHourBrl = financialEngine.fixedCostPerHour(vehicleProfile, config),
+            mapZoneBlockReason = mapZoneBlockReason
         )
     }
 
@@ -766,12 +789,68 @@ class DriverOperationsRepository(
         return OperationFeedback.Success("Viagem estimada por rota aplicada.")
     }
 
+    /**
+     * Atualiza distância, tempo, custos, lucro líquido, nota e o snapshot escuro do mapa
+     * para uma corrida após o cálculo Google-First + OSRM em segundo plano.
+     */
+    suspend fun applyFullRouteEnrichment(
+        driverId: String,
+        rideId: Long,
+        updatedOffer: ParsedRideOffer,
+        evaluation: com.example.domain.rides.RideEvaluationResult,
+        providerNote: String
+    ): OperationFeedback {
+        val existing = rideDao.getRideById(rideId)
+            ?: return OperationFeedback.Error("Corrida não encontrada para enriquecimento.")
+        val baseNote = existing.notes.substringBefore(" • viagem estimada").take(200)
+        rideDao.updateEnrichedRideMetrics(
+            rideId = rideId,
+            tripKm = updatedOffer.tripDistanceKm.coerceAtLeast(0.0),
+            durationMinutes = evaluation.totalMinutes,
+            estimatedCostBrl = evaluation.estimatedCostBrl,
+            estimatedNetProfitBrl = evaluation.estimatedNetProfitBrl,
+            qualityRating = evaluation.semaphoreGrade.name,
+            notes = "$baseNote • $providerNote"
+        )
+        appContext?.let { ctx ->
+            val gradeArgb = gradeToMapColorArgb(evaluation.semaphoreGrade)
+            backgroundScope.launch {
+                val city = runCatching { sessionStore.getEncryptedVaultSession()?.driver?.city.orEmpty() }
+                    .getOrDefault("")
+                RideMapCacheManager.enqueueSnapshotGeneration(
+                    context = ctx,
+                    rideId = rideId,
+                    originText = updatedOffer.originText,
+                    destinationText = updatedOffer.destinationText,
+                    cityHint = city,
+                    gradeColorArgb = gradeArgb,
+                    forceRefresh = true
+                )
+            }
+        }
+        return OperationFeedback.Success("Rota e métricas enriquecidas em segundo plano.")
+    }
+
+    private fun addressesOverlapForCoalescing(a: String, b: String): Boolean {
+        val ca = TextNormalizer.normalize(GoogleFirstGeocoder.cleanRawAddress(a))
+        val cb = TextNormalizer.normalize(GoogleFirstGeocoder.cleanRawAddress(b))
+        if (ca.isBlank() || cb.isBlank()) return ca == cb
+        if (ca.contains(cb) || cb.contains(ca)) return true
+        val tokensA = ca.split(Regex("[^a-z0-9]+")).filter { it.length >= 4 }.toSet()
+        val tokensB = cb.split(Regex("[^a-z0-9]+")).filter { it.length >= 4 }.toSet()
+        if (tokensA.isEmpty() || tokensB.isEmpty()) return ca == cb
+        val common = tokensA.intersect(tokensB).size
+        return common >= minOf(2, minOf(tokensA.size, tokensB.size))
+    }
+
     suspend fun processDetectedOffer(
         driverId: String,
         offer: ParsedRideOffer,
         promoteImmediatelyIfRobotAccepts: Boolean = true,
         /** Config já em memória (serviço); evita reler o DataStore por oferta. */
-        configOverride: RideEvaluationConfig? = null
+        configOverride: RideEvaluationConfig? = null,
+        existingRideId: Long? = null,
+        mapZoneBlockReason: String? = null
     ): DetectedOfferOutcome {
         val config = configOverride ?: overlayRobotConfigStore.getCurrent()
         val now = System.currentTimeMillis()
@@ -816,7 +895,8 @@ class DriverOperationsRepository(
                 costInputs.indicators.depreciationPerKmBrl,
             dailyFixedCostPerRideBrl = 0.0,
             neighborhoodRules = costInputs.rules,
-            fixedCostPerHourBrl = costInputs.fixedCostPerHourBrl
+            fixedCostPerHourBrl = costInputs.fixedCostPerHourBrl,
+            mapZoneBlockReason = mapZoneBlockReason
         )
 
         val shouldAutoRegister = promoteImmediatelyIfRobotAccepts &&
@@ -827,6 +907,89 @@ class DriverOperationsRepository(
             RideRecordState.REGISTRADA
         } else {
             RideRecordState.TOCADA
+        }
+
+        val coalesceTarget: RideEntity? = if (savedState == RideRecordState.TOCADA) {
+            val direct = existingRideId?.takeIf { it > 0L }
+                ?.let { rideDao.getRideById(it) }
+                ?.takeIf { it.rideState == RideRecordState.TOCADA.name }
+            direct ?: rideDao.getRecentRidesOnce(driverId, 10).firstOrNull { recent ->
+                recent.rideState == RideRecordState.TOCADA.name &&
+                    recent.platform == offer.platform.name &&
+                    (now - recent.timestampMillis) in 0L..(4 * 60_000L) &&
+                    kotlin.math.abs(recent.grossAmount - offer.fareBrl) < 0.01 &&
+                    addressesOverlapForCoalescing(recent.originText, offer.originText) &&
+                    addressesOverlapForCoalescing(recent.destinationText, offer.destinationText)
+            }
+        } else {
+            null
+        }
+
+        if (coalesceTarget != null) {
+            val mergedOrigin = if (offer.originText.length >= coalesceTarget.originText.length) {
+                offer.originText
+            } else {
+                coalesceTarget.originText
+            }
+            val mergedDest = if (offer.destinationText.length >= coalesceTarget.destinationText.length) {
+                offer.destinationText
+            } else {
+                coalesceTarget.destinationText
+            }
+            val mergedTripKm = if (offer.tripDistanceKm > 0.0) {
+                offer.tripDistanceKm
+            } else {
+                coalesceTarget.distanceKm
+            }
+            val mergedDuration = if (offer.tripDistanceKm > 0.0) {
+                evaluation.totalMinutes
+            } else {
+                maxOf(coalesceTarget.durationMinutes, evaluation.totalMinutes)
+            }
+            rideDao.updateDetectedOfferCoalesced(
+                rideId = coalesceTarget.id,
+                grossAmount = offer.fareBrl,
+                netPlatformAmount = offer.fareBrl,
+                pickupDistanceKm = offer.pickupDistanceKm.takeIf { it > 0.0 } ?: coalesceTarget.pickupDistanceKm,
+                tripDistanceKm = mergedTripKm,
+                durationMinutes = mergedDuration,
+                originText = mergedOrigin,
+                destinationText = mergedDest,
+                originNeighborhood = evaluation.originNeighborhood.name,
+                destinationNeighborhood = evaluation.destinationNeighborhood.name,
+                estimatedCostBrl = evaluation.estimatedCostBrl,
+                estimatedNetProfitBrl = evaluation.estimatedNetProfitBrl,
+                qualityRating = evaluation.semaphoreGrade.name,
+                timestampMillis = now,
+                notes = evaluation.autoAcceptReason
+            )
+            appContext?.let { ctx ->
+                val gradeArgb = gradeToMapColorArgb(evaluation.semaphoreGrade)
+                backgroundScope.launch {
+                    val city = runCatching { sessionStore.getEncryptedVaultSession()?.driver?.city.orEmpty() }
+                        .getOrDefault("")
+                    RideMapCacheManager.enqueueSnapshotGeneration(
+                        context = ctx,
+                        rideId = coalesceTarget.id,
+                        originText = mergedOrigin,
+                        destinationText = mergedDest.ifBlank { evaluation.destinationNeighborhood.name },
+                        cityHint = city,
+                        gradeColorArgb = gradeArgb,
+                        forceRefresh = mergedOrigin != coalesceTarget.originText || mergedDest != coalesceTarget.destinationText
+                    )
+                }
+            }
+            return DetectedOfferOutcome(
+                rideId = coalesceTarget.id,
+                offer = offer.copy(
+                    originText = mergedOrigin,
+                    destinationText = mergedDest,
+                    tripDistanceKm = mergedTripKm
+                ),
+                evaluation = evaluation,
+                savedState = savedState,
+                config = config
+            )
         }
 
         val openJourney = journeyDao.getCurrentOpenJourney(driverId)
@@ -844,7 +1007,7 @@ class DriverOperationsRepository(
             captureSource = CaptureSource.AUTO_CAPTURE.name,
             estimatedCostBrl = evaluation.estimatedCostBrl,
             estimatedNetProfitBrl = evaluation.estimatedNetProfitBrl,
-            timestampMillis = System.currentTimeMillis(),
+            timestampMillis = now,
             notes = evaluation.autoAcceptReason,
             syncStatus = SyncStatus.PENDING_SYNC.name,
             rideState = savedState.name,
@@ -1180,18 +1343,8 @@ class DriverOperationsRepository(
         }
         return removed
     }
-    /**
-     * Cadastro de bairros FORA do caminho critico: roda em segundo plano, depois
-     * que o card ja foi avaliado e exibido. Nunca atrasa a decisao.
-     */
-    fun rememberBairrosAsync(originText: String, destinationText: String) {
-        val origin = rideEvaluationEngine.extractBairro(originText)
-        val destination = rideEvaluationEngine.extractBairro(destinationText)
-        if (origin.isBlank() && destination.isBlank()) return
-        backgroundScope.launch {
-            runCatching { rememberNeighborhoods(origin, destination) }
-        }
-    }
+    /** No-op: trava automática por bairro substituída por Zonas no Mapa. */
+    fun rememberBairrosAsync(originText: String, destinationText: String) = Unit
     /** Recalcula o bairro das corridas antigas gravadas com a regra velha. */
     suspend fun repairRideNeighborhoods(driverId: String): Int {
         val rides = rideDao.getAllRidesOnce(driverId)

@@ -818,7 +818,7 @@ internal fun RideOfferRedesignCard(
     }
 
     val timeText = remember(ride.timestampMillis) {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ride.timestampMillis))
+        com.example.core.time.RodaTime.formatTimeOnly(ride.timestampMillis)
     }
     val totalKm = (ride.pickupDistanceKm + ride.distanceKm).coerceAtLeast(ride.distanceKm)
     val ptBr = remember { Locale("pt", "BR") }
@@ -1144,7 +1144,7 @@ internal fun RideDetailRedesignSheet(
     cityHint: String = "",
     onDismiss: () -> Unit,
     onAccept: () -> Unit,
-    onClassify: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onClassify: () -> Unit = {},
     onDelete: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1158,7 +1158,7 @@ internal fun RideDetailRedesignSheet(
     }
     val gradeColor = gradeVisualColor(metrics.grade)
     val timeText = remember(ride.timestampMillis) {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ride.timestampMillis))
+        com.example.core.time.RodaTime.formatTimeOnly(ride.timestampMillis)
     }
     val ptBr = remember { Locale("pt", "BR") }
     val isTouched = ride.rideState == RideRecordState.TOCADA.name
@@ -1358,10 +1358,6 @@ internal fun RideDetailRedesignSheet(
                         address = ride.destinationText.ifBlank {
                             ride.destinationNeighborhood.ifBlank { "Destino não informado" }
                         },
-                        subtitle = ride.destinationNeighborhood.takeIf { it.isNotBlank() }?.let {
-                            "Bairro: $it • Toque para classificar"
-                        },
-                        onClickText = onClassify,
                         onOpenMap = { openMapsSingle(context, ride.destinationText.ifBlank { ride.destinationNeighborhood }) }
                     )
                 }

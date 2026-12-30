@@ -65,6 +65,7 @@ import com.example.data.local.FuelingEntity
 import com.example.data.local.JourneyDistanceSource
 import com.example.data.local.JourneyEntity
 import com.example.data.local.JourneyStatus
+import com.example.data.local.MapZoneEntity
 import com.example.data.local.RideEntity
 import com.example.data.local.RidePlatform
 import com.example.core.network.PlatformLogoCache
@@ -75,6 +76,8 @@ import com.example.domain.financial.HomeFinancialSummary
 import com.example.domain.financial.JourneyCoverageSnapshot
 import com.example.domain.financial.PeriodMetricsSummary
 import com.example.domain.financial.PlatformBreakdown
+import com.example.domain.rides.MapZoneBlockMode
+import com.example.domain.rides.MapZoneShape
 import com.example.domain.rides.PlatformBotMode
 import com.example.domain.rides.PlatformCatalog
 import com.example.domain.rides.PlatformSpec
@@ -555,6 +558,54 @@ class ReformulacaoScreenshotTest {
         composeRule.onNodeWithTag("robot_card_edit_robot_short", useUnmergedTree = true).performClick()
         composeRule.mainClock.advanceTimeBy(800)
         capture("sync464-robo-editor-s23")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureSync465RoboZonasEEditorS23() {
+        val zones = listOf(
+            MapZoneEntity(
+                id = 1L,
+                name = "Área Central Restrita",
+                shapeType = MapZoneShape.SQUARE.name,
+                blockMode = MapZoneBlockMode.DROPOFF.name,
+                pointsSerialized = "-10.8800,-61.9500;-10.8800,-61.9400;-10.8900,-61.9400;-10.8900,-61.9500",
+                centerLat = -10.8850,
+                centerLon = -61.9450,
+                enabled = true
+            ),
+            MapZoneEntity(
+                id = 2L,
+                name = "Distrito Norte",
+                shapeType = MapZoneShape.HEXAGON.name,
+                blockMode = MapZoneBlockMode.BOTH.name,
+                pointsSerialized = "-10.8600,-61.9500;-10.8600,-61.9400;-10.8700,-61.9400",
+                centerLat = -10.8650,
+                centerLon = -61.9450,
+                enabled = false
+            )
+        )
+        setEscalaRealContent(RodaNorteDestination.Robot) {
+            RobotScreen(
+                config = robotConfig(),
+                robotRuntimeController = RobotRuntimeController,
+                snackbarHostState = remember { SnackbarHostState() },
+                onUpdateOverlayConfig = {},
+                onToggleFloatingBubble = {},
+                onUnlockRobot = {},
+                onNavigateToPlatforms = {},
+                onNavigateToRules = {},
+                onNavigateToLog = {},
+                onClearFeedback = {},
+                mapZones = zones
+            )
+        }
+        composeRule.onNodeWithTag("robot_tab_zones").performClick()
+        composeRule.mainClock.advanceTimeBy(800)
+        capture("sync465-robo-zonas-s23")
+        composeRule.onNodeWithTag("robot_open_map_zones_button").performClick()
+        composeRule.mainClock.advanceTimeBy(800)
+        capture("sync465-editor-zonas-s23")
     }
 
     @Test

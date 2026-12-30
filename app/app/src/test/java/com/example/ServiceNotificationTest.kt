@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
  * continua sendo a única notificação que aparece sozinha.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class ServiceNotificationTest {
 
     @Test

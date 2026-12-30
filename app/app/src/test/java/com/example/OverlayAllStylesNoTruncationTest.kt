@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
  * por maxLines). O tamanho é ajustado depois, escalando o card inteiro.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [35])
 class OverlayAllStylesNoTruncationTest {
 
     private fun spec(style: SemaphoreOverlayStyle) = OverlayRenderSpec(

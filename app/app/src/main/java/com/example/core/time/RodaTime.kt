@@ -26,6 +26,7 @@ object RodaTime {
 
     private val dateTimeFmt = ThreadLocal<SimpleDateFormat>()
     private val timeOnlyFmt = ThreadLocal<SimpleDateFormat>()
+    private val timeWithSecondsFmt = ThreadLocal<SimpleDateFormat>()
     private val dateOnlyFmt = ThreadLocal<SimpleDateFormat>()
     private val dayMonthFmt = ThreadLocal<SimpleDateFormat>()
     private val fullDateFmt = ThreadLocal<SimpleDateFormat>()
@@ -114,6 +115,9 @@ object RodaTime {
 
     fun formatTimeOnly(millis: Long): String =
         threadLocalFormat(timeOnlyFmt, "HH:mm").format(Date(millis))
+
+    fun formatTimeWithSeconds(millis: Long): String =
+        threadLocalFormat(timeWithSecondsFmt, "HH:mm:ss").format(Date(millis))
 
     fun formatDateOnly(millis: Long): String =
         threadLocalFormat(dateOnlyFmt, "dd/MM/yyyy").format(Date(millis))

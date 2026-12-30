@@ -168,7 +168,8 @@ class FreeRouteCalculatorService(
      * URL HTTPS do painel. Quando existe, a rota por endereço tenta primeiro
      * /api/v1/geo/address-route, que usa cache no SQLite e OSRM próprio.
      */
-    private val panelBaseUrlProvider: suspend () -> String? = { null }
+    private val panelBaseUrlProvider: suspend () -> String? = { null },
+    private val appContext: android.content.Context? = null
 ) {
 
     private val moshi: Moshi = Moshi.Builder()
@@ -248,21 +249,51 @@ class FreeRouteCalculatorService(
                 return@withContext rememberRoute(routeCacheKey, it)
             }
 
+            // 1) Resolve coordenadas exatas via Google (Maps/Places + Android GMS) e aplica no roteador gratuito OSRM
+            val originGoogle = com.example.core.location.GoogleFirstGeocoder.resolveCoordinates(
+                context = appContext,
+                rawAddress = cleanOrigin,
+                cityBias = defaultCityBias,
+                focusLat = focusLatitude,
+                focusLon = focusLongitude,
+                allowNetwork = true,
+                timeoutMs = 3600L
+            )
+            val destGoogle = com.example.core.location.GoogleFirstGeocoder.resolveCoordinates(
+                context = appContext,
+                rawAddress = cleanDest,
+                cityBias = defaultCityBias,
+                focusLat = focusLatitude,
+                focusLon = focusLongitude,
+                allowNetwork = true,
+                timeoutMs = 3600L
+            )
+
             // Determina centro geográfico da cidade do motorista para priorizar resultados da região
-            val focusCenter: GeoPoint? = when {
-                focusLatitude != null && focusLongitude != null ->
-                    GeoPoint(focusLatitude, focusLongitude, defaultCityBias)
-                defaultCityBias.isNotBlank() ->
-                    resolveCityCenter(defaultCityBias)
-                else -> null
+            val focusCenter: GeoPoint? by lazy {
+                when {
+                    focusLatitude != null && focusLongitude != null ->
+                        GeoPoint(focusLatitude, focusLongitude, defaultCityBias)
+                    else -> null
+                }
             }
 
-            val originPoint = geocodeAddress(cleanOrigin, defaultCityBias, focusCenter)
+            val originPoint = originGoogle
+                ?: geocodeAddress(
+                    cleanOrigin,
+                    defaultCityBias,
+                    focusCenter ?: defaultCityBias.takeIf { it.isNotBlank() }?.let { resolveCityCenter(it) }
+                )
                 ?: return@withContext RouteCalculationResult.Error(
                     "Não encontramos o endereço A (\"$cleanOrigin\") na região de $defaultCityBias. Tente incluir rua ou bairro."
                 )
 
-            val destPoint = geocodeAddress(cleanDest, defaultCityBias, focusCenter)
+            val destPoint = destGoogle
+                ?: geocodeAddress(
+                    cleanDest,
+                    defaultCityBias,
+                    focusCenter ?: defaultCityBias.takeIf { it.isNotBlank() }?.let { resolveCityCenter(it) }
+                )
                 ?: return@withContext RouteCalculationResult.Error(
                     "Não encontramos o endereço B (\"$cleanDest\") na região de $defaultCityBias. Tente incluir rua ou bairro."
                 )

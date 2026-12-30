@@ -27,6 +27,7 @@ import kotlin.math.floor
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35]) // SDK 36 do Robolectric exige Java 21; build local é JDK 17
+
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RideMapCacheAndOverlayTest {
 
