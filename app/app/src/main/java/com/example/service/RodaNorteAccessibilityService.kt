@@ -252,6 +252,10 @@ class RodaNorteAccessibilityService : AccessibilityService() {
         }
         // Plataforma cadastrada mas desmarcada no Semáforo: também não lê.
         if (!isMonitoredNow(eventSpec.id)) return
+        // Hard-Lock absoluto: nenhuma nova leitura ou aceite até confirmação manual "Sim".
+        if ((application as? RodaNorteApp)?.container?.robotRuntimeController?.isBlockedByHardLock() == true) {
+            return
+        }
         // Rajadas de CONTENT_CHANGED (mapa, cronometro, progresso) chegam
         // dezenas de vezes por segundo. A arvore so e varrida na hora quando o
         // PROPRIO evento ja traz valor + distancia; "R$" sozinho aparece na
@@ -378,6 +382,10 @@ class RodaNorteAccessibilityService : AccessibilityService() {
     ) {
         val expectedSpec = PlatformCatalog.forPackage(expectedPkg) ?: return
         if (!isMonitoredNow(expectedSpec.id)) return
+        // Hard-Lock absoluto: bloqueia também callbacks já agendados antes da trava.
+        if ((application as? RodaNorteApp)?.container?.robotRuntimeController?.isBlockedByHardLock() == true) {
+            return
+        }
         // Medicao obrigatoria: cada etapa do card ganha timestamp. O resumo
         // vai para o Logcat (tag RodaPerf) e para o Log do Robo.
         val perf = OfferPerf(expectedSpec.id)
@@ -920,16 +928,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                 if (!pendingOffers.contains(pending)) return
                 if (System.currentTimeMillis() - pending.startedAt > pending.timeoutMs) {
                     if (pending.autoAccepted) {
-                        // O toque foi dado, mas a plataforma não confirmou a
-                        // corrida. Libera a trava provisória para não deixar o
-                        // motorista preso em uma corrida que não existe.
-                        if (runtime.isBlockedByHardLock() &&
-                            runtime.state.value.lockedPlatformId == spec.id
-                        ) {
-                            runtime.forceUnlock(
-                                "Aceite não confirmado em ${pending.timeoutMs / 1000}s"
-                            )
-                        }
+                        // Regra de segurança: nenhum timeout destrava o robô sozinho.
+                        // Somente a confirmação manual "Sim" (janela de 5s) libera o Hard-Lock.
                         runtime.recordCapture(
                             platformName = spec.name,
                             fareBrl = pending.outcome.offer.fareBrl,
@@ -938,7 +938,7 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             durationMinutes = pending.outcome.offer.durationMinutes,
                             etaEstimated = pending.outcome.offer.etaEstimated,
                             action = "ACEITE_NAO_CONFIRMADO",
-                            reason = "Sem confirmação de corrida em ${pending.timeoutMs / 1000}s; trava provisória liberada. Auto-aceite continua desligado.",
+                            reason = "Sem confirmação em ${pending.timeoutMs / 1000}s; Hard-Lock mantido até destravamento manual.",
                             robotId = pending.robotId
                         )
                     }
@@ -1148,12 +1148,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                         LOST_ANCHORS.any { anchor -> line.contains(anchor, ignoreCase = true) }
                     }
                     if (lost) {
-                        // Corrida perdida não pode deixar o bot em OFF: destrava
-                        // e volta a monitorar para pegar a próxima oferta.
-                        RobotUnlock.unlockAndMonitor(
-                            this@RodaNorteAccessibilityService,
-                            "Corrida nao confirmada (outro motorista)"
-                        )
+                        // Regra de segurança: nem corrida perdida destrava sozinha.
+                        // O motorista deve confirmar manualmente "Sim" (janela de 5s).
                         runtime.recordCapture(
                             platformName = spec.name,
                             fareBrl = 0.0,
@@ -1161,29 +1157,26 @@ class RodaNorteAccessibilityService : AccessibilityService() {
                             durationMinutes = 0,
                             etaEstimated = false,
                             action = "PERDIDA",
-                            reason = "Plataforma avisou que outro motorista ficou com a corrida"
+                            reason = "Plataforma avisou que outro motorista ficou com a corrida; Hard-Lock mantido até destravamento manual."
                         )
                         stopRideEndWatch()
                         return
                     }
 
                     // Tela de avaliacao do passageiro = corrida encerrada.
+                    // Regra de segurança: fim de corrida NÃO destrava nem abre pedido automático.
                     val ratingScreen = nodes.any { line ->
                         RATING_ANCHORS.any { anchor -> line.contains(anchor, ignoreCase = true) }
                     }
                     if (ratingScreen) {
-                        RodaNorteOverlayService.requestUnlock(
-                            this@RodaNorteAccessibilityService,
-                            "Corrida finalizada (tela de avaliação)"
-                        )
                         runtime.recordCapture(
                             platformName = spec.name,
                             fareBrl = 0.0,
                             totalKm = 0.0,
                             durationMinutes = 0,
                             etaEstimated = false,
-                            action = "DESTRAVANDO",
-                            reason = "Tela de avaliacao detectada; aviso de 5s antes de destravar"
+                            action = "CORRIDA_ENCERRADA",
+                            reason = "Tela de avaliação detectada; Hard-Lock mantido até destravamento manual."
                         )
                         stopRideEndWatch()
                         return
@@ -1426,6 +1419,8 @@ class RodaNorteAccessibilityService : AccessibilityService() {
             }
             return
         }
+        if (!offer.fareBrl.isFinite() || offer.fareBrl <= 0.0) return
+        if (isDuplicateOrTooSoon(spec.id, offer)) return
         scope.launch {
             val driverId = container.authRepository.activeSessionFlow.firstOrNull()?.driver?.id
                 ?: return@launch

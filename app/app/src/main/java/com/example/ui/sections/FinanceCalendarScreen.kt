@@ -297,7 +297,7 @@ private fun FinanceTopBar(onNavigateBack: (() -> Unit)? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (onNavigateBack != null) {
@@ -313,18 +313,25 @@ private fun FinanceTopBar(onNavigateBack: (() -> Unit)? = null) {
             }
         }
         RodaNorteTowersEmblem(size = 38.dp)
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
-            text = "Financeiro",
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold
-            ),
-            color = Color.White,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column {
+            Text(
+                text = "Custos & Despesas",
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.ExtraBold
+                ),
+                color = Color.White,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Agenda, gastos, metas e relatórios",
+                style = MaterialTheme.typography.labelSmall,
+                color = FinTextSecondary
+            )
+        }
     }
 }
 
@@ -335,7 +342,7 @@ private fun FinanceSegmentedTabs(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(50),
         color = FinCard,
         border = BorderStroke(1.dp, FinBorder),
         modifier = modifier
@@ -353,8 +360,8 @@ private fun FinanceSegmentedTabs(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(50))
                         .background(if (active) FinYellow else Color.Transparent)
                         .clickable(role = Role.Tab) { onSelect(tab) }
                         .semantics { this.selected = active }
@@ -372,8 +379,7 @@ private fun FinanceSegmentedTabs(
                     Text(
                         text = tab.label,
                         style = MaterialTheme.typography.labelMedium.copy(
-                            fontSize = 12.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold
+                            fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold
                         ),
                         color = if (active) FinBg else Color.White,
                         maxLines = 1,

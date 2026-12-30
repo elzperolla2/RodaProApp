@@ -1,8 +1,10 @@
 package com.example.ui.sections
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,12 +26,26 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AlternateEmail
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,18 +65,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.core.update.AppUpdateManager
 import com.example.ui.components.RodaFormatters
-import com.example.ui.components.RodaNorteCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.tactilePress
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertRed
 import com.example.ui.theme.BorderNavy
+import com.example.ui.theme.KpiCyan
 import com.example.ui.theme.MidnightBg
 import com.example.ui.theme.NightNavy
 import com.example.ui.theme.ProfitGreen
@@ -75,12 +100,13 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+private val ProfileCardBg = Color(0xFF101822)
+private val ProfileCardBorder = Color(0xFF213142)
+
 /**
- * Grupo 7 · Minha conta e aplicativo (Fases D+E): funde o Perfil antigo,
- * "Licença e conexão" e "Atualizações" numa rolagem só, sem duplicar
- * controles. Com [embedded] = true é o conteúdo do grupo dentro da casca
- * de Ajustes; sem, é a rota Perfil, alias do grupo 7, com atalhos exatos
- * para os grupos (metas no grupo 3, nunca em Métricas).
+ * Grupo 7 · Conta & Aplicativo (redesign Obsidian/Gold/Emerald):
+ * Banner hero com arte dedicada, avatar luminoso, linhas agrupadas no estilo iOS/Apple
+ * com ícones squircle, status de servidor/assinatura e atalhos rápidos.
  */
 @Composable
 fun ProfileScreen(
@@ -102,7 +128,7 @@ fun ProfileScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(
                     start = 16.dp,
-                    top = 12.dp,
+                    top = 10.dp,
                     end = 16.dp,
                     bottom = SettingsBottomPadding
                 ),
@@ -124,18 +150,22 @@ fun ProfileScreen(
             .fillMaxSize()
             .background(MidnightBg)
             .testTag("profile_screen"),
-        contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (onNavigateBack != null) {
                     IconButton(
                         onClick = onNavigateBack,
-                        modifier = Modifier.testTag("profile_back_button")
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("profile_back_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -144,17 +174,22 @@ fun ProfileScreen(
                         )
                     }
                 }
-                Icon(Icons.Filled.Person, contentDescription = null, tint = RodaYellow)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Minha conta e aplicativo",
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontWeight = FontWeight.ExtraBold
-                    ),
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Perfil do motorista",
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Conta, licença, servidor e atalhos",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
+                }
             }
         }
         item {
@@ -165,62 +200,56 @@ fun ProfileScreen(
                 onNavigateToMural = onNavigateToMural,
                 onSignOut = onSignOut,
                 shortcutRows = {
-                    ProfileSectionLinkRow(
-                        accent = RodaYellow,
-                        label = "METAS",
-                        summary = "Mensal ${RodaFormatters.brl(uiState.overlayRobotConfig.monthlyGoalBrl)} • " +
-                            "Diária ${RodaFormatters.brl(uiState.overlayRobotConfig.dailyGoalBrl)} " +
-                            "(${uiState.overlayRobotConfig.plannedWorkDaysPerMonth}d)",
-                        onClick = {
-                            onNavigateToGroup?.invoke(SettingsGroup.GOALS)
-                                ?: onNavigateToSettings()
-                        }
-                    )
-                    HorizontalDivider(
-                        color = BorderNavy,
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    )
-                    ProfileSectionLinkRow(
-                        accent = ProfitGreen,
-                        label = "PERMISSÕES DO APARELHO",
-                        summary = "GPS (${if (uiState.overlayRobotConfig.useGpsJourneyTracking) "ON" else "OFF"}) • " +
-                            "Bairros (${uiState.neighborhoodRules.size})" +
-                            if (uiState.overlayRobotConfig.autoAcceptEnabled) " • Robô" else "",
-                        onClick = {
-                            onNavigateToGroup?.invoke(SettingsGroup.PERMISSIONS)
-                                ?: onNavigateToSettings()
-                        }
-                    )
-                    HorizontalDivider(
-                        color = BorderNavy,
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    )
-                    val vehicleConfigured = uiState.vehicleProfile?.let {
-                        listOfNotNull(
-                            it.vehicleModel.takeIf { model -> model.isNotBlank() },
-                            it.plate.takeIf { plate -> plate.isNotBlank() },
-                            uiState.vehicleIndicators.propulsionType.displayName
-                        ).joinToString(" • ").ifBlank { "Configurar veículo" }
-                    } ?: "Nenhum veículo configurado"
-                    ProfileSectionLinkRow(
-                        accent = Color(0xFF5D8BFF),
-                        label = "MEU CARRO E CUSTOS",
-                        summary = vehicleConfigured,
-                        onClick = {
-                            onNavigateToGroup?.invoke(SettingsGroup.CAR)
-                                ?: onNavigateToSettings()
-                        }
-                    )
-                    HorizontalDivider(
-                        color = BorderNavy,
-                        modifier = Modifier.padding(vertical = 8.dp)
-                    )
-                    ProfileSectionLinkRow(
-                        accent = RodaPurple,
-                        label = "AJUSTES",
-                        summary = "Todos os grupos de configuração",
-                        onClick = onNavigateToSettings
-                    )
+                    ProfileGroupedCard(title = "ATALHOS RÁPIDOS") {
+                        ProfileNavRow(
+                            icon = Icons.Filled.Flag,
+                            accent = RodaYellow,
+                            title = "Metas & Turno",
+                            subtitle = "Diária ${RodaFormatters.brl(uiState.overlayRobotConfig.dailyGoalBrl)} • " +
+                                "Mensal ${RodaFormatters.brl(uiState.overlayRobotConfig.monthlyGoalBrl)}",
+                            onClick = {
+                                onNavigateToGroup?.invoke(SettingsGroup.GOALS)
+                                    ?: onNavigateToSettings()
+                            }
+                        )
+                        ProfileDivider()
+                        val vehicleConfigured = uiState.vehicleProfile?.let {
+                            listOfNotNull(
+                                it.vehicleModel.takeIf { model -> model.isNotBlank() },
+                                it.plate.takeIf { plate -> plate.isNotBlank() }
+                            ).joinToString(" • ").ifBlank { uiState.vehicleIndicators.propulsionType.displayName }
+                        } ?: "Configurar veículo"
+                        ProfileNavRow(
+                            icon = Icons.Filled.DirectionsCar,
+                            accent = KpiCyan,
+                            title = "Veículo & Custos",
+                            subtitle = vehicleConfigured,
+                            onClick = {
+                                onNavigateToGroup?.invoke(SettingsGroup.CAR)
+                                    ?: onNavigateToSettings()
+                            }
+                        )
+                        ProfileDivider()
+                        ProfileNavRow(
+                            icon = Icons.Filled.Shield,
+                            accent = ProfitGreen,
+                            title = "Permissões do aparelho",
+                            subtitle = "GPS (${if (uiState.overlayRobotConfig.useGpsJourneyTracking) "ON" else "OFF"}) • " +
+                                "${uiState.neighborhoodRules.size} bairros mapeados",
+                            onClick = {
+                                onNavigateToGroup?.invoke(SettingsGroup.PERMISSIONS)
+                                    ?: onNavigateToSettings()
+                            }
+                        )
+                        ProfileDivider()
+                        ProfileNavRow(
+                            icon = Icons.Filled.Settings,
+                            accent = RodaPurple,
+                            title = "Todos os ajustes",
+                            subtitle = "Robô, overlays, semáforo e sistema",
+                            onClick = onNavigateToSettings
+                        )
+                    }
                 }
             )
         }
@@ -241,224 +270,336 @@ private fun AccountGroupContent(
     val driver = uiState.driver
     val subscriptionActive = isSubscriptionActive(driver?.subscriptionStatus)
     val subscriptionLabel = subscriptionBadgeLabel(driver?.subscriptionStatus)
+    val haptics = LocalHapticFeedback.current
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (driver == null) {
-            SettingsSectionCard(title = "MINHA CONTA") {
-                Text(
-                    "Você não está conectado.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextPrimary
-                )
-                Button(
-                    onClick = onSignOut,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .testTag("profile_sign_in_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = RodaYellow,
-                        contentColor = MidnightBg
-                    )
-                ) {
-                    Text("Entrar", fontWeight = FontWeight.Bold)
-                }
-            }
-        } else {
-            // 7.1 Cartão do motorista com estado real da assinatura.
-            SettingsSectionCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = CircleShape,
-                        color = RodaYellow.copy(alpha = 0.16f),
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = driver.fullName.trim().firstOrNull()
-                                    ?.uppercase() ?: "M",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontWeight = FontWeight.ExtraBold
-                                ),
-                                color = RodaYellow
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = driver.fullName.ifBlank { "Motorista RodaNorte" },
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = buildString {
-                                append(driver.city.ifBlank { "Ji-Paraná - RO" })
-                                driver.subscriptionPlan
-                                    ?.takeIf { it.isNotBlank() }
-                                    ?.let { append(" • Plano $it") }
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        StatusPill(
-                            text = if (subscriptionActive) {
-                                "Assinatura ativa"
-                            } else {
-                                "Assinatura $subscriptionLabel"
-                            },
-                            dotColor = if (subscriptionActive) ProfitGreen else AlertAmber,
-                            containerColor = if (subscriptionActive) {
-                                ProfitGreenContainer
-                            } else {
-                                AlertAmber.copy(alpha = 0.16f)
-                            },
-                            textColor = if (subscriptionActive) ProfitGreen else AlertAmber
-                        )
-                    }
-                }
-            }
-
-            // 7.2/7.3 Conta (somente leitura) e servidor.
-            SettingsSectionCard(title = "MINHA CONTA") {
-                ProfileInfoRow(
-                    "Usuário",
-                    driver.username.takeIf { it.isNotBlank() }
-                        ?.let { "@$it" } ?: "Não informado"
-                )
-                ProfileInfoRow(
-                    "E-mail",
-                    driver.email.ifBlank { "Não informado" }
-                )
-                ProfileInfoRow(
-                    "Telefone",
-                    driver.phone.ifBlank { "Não informado" }
-                )
-                ProfileInfoRow(
-                    "Plano",
-                    driver.subscriptionPlan?.takeIf { it.isNotBlank() }
-                        ?: "Não informado"
-                )
-                ProfileInfoRow("Assinatura", subscriptionLabel)
-                HorizontalDivider(color = BorderNavy)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            ProfileGroupedCard(title = "MINHA CONTA") {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        "Servidor",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextMuted,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .clip(CircleShape)
-                            .background(if (uiState.isOnline) ProfitGreen else AlertRed)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (uiState.isOnline) "Conectado" else "Sem conexão",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = TextPrimary
-                    )
-                }
-                ProfileInfoRow(
-                    "Última sincronização",
-                    formatLastSync(lastSyncAtMillis)
-                )
-                if (shortcutRows != null) {
-                    HorizontalDivider(color = BorderNavy)
-                    shortcutRows()
-                }
-            }
-        }
-
-        // 7.4/7.5 Aplicativo: mural e atualizações.
-        SettingsSectionCard(title = "APLICATIVO") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { onNavigateToMural() }
-                    .testTag("settings_open_mural_button"),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Filled.Campaign,
-                    contentDescription = null,
-                    tint = RodaPurple,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Mural e avisos",
+                        "Você não está conectado neste aparelho.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextPrimary
                     )
-                    Text(
-                        "${uiState.muralPosts.size} comunicados oficiais",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextMuted
-                    )
+                    Button(
+                        onClick = onSignOut,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("profile_sign_in_button"),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = RodaYellow,
+                            contentColor = MidnightBg
+                        )
+                    ) {
+                        Text("Entrar na conta", fontWeight = FontWeight.ExtraBold)
+                    }
                 }
-                Icon(
-                    Icons.Filled.ChevronRight,
-                    contentDescription = null,
-                    tint = TextMuted,
-                    modifier = Modifier.size(20.dp)
+            }
+        } else {
+            // Hero Banner de Identidade do Motorista
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                color = ProfileCardBg,
+                border = BorderStroke(
+                    1.2.dp,
+                    Brush.horizontalGradient(
+                        listOf(
+                            RodaYellow.copy(alpha = 0.62f),
+                            ProfileCardBorder,
+                            if (subscriptionActive) ProfitGreen.copy(alpha = 0.50f) else AlertAmber.copy(alpha = 0.45f)
+                        )
+                    )
+                )
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_profile_banner),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(150.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(150.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        MidnightBg.copy(alpha = 0.35f),
+                                        MidnightBg.copy(alpha = 0.78f),
+                                        ProfileCardBg.copy(alpha = 0.96f)
+                                    )
+                                )
+                            )
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MidnightBg,
+                                border = BorderStroke(
+                                    2.dp,
+                                    Brush.linearGradient(listOf(RodaYellow, ProfitGreen))
+                                ),
+                                modifier = Modifier.size(62.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(RodaYellow.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = driver.fullName.trim().firstOrNull()?.uppercase() ?: "M",
+                                        style = MaterialTheme.typography.headlineSmall.copy(
+                                            fontWeight = FontWeight.ExtraBold
+                                        ),
+                                        color = RodaYellow
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Text(
+                                        text = driver.fullName.ifBlank { "Motorista RodaNorte" },
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontWeight = FontWeight.ExtraBold
+                                        ),
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (subscriptionActive) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Verified,
+                                            contentDescription = "Conta verificada",
+                                            tint = KpiCyan,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = driver.username.takeIf { it.isNotBlank() }?.let { "@$it" } ?: "Motorista",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = RodaYellow
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.LocationOn,
+                                        contentDescription = null,
+                                        tint = TextMuted,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = driver.city.ifBlank { "Ji-Paraná - RO" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            StatusPill(
+                                text = if (subscriptionActive) "Assinatura ativa" else "Assinatura $subscriptionLabel",
+                                dotColor = if (subscriptionActive) ProfitGreen else AlertAmber,
+                                containerColor = if (subscriptionActive) {
+                                    ProfitGreenContainer
+                                } else {
+                                    AlertAmber.copy(alpha = 0.16f)
+                                },
+                                textColor = if (subscriptionActive) ProfitGreen else AlertAmber
+                            )
+                            driver.subscriptionPlan?.takeIf { it.isNotBlank() }?.let { plan ->
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = RodaYellow.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, RodaYellow.copy(alpha = 0.42f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.WorkspacePremium,
+                                            contentDescription = null,
+                                            tint = RodaYellow,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = plan.uppercase(),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold
+                                            ),
+                                            color = RodaYellow
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Dados da conta agrupados
+            ProfileGroupedCard(title = "DADOS DA CONTA") {
+                ProfileIconInfoRow(
+                    icon = Icons.Filled.AlternateEmail,
+                    accent = RodaYellow,
+                    label = "Usuário",
+                    value = driver.username.takeIf { it.isNotBlank() }?.let { "@$it" } ?: "Não informado"
+                )
+                ProfileDivider()
+                ProfileIconInfoRow(
+                    icon = Icons.Filled.MailOutline,
+                    accent = KpiCyan,
+                    label = "E-mail",
+                    value = driver.email.ifBlank { "Não informado" }
+                )
+                ProfileDivider()
+                ProfileIconInfoRow(
+                    icon = Icons.Filled.Phone,
+                    accent = ProfitGreen,
+                    label = "Telefone",
+                    value = driver.phone.ifBlank { "Não informado" }
+                )
+                ProfileDivider()
+                ProfileIconInfoRow(
+                    icon = Icons.Filled.Badge,
+                    accent = RodaPurple,
+                    label = "Plano",
+                    value = driver.subscriptionPlan?.takeIf { it.isNotBlank() } ?: "Padrão"
                 )
             }
+
+            // Status do servidor
+            ProfileGroupedCard(title = "CONEXÃO & SINCRONIZAÇÃO") {
+                ProfileIconInfoRow(
+                    icon = if (uiState.isOnline) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
+                    accent = if (uiState.isOnline) ProfitGreen else AlertRed,
+                    label = "Servidor",
+                    value = if (uiState.isOnline) "Conectado" else "Sem conexão",
+                    valueColor = if (uiState.isOnline) ProfitGreen else AlertRed
+                )
+                ProfileDivider()
+                ProfileIconInfoRow(
+                    icon = Icons.Filled.Sync,
+                    accent = KpiCyan,
+                    label = "Última sincronização",
+                    value = formatLastSync(lastSyncAtMillis)
+                )
+            }
+
+            if (shortcutRows != null) {
+                shortcutRows()
+            }
         }
+
+        // Aplicativo: mural e atualizações
+        ProfileGroupedCard(title = "APLICATIVO") {
+            ProfileNavRow(
+                icon = Icons.Filled.Campaign,
+                accent = RodaPurple,
+                title = "Mural e avisos",
+                subtitle = "${uiState.muralPosts.size} comunicados oficiais",
+                onClick = onNavigateToMural,
+                testTag = "settings_open_mural_button"
+            )
+        }
+
         if (appUpdateManager != null) {
             AppUpdateSettingsCard(manager = appUpdateManager)
         }
 
-        // 7.6 Segurança da sessão.
-        RodaNorteCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Security, contentDescription = null, tint = RodaPurple)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    "Segurança da sessão",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary
-                )
+        // Segurança da sessão
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = ProfileCardBg,
+            border = BorderStroke(1.dp, ProfileCardBorder)
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = RodaPurple.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, RodaPurple.copy(alpha = 0.30f)),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Security,
+                        contentDescription = null,
+                        tint = RodaPurple,
+                        modifier = Modifier.padding(9.dp)
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        "Segurança da sessão",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = TextPrimary
+                    )
+                    Text(
+                        "Tokens protegidos localmente por AES-256-GCM no armazenamento privado do app. Tráfego exclusivo via HTTPS.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                "Tokens protegidos localmente por criptografia AES-256-GCM no " +
-                    "armazenamento privado do app. Tráfego exclusivamente via HTTPS.",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
         }
 
-        // 7.7 Sair da conta.
+        // Sair da conta
         if (driver != null) {
+            val logoutInteraction = remember { MutableInteractionSource() }
             OutlinedButton(
-                onClick = { showLogoutDialog = true },
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    showLogoutDialog = true
+                },
+                interactionSource = logoutInteraction,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp)
+                    .tactilePress(logoutInteraction, pressedScale = 0.97f)
                     .testTag("profile_logout_button"),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, AlertRed)
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, AlertRed.copy(alpha = 0.72f))
             ) {
                 Icon(
                     Icons.AutoMirrored.Filled.Logout,
@@ -470,7 +611,7 @@ private fun AccountGroupContent(
                     "Sair da conta",
                     color = AlertRed,
                     style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.ExtraBold
                     )
                 )
             }
@@ -484,8 +625,7 @@ private fun AccountGroupContent(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        "Assinatura $subscriptionLabel: alguns recursos podem " +
-                            "ficar limitados até regularizar com o suporte.",
+                        "Assinatura $subscriptionLabel: alguns recursos podem ficar limitados até regularizar com o suporte.",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextMuted
                     )
@@ -501,10 +641,9 @@ private fun AccountGroupContent(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = if (uiState.isOnline) {
-                        "Configurações locais salvas neste aparelho e sincronizadas " +
-                            "quando há conexão."
+                        "Configurações locais salvas neste aparelho e sincronizadas automaticamente."
                     } else {
-                        "Sem conexão: as configurações continuam salvas neste aparelho."
+                        "Sem conexão: suas configurações continuam salvas neste aparelho."
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = TextMuted
@@ -517,11 +656,10 @@ private fun AccountGroupContent(
         AlertDialog(
             onDismissRequest = { showLogoutDialog = false },
             containerColor = NightNavy,
-            title = { Text("Sair da conta?", color = TextPrimary) },
+            title = { Text("Sair da conta?", color = TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Você volta para a tela de entrada. Suas configurações " +
-                        "ficam salvas neste aparelho.",
+                    "Você volta para a tela de entrada. Suas preferências continuam salvas neste aparelho.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -549,6 +687,154 @@ private fun AccountGroupContent(
     }
 }
 
+@Composable
+private fun ProfileGroupedCard(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.7.sp
+            ),
+            color = TextMuted,
+            modifier = Modifier.padding(start = 6.dp)
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = ProfileCardBg,
+            border = BorderStroke(1.dp, ProfileCardBorder)
+        ) {
+            Column { content() }
+        }
+    }
+}
+
+@Composable
+private fun ProfileDivider() {
+    HorizontalDivider(
+        color = ProfileCardBorder.copy(alpha = 0.65f),
+        thickness = 0.8.dp,
+        modifier = Modifier.padding(start = 60.dp, end = 12.dp)
+    )
+}
+
+@Composable
+private fun ProfileIconInfoRow(
+    icon: ImageVector,
+    accent: Color,
+    label: String,
+    value: String,
+    valueColor: Color = TextPrimary
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = accent.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+            modifier = Modifier.size(34.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.padding(8.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextMuted,
+            modifier = Modifier.weight(0.9f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1.2f)
+        )
+    }
+}
+
+@Composable
+private fun ProfileNavRow(
+    icon: ImageVector,
+    accent: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    testTag: String? = null
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 62.dp)
+            .tactilePress(interaction, pressedScale = 0.985f)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                }
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = RoundedCornerShape(11.dp),
+            color = accent.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
+            modifier = Modifier.size(36.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.padding(8.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            imageVector = Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = TextMuted,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
 private fun formatLastSync(lastSyncAtMillis: Long?): String {
     if (lastSyncAtMillis == null || lastSyncAtMillis <= 0L) return "—"
     val now = Calendar.getInstance()
@@ -557,67 +843,4 @@ private fun formatLastSync(lastSyncAtMillis: Long?): String {
         now.get(Calendar.DAY_OF_YEAR) == then.get(Calendar.DAY_OF_YEAR)
     val pattern = if (sameDay) "'hoje,' HH:mm" else "dd/MM/yyyy 'às' HH:mm"
     return SimpleDateFormat(pattern, Locale("pt", "BR")).format(Date(lastSyncAtMillis))
-}
-
-@Composable
-private fun ProfileSectionLinkRow(
-    accent: Color,
-    label: String,
-    summary: String,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable { onClick() }
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            Surface(
-                shape = RoundedCornerShape(4.dp),
-                color = accent,
-                modifier = Modifier.width(3.dp).height(28.dp)
-            ) {}
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(label, style = MaterialTheme.typography.labelSmall, color = TextMuted)
-                Text(
-                    summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Text("›", style = MaterialTheme.typography.titleLarge, color = accent)
-    }
-}
-
-@Composable
-private fun ProfileInfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 52.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodySmall,
-            color = TextMuted,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-            color = TextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
 }

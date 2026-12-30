@@ -1812,3 +1812,78 @@ test('Backup devolve TOCADAS do turno aberto e ignora as de turno encerrado', as
     server.close();
   }
 });
+
+
+test('Sync de jornada/abastecimento grava campos aditivos sem apagar com null', async () => {
+  const db = createDatabase(':memory:');
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO drivers (id, full_name, username, email, password_hash, created_at)
+     VALUES ('drv-sync464', 'Motorista Sync', 'motorista.sync464', 'sync464@example.com', 'hash', ?)`
+  ).run(now);
+  db.prepare(
+    `INSERT INTO devices (id, driver_id, hwid_hash, created_at)
+     VALUES ('dev-sync464', 'drv-sync464', 'hwid-sync464', ?)`
+  ).run(now);
+  const token = signAppTokenEd25519({ sub: 'drv-sync464', hwid: 'hwid-sync464', portalType: 'DRIVER' });
+  const server = http.createServer(createApp(db));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+  try {
+    const started = Date.now() - 3_600_000;
+    let res = await fetch(`${baseUrl}/api/v1/journeys/sync`, {
+      method: 'POST', headers,
+      body: JSON.stringify({
+        localId: 41, status: 'FINISHED', startOdometerKm: 100, endOdometerKm: 180,
+        startedAtMillis: started, endedAtMillis: started + 3_000_000, distanceKm: 80,
+        totalPausedMillis: 600_000, gpsDistanceKm: 79.5,
+        distanceSource: 'GPS', fixedDailyCostBrl: 42.5,
+      }),
+    });
+    assert.equal(res.status, 200);
+    // Cliente antigo reenviando sem os campos novos não apaga os valores bons.
+    res = await fetch(`${baseUrl}/api/v1/journeys/sync`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ localId: 41, status: 'FINISHED', startedAtMillis: started }),
+    });
+    assert.equal(res.status, 200);
+    const journey = db.prepare(
+      `SELECT total_paused_millis, gps_distance_km, distance_source, fixed_daily_cost_brl
+         FROM journeys WHERE driver_id = 'drv-sync464' AND local_id = 41`
+    ).get() as Record<string, unknown>;
+    assert.deepEqual({ ...journey }, {
+      total_paused_millis: 600_000,
+      gps_distance_km: 79.5,
+      distance_source: 'GPS',
+      fixed_daily_cost_brl: 42.5,
+    });
+
+    res = await fetch(`${baseUrl}/api/v1/fuelings/sync`, {
+      method: 'POST', headers,
+      body: JSON.stringify({
+        localId: 51, liters: 20, totalPaid: 120, pricePerLiter: 6, odometerKm: 180,
+        timestampMillis: started + 1_000, isElectricCharge: false,
+        fuelType: 'Gasolina', stationName: 'Posto Teste', journeyLocalId: 41,
+      }),
+    });
+    assert.equal(res.status, 200);
+    res = await fetch(`${baseUrl}/api/v1/fuelings/sync`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ localId: 51, liters: 20, totalPaid: 120, pricePerLiter: 6, timestampMillis: started + 1_000 }),
+    });
+    assert.equal(res.status, 200);
+    const fueling = db.prepare(
+      `SELECT fuel_type, station_name, is_electric_charge, journey_local_id
+         FROM fuelings WHERE driver_id = 'drv-sync464' AND local_id = 51`
+    ).get() as Record<string, unknown>;
+    assert.deepEqual({ ...fueling }, {
+      fuel_type: 'Gasolina',
+      station_name: 'Posto Teste',
+      is_electric_charge: 0,
+      journey_local_id: 41,
+    });
+  } finally {
+    server.close();
+  }
+});

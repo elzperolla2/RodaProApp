@@ -2,11 +2,22 @@ package com.example.ui.login
 
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -86,9 +97,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import com.example.R
+import androidx.compose.runtime.remember
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.example.ui.components.HighwayCurveBackdrop
 import com.example.ui.components.RodaNorteTowersEmblem
 import com.example.ui.components.RodaNorteWordmark
+import com.example.ui.components.tactilePress
 import com.example.ui.theme.AlertAmber
 import com.example.ui.theme.AlertAmberContainer
 import com.example.ui.theme.AlertRed
@@ -181,7 +196,7 @@ fun LoginScreen(
                 .align(Alignment.TopCenter)
         ) {
             Image(
-                painter = painterResource(id = R.drawable.bg_torres_jiparana),
+                painter = painterResource(id = R.drawable.img_login_hero),
                 contentDescription = stringResource(R.string.cd_login_background),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -192,9 +207,9 @@ fun LoginScreen(
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.0f to Color(0x330B0D2B),
-                                0.45f to Color(0x2616143D),
-                                0.72f to Color(0xA607081A),
+                                0.0f to Color(0x40070B12),
+                                0.40f to Color(0x280B121D),
+                                0.72f to Color(0xB8090E15),
                                 1.0f to MidnightBg
                             )
                         )
@@ -351,13 +366,24 @@ fun LoginScreen(
                     }
                 }
 
-                // Card principal do Login com visual moderno
+                // Card principal do Login com vidro escuro e transições suaves
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow)),
                     shape = RoundedCornerShape(24.dp),
-                    color = if (tight) CardNavy else CardNavy.copy(alpha = 0.90f),
-                    border = BorderStroke(1.dp, RodaPurpleBorder.copy(alpha = 0.48f)),
-                    tonalElevation = 6.dp
+                    color = if (tight) CardNavy else Color(0xE8101822),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                RodaYellow.copy(alpha = 0.36f),
+                                BorderNavy.copy(alpha = 0.9f),
+                                BorderNavy.copy(alpha = 0.6f)
+                            )
+                        )
+                    ),
+                    tonalElevation = 8.dp
                 ) {
                     Column(
                         modifier = Modifier
@@ -365,7 +391,110 @@ fun LoginScreen(
                             .padding(if (compact) 16.dp else 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        if (!uiState.isLicenseVerified && !uiState.isKeylessLogin) {
+                        if (!uiState.isLicenseVerified) {
+                            val haptics = LocalHapticFeedback.current
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .padding(bottom = 2.dp),
+                                shape = RoundedCornerShape(50),
+                                color = Color(0xFF0A111A),
+                                border = BorderStroke(1.dp, BorderNavy)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    val loginSelected = uiState.isKeylessLogin
+                                    val loginInt = remember { MutableInteractionSource() }
+                                    val keyInt = remember { MutableInteractionSource() }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxSize()
+                                            .tactilePress(loginInt, 0.96f)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(
+                                                if (loginSelected) {
+                                                    Brush.horizontalGradient(listOf(Color(0xFFF3CE5E), Color(0xFFDDA92C)))
+                                                } else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                            )
+                                            .clickable(
+                                                interactionSource = loginInt,
+                                                indication = null,
+                                                enabled = !uiState.isLoading && !isLockedOut
+                                            ) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                focusManager.clearFocus()
+                                                onSwitchToKeylessLogin()
+                                            }
+                                            .testTag("login_segment_entrar"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Entrar",
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = if (loginSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                                fontSize = 12.5.sp
+                                            ),
+                                            color = if (loginSelected) MidnightBg else TextSecondary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxSize()
+                                            .tactilePress(keyInt, 0.96f)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(
+                                                if (!loginSelected) {
+                                                    Brush.horizontalGradient(listOf(Color(0xFFF3CE5E), Color(0xFFDDA92C)))
+                                                } else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                                            )
+                                            .clickable(
+                                                interactionSource = keyInt,
+                                                indication = null,
+                                                enabled = !uiState.isLoading && !isLockedOut
+                                            ) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                focusManager.clearFocus()
+                                                onSwitchToLicenseActivation()
+                                            }
+                                            .testTag("login_segment_chave"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Ativar chave",
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontWeight = if (!loginSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                                fontSize = 12.5.sp
+                                            ),
+                                            color = if (!loginSelected) MidnightBg else TextSecondary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(if (compact) 12.dp else 14.dp))
+                        }
+
+                        AnimatedContent(
+                            targetState = Triple(uiState.isLicenseVerified, uiState.isKeylessLogin, registrationForm),
+                            transitionSpec = {
+                                (fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 10 }) togetherWith
+                                    (fadeOut(tween(150)) + slideOutHorizontally(tween(180)) { -it / 10 })
+                            },
+                            label = "login_mode_content"
+                        ) { (licenseVerified, keyless, isReg) ->
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                        if (!licenseVerified && !keyless) {
                             Text(
                                 text = "Ative seu aparelho",
                                 style = MaterialTheme.typography.headlineSmall.copy(
@@ -433,7 +562,7 @@ fun LoginScreen(
                                     cursorColor = RodaYellow
                                 )
                             )
-                        } else if (uiState.isKeylessLogin && !uiState.isLicenseVerified) {
+                        } else if (keyless && !licenseVerified) {
                             Text(
                                 text = "Entrar na sua conta",
                                 style = MaterialTheme.typography.headlineSmall.copy(
@@ -498,7 +627,7 @@ fun LoginScreen(
                             }
                         }
 
-                        if (registrationForm) {
+                        if (isReg) {
                             Spacer(modifier = Modifier.height(10.dp))
                             OutlinedTextField(
                                 value = uiState.registrationFullName,
@@ -725,10 +854,10 @@ fun LoginScreen(
                                     color = AlertRed
                                 )
                             }
-                        } else if (credentialForm) {
+                        } else if (!isReg && (keyless || licenseVerified)) {
                             // 2) Conta já criada: entra com usuário + senha
                             Spacer(modifier = Modifier.height(12.dp))
-                            if (uiState.isLicenseVerified) {
+                            if (licenseVerified) {
                                 Text(
                                     text = "Acesse sua conta",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -876,6 +1005,8 @@ fun LoginScreen(
                                 )
                             }
                         }
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(if (compact) 10.dp else 18.dp))
 
@@ -940,6 +1071,7 @@ fun LoginScreen(
 
                         // Quem já tem conta não precisa criar outra: entra com
                         // usuário e senha e a chave validada vincula o aparelho.
+                        // (Quando !isLicenseVerified, o seletor segmentado no topo já alterna Entrar / Ativar chave.)
                         if (registrationForm) {
                             Spacer(modifier = Modifier.height(if (compact) 8.dp else 10.dp))
                             LoginModeSwitchButton(
@@ -949,36 +1081,6 @@ fun LoginScreen(
                                 onClick = {
                                     focusManager.clearFocus()
                                     onSwitchToExistingAccountLogin()
-                                }
-                            )
-                        } else if (!uiState.isLicenseVerified && !uiState.isKeylessLogin) {
-                            Spacer(modifier = Modifier.height(if (compact) 8.dp else 10.dp))
-                            LoginModeSwitchButton(
-                                text = "JÁ TENHO CONTA — ENTRAR SEM CHAVE",
-                                enabled = !uiState.isLoading && !isLockedOut,
-                                testTag = "login_switch_to_keyless",
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    onSwitchToKeylessLogin()
-                                }
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Use esta opção se este celular já está vinculado à sua conta.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        } else if (!uiState.isLicenseVerified && uiState.isKeylessLogin) {
-                            Spacer(modifier = Modifier.height(if (compact) 8.dp else 10.dp))
-                            LoginModeSwitchButton(
-                                text = "ATIVAR APARELHO COM CHAVE",
-                                enabled = !uiState.isLoading && !isLockedOut,
-                                testTag = "login_switch_to_license",
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    onSwitchToLicenseActivation()
                                 }
                             )
                         } else if (credentialForm && uiState.licenseNeedsRegistration) {

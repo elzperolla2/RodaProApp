@@ -10,11 +10,9 @@ import kotlinx.coroutines.launch
 /**
  * Destrava o robô e devolve o bot ao monitoramento (bolha verde).
  *
- * Regra de produto: o Hard-Lock pós-aceite continua desligando o auto-aceite,
- * mas o destravamento — manual ou automático ao fim da corrida — é uma ação
- * explícita do motorista, então o bot volta ligado para capturar a próxima
- * oferta. Antes ele voltava "OFF" (cinza) e o motorista precisava ligar de
- * novo depois de cada corrida.
+ * Regra de segurança: este método SÓ deve ser chamado após confirmação manual
+ * explícita ("Sim") do motorista dentro da janela de 5 segundos. Nunca há
+ * destravamento automático por tempo, troca de tela, fim da corrida ou reinício.
  */
 object RobotUnlock {
 

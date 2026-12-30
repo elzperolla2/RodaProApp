@@ -1,5 +1,7 @@
 package com.example.domain.financial
 
+import com.example.core.time.RodaTime
+import com.example.data.local.ExpenseEntity
 import com.example.data.local.FuelingEntity
 import com.example.data.local.JourneyEntity
 import com.example.data.local.RideEntity
@@ -8,10 +10,6 @@ import com.example.data.local.VehicleProfileEntity
 import com.example.domain.journey.OdometerInput
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RideRecordState
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 enum class CalendarDayStatus {
     NONE,
@@ -81,32 +79,20 @@ class PerformanceCalendarEngine(
         vehicleProfile: VehicleProfileEntity?,
         config: RideEvaluationConfig,
         useRealMode: Boolean,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        expenses: List<ExpenseEntity> = emptyList()
     ): MonthCalendarReport {
-        val localePtBr = Locale("pt", "BR")
-        val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
-        val todayYear = nowCal.get(Calendar.YEAR)
-        val todayMonth = nowCal.get(Calendar.MONTH)
-        val todayDay = nowCal.get(Calendar.DAY_OF_MONTH)
+        val todayYear = RodaTime.year(nowMillis)
+        val todayMonth = RodaTime.monthZeroBased(nowMillis)
+        val todayDay = RodaTime.dayOfMonth(nowMillis)
 
-        val targetCal = Calendar.getInstance().apply {
-            timeInMillis = nowMillis
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-            add(Calendar.MONTH, monthOffsetFromCurrent)
-        }
-
-        val targetYear = targetCal.get(Calendar.YEAR)
-        val targetMonth = targetCal.get(Calendar.MONTH)
-        val daysInMonth = targetCal.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val firstDayOffset = (targetCal.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY).coerceIn(0, 6)
-
-        val monthTitle = SimpleDateFormat("MMMM yyyy", localePtBr)
-            .format(targetCal.time)
-            .replaceFirstChar { it.titlecase(localePtBr) }
+        val monthStartMillis = RodaTime.startOfMonthMillis(nowMillis, monthOffsetFromCurrent)
+        val monthEndMillis = RodaTime.addMonthsMillis(monthStartMillis, 1)
+        val targetYear = RodaTime.year(monthStartMillis)
+        val targetMonth = RodaTime.monthZeroBased(monthStartMillis)
+        val daysInMonth = RodaTime.daysInMonth(monthStartMillis)
+        val firstDayOffset = RodaTime.firstDaySundayOffset(monthStartMillis)
+        val monthTitle = RodaTime.formatMonthYear(monthStartMillis)
 
         val dailyGoalTarget = if (config.monthlyGoalBrl > 0.0 && config.plannedWorkDaysPerMonth > 0) {
             config.monthlyGoalBrl / config.plannedWorkDaysPerMonth.toDouble()
@@ -121,10 +107,6 @@ class PerformanceCalendarEngine(
         )
         val costPerKm = financialEngine.resolveCostPerKm(indicators, config)
 
-        val monthStartMillis = targetCal.timeInMillis
-        val nextMonthCal = (targetCal.clone() as Calendar).apply { add(Calendar.MONTH, 1) }
-        val monthEndMillis = nextMonthCal.timeInMillis
-
         val monthRides = allRegisteredRides.filter {
             it.rideState != RideRecordState.TOCADA.name &&
                 it.timestampMillis in monthStartMillis until monthEndMillis
@@ -132,21 +114,20 @@ class PerformanceCalendarEngine(
         val monthJourneys = allJourneys.filter {
             it.startedAtMillis in monthStartMillis until monthEndMillis
         }
-
-        val ridesByDay = monthRides.groupBy { ride ->
-            Calendar.getInstance().apply { timeInMillis = ride.timestampMillis }.get(Calendar.DAY_OF_MONTH)
-        }
-        val journeysByDay = monthJourneys.groupBy { j ->
-            Calendar.getInstance().apply { timeInMillis = j.startedAtMillis }.get(Calendar.DAY_OF_MONTH)
+        val monthExpenses = expenses.filter {
+            it.timestampMillis in monthStartMillis until monthEndMillis
         }
 
-        val fullDateFmt = SimpleDateFormat("dd 'de' MMMM 'de' yyyy", localePtBr)
-        val shortDateFmt = SimpleDateFormat("dd/MM", localePtBr)
+        val ridesByDay = monthRides.groupBy { RodaTime.dayOfMonth(it.timestampMillis) }
+        val journeysByDay = monthJourneys.groupBy { RodaTime.dayOfMonth(it.startedAtMillis) }
+        val expensesByDay = monthExpenses.groupBy { RodaTime.dayOfMonth(it.timestampMillis) }
 
         val days = (1..daysInMonth).map { day ->
-            val dayCal = (targetCal.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, day) }
+            val dayStartMillis = RodaTime.dayMillisAt(monthStartMillis, day)
+            val nextDayMillis = RodaTime.addDaysMillis(dayStartMillis, 1)
             val dayRides = ridesByDay[day].orEmpty().sortedByDescending { it.timestampMillis }
             val dayJourneys = journeysByDay[day].orEmpty()
+            val dayExpenses = expensesByDay[day].orEmpty()
 
             val gross = dayRides.sumOf { it.grossAmount }
             val net = dayRides.sumOf { it.netPlatformAmount }
@@ -157,13 +138,14 @@ class PerformanceCalendarEngine(
                 plausibleDistanceKm(maxOf(it.distanceKm, it.gpsDistanceKm))
             }
             val totalDist = maxOf(rideDist, journeyDist)
-            val totalMins = dayRides.sumOf { it.durationMinutes }
+            val totalMins = dayRides.sumOf { it.durationMinutes.coerceAtLeast(0) }
 
-            val variableCost = costPerKm * totalDist
-            val dayStartMillis = dayCal.timeInMillis
-            val nextDayMillis = (dayCal.clone() as Calendar)
-                .apply { add(Calendar.DAY_OF_MONTH, 1) }
-                .timeInMillis
+            val operatingCosts = financialEngine.calculateDeduplicatedOperatingCosts(
+                expenses = dayExpenses,
+                distanceKm = totalDist,
+                indicators = indicators,
+                costConfig = config
+            )
             val dayEndMillis = minOf(nowMillis, nextDayMillis)
             val fixedCost = if (!config.includeFixedCost) {
                 0.0
@@ -177,7 +159,7 @@ class PerformanceCalendarEngine(
                     windowEndMillis = dayEndMillis
                 )
             }
-            val totalCosts = variableCost + fixedCost
+            val totalCosts = operatingCosts.variablePlusManualTotalBrl + fixedCost
             val realProfit = net - totalCosts
             val selectedMetric = if (useRealMode) realProfit else net
 
@@ -194,7 +176,7 @@ class PerformanceCalendarEngine(
                 (targetYear == todayYear && targetMonth > todayMonth) ||
                 (targetYear == todayYear && targetMonth == todayMonth && day > todayDay)
 
-            val hasActivity = dayRides.isNotEmpty() || dayJourneys.isNotEmpty()
+            val hasActivity = dayRides.isNotEmpty() || dayJourneys.isNotEmpty() || dayExpenses.isNotEmpty()
             val status = when {
                 !hasActivity -> CalendarDayStatus.NONE
                 selectedMetric < 0.0 -> CalendarDayStatus.NEGATIVE
@@ -230,8 +212,8 @@ class PerformanceCalendarEngine(
 
             CalendarDaySummary(
                 dayOfMonth = day,
-                fullDateLabel = fullDateFmt.format(Date(dayCal.timeInMillis)),
-                shortDateLabel = shortDateFmt.format(Date(dayCal.timeInMillis)),
+                fullDateLabel = RodaTime.formatFullDate(dayStartMillis),
+                shortDateLabel = RodaTime.formatDayMonth(dayStartMillis),
                 isToday = isToday,
                 isFuture = isFuture,
                 ridesCount = dayRides.size,
@@ -253,7 +235,7 @@ class PerformanceCalendarEngine(
             )
         }
 
-        val activeDays = days.filter { it.ridesCount > 0 || it.distanceKm > 0.0 }
+        val activeDays = days.filter { it.ridesCount > 0 || it.distanceKm > 0.0 || it.estimatedCostsBrl > 0.0 }
         val bestDay = activeDays.maxByOrNull { it.selectedMetricValueBrl }
 
         return MonthCalendarReport(

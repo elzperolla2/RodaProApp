@@ -11,6 +11,7 @@ import com.example.core.ai.configureAppCheck
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.example.core.map.RideMapCacheManager
 import com.example.core.update.AppUpdatePolicy
 import com.example.core.update.AppUpdateStatus
 import com.example.core.update.UpdateNotificationHelper
@@ -85,6 +86,21 @@ class MainActivity : FragmentActivity() {
                     // App aberto: a atualização aparece em poucos minutos.
                     delay(AppUpdatePolicy.FOREGROUND_CHECK_INTERVAL_MS)
                 }
+            }
+        }
+        // Pré-aquece o cache offline do mapa (OpenStreetMap) em RAM e em disco
+        // para que o mapa abra instantaneamente sem esperar rede.
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { RideMapCacheManager.warmMemoryCacheFromDisk(applicationContext) }
+            delay(600L)
+            val cityHint = runCatching {
+                container.sessionStore.getEncryptedVaultSession()?.driver?.city.orEmpty()
+            }.getOrDefault("")
+            runCatching {
+                RideMapCacheManager.precacheCityArea(
+                    context = applicationContext,
+                    cityHint = cityHint
+                )
             }
         }
         // Aquece o servico do overlay ENQUANTO o app esta visivel. No Android

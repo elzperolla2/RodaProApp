@@ -29,8 +29,8 @@ chave publicada em `GET /api/v1/public-key`. Autenticação do painel: cookie `h
 | Método | Rota | Descrição |
 |---|---|---|
 | POST | `/report` | Heartbeat (~1 min); devolve `blocked`, `blockCode`, `blockMessage` e `robotEnabled` |
-| POST | `/journeys/sync` | Sincroniza jornadas locais |
-| POST | `/fuelings/sync` | Sincroniza abastecimentos |
+| POST | `/journeys/sync` | Sincroniza jornadas locais; campos aditivos opcionais `totalPausedMillis`, `gpsDistanceKm`, `distanceSource` e `fixedDailyCostBrl` são gravados e nunca apagados por reenvio antigo sem eles (COALESCE) |
+| POST | `/fuelings/sync` | Sincroniza abastecimentos; campos opcionais `fuelType`, `stationName`, `isElectricCharge` e `journeyLocalId` são gravados e preservados em reenvio antigo sem eles (COALESCE) |
 | POST | `/rides/sync` | Sincroniza corridas; envia `rideState` e grava `status=tocada` para oferta detectada e `aceita` após confirmação (upsert idempotente por `driverId + localId`) |
 | GET | `/backup` | Restaura o último backup do motorista autenticado: `{ schemaVersion, reason, snapshot, clientUpdatedAt, updatedAt }`, ou 404 `{ error: "Nenhum backup encontrado." }` |
 | PUT | `/backup` | Grava o backup do motorista: `{ schemaVersion? (inteiro ≥ 1, padrão 1), reason? (padrão "auto"), snapshot (objeto ou string JSON de objeto), clientUpdatedAt? (epoch ms) }`; upsert por `driverId` do token, limite de 8 MB; se `clientUpdatedAt` for informado e o backup já gravado for mais novo (`client_updated_at` maior), devolve 409 `{ error: "Backup mais novo já existe." }` e não altera nada; devolve `{ ok, updatedAt }` |

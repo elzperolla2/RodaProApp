@@ -672,7 +672,7 @@ internal fun RideDetailsBottomSheet(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Média das últimas ${base.sampleSize} corridas",
+                                text = "Média de ${base.sampleSize} corridas · 30 dias",
                                 fontSize = 10.sp,
                                 color = RidesPalette.TextMuted
                             )

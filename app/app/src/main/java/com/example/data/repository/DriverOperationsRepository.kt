@@ -1,6 +1,8 @@
 package com.example.data.repository
 
 import androidx.room.withTransaction
+import android.content.Context
+import com.example.core.map.RideMapCacheManager
 import com.example.core.network.AiOfferExtractRequestDto
 import com.example.core.network.AiOfferExtractionDto
 import com.example.core.network.BackupResponseDto
@@ -155,7 +157,8 @@ class DriverOperationsRepository(
     val monthlyGoalEngine: MonthlyGoalAndProjectionEngine = MonthlyGoalAndProjectionEngine(),
     val maintenanceEngine: MaintenanceEngine = MaintenanceEngine(),
     val rideEvaluationEngine: RideEvaluationEngine = RideEvaluationEngine(),
-    val rideTextParser: RideTextAndRouteParser = RideTextAndRouteParser()
+    val rideTextParser: RideTextAndRouteParser = RideTextAndRouteParser(),
+    private val appContext: Context? = null
 ) {
     /**
      * Custos do veículo mudam raramente. Guardar por 60s evita 2 consultas ao
@@ -693,6 +696,23 @@ class DriverOperationsRepository(
             autoAcceptedByRobot = false
         )
         val id = rideDao.insertRide(ride)
+        appContext?.let { ctx ->
+            val originSnap = ride.originText
+            val destSnap = ride.destinationText.ifBlank { ride.destinationNeighborhood }
+            val gradeArgb = gradeToMapColorArgb(evaluation.semaphoreGrade)
+            backgroundScope.launch {
+                val city = runCatching { sessionStore.getEncryptedVaultSession()?.driver?.city.orEmpty() }
+                    .getOrDefault("")
+                RideMapCacheManager.enqueueSnapshotGeneration(
+                    context = ctx,
+                    rideId = id,
+                    originText = originSnap,
+                    destinationText = destSnap,
+                    cityHint = city,
+                    gradeColorArgb = gradeArgb
+                )
+            }
+        }
         markBackupPending("ride")
         trySyncRide(ride.copy(id = id))
         scheduleBackup(driverId, "ride")
@@ -845,10 +865,26 @@ class DriverOperationsRepository(
             // desinstalado com o turno aberto, ela precisa voltar.
             markBackupPending("touched_ride")
         }
-        // Toda oferta detectada sobe para o painel, aceita ou não. O envio é
-        // assíncrono para não atrasar o card/overlay; a promoção depois
-        // reenvia o mesmo localId (upsert) com o novo estado.
+        // Toda oferta detectada sobe para o painel e gera o "print" real do mapa
+        // em segundo plano (baixa prioridade) para NUNCA atrasar o overlay.
         backgroundScope.launch { trySyncRide(entity.copy(id = rideId)) }
+        appContext?.let { ctx ->
+            val originSnap = entity.originText
+            val destSnap = entity.destinationText.ifBlank { entity.destinationNeighborhood }
+            val gradeArgb = gradeToMapColorArgb(evaluation.semaphoreGrade)
+            backgroundScope.launch {
+                val city = runCatching { sessionStore.getEncryptedVaultSession()?.driver?.city.orEmpty() }
+                    .getOrDefault("")
+                RideMapCacheManager.enqueueSnapshotGeneration(
+                    context = ctx,
+                    rideId = rideId,
+                    originText = originSnap,
+                    destinationText = destSnap,
+                    cityHint = city,
+                    gradeColorArgb = gradeArgb
+                )
+            }
+        }
         return DetectedOfferOutcome(
             rideId = rideId,
             offer = offer,
@@ -856,6 +892,13 @@ class DriverOperationsRepository(
             savedState = savedState,
             config = config
         )
+    }
+
+    private fun gradeToMapColorArgb(grade: SemaphoreGrade): Int = when (grade) {
+        SemaphoreGrade.EXTRAORDINARIA, SemaphoreGrade.OTIMA -> android.graphics.Color.parseColor("#38BDF8")
+        SemaphoreGrade.BOA -> android.graphics.Color.parseColor("#22C55E")
+        SemaphoreGrade.MEDIA -> android.graphics.Color.parseColor("#F3CE5E")
+        SemaphoreGrade.RUIM, SemaphoreGrade.CATASTROFE -> android.graphics.Color.parseColor("#EF4444")
     }
 
     suspend fun acceptTouchedRide(
@@ -890,6 +933,9 @@ class DriverOperationsRepository(
         val ride = rideDao.getRideById(rideId)
             ?: return OperationFeedback.Error("Corrida nao encontrada.")
         rideDao.deleteRideById(rideId)
+        appContext?.let { RideMapCacheManager.deleteSnapshot(it, rideId) }
+        markBackupPending("ride_delete")
+        scheduleBackup(ride.driverId, "ride_delete")
         return OperationFeedback.Success("Corrida removida.")
     }
 
@@ -1646,7 +1692,9 @@ class DriverOperationsRepository(
             val snapshot = buildAccountSnapshot(driverId)
             val json = snapshotAdapter.toJson(snapshot)
             val journey = journeyDao.getJourneyById(journeyId)
-            val rides = snapshot.rides.filter { it.journeyId == journeyId }
+            val rides = snapshot.rides.filter {
+                it.journeyId == journeyId && it.rideState != RideRecordState.TOCADA.name
+            }
             val summary = mapOf(
                 "journeyId" to journeyId,
                 "rides" to rides.size,
@@ -1691,7 +1739,11 @@ class DriverOperationsRepository(
                         endOdometerKm = journey.endOdometerKm,
                         startedAtMillis = journey.startedAtMillis,
                         endedAtMillis = journey.endedAtMillis,
-                        distanceKm = journey.distanceKm
+                        distanceKm = journey.distanceKm,
+                        totalPausedMillis = journey.totalPausedMillis,
+                        gpsDistanceKm = journey.gpsDistanceKm,
+                        distanceSource = journey.distanceSource,
+                        fixedDailyCostBrl = journey.fixedDailyCostBrl
                     )
                 )
                 if (resp.isSuccessful) {
@@ -1711,7 +1763,11 @@ class DriverOperationsRepository(
                         totalPaid = fueling.totalPaid,
                         pricePerLiter = fueling.pricePerLiter,
                         odometerKm = fueling.odometerKm,
-                        timestampMillis = fueling.timestampMillis
+                        timestampMillis = fueling.timestampMillis,
+                        isElectricCharge = fueling.isElectricCharge,
+                        fuelType = fueling.fuelType,
+                        stationName = fueling.stationName,
+                        journeyLocalId = fueling.journeyId
                     )
                 )
                 if (resp.isSuccessful) {
@@ -1775,7 +1831,11 @@ class DriverOperationsRepository(
                     endOdometerKm = journey.endOdometerKm,
                     startedAtMillis = journey.startedAtMillis,
                     endedAtMillis = journey.endedAtMillis,
-                    distanceKm = journey.distanceKm
+                    distanceKm = journey.distanceKm,
+                    totalPausedMillis = journey.totalPausedMillis,
+                    gpsDistanceKm = journey.gpsDistanceKm,
+                    distanceSource = journey.distanceSource,
+                    fixedDailyCostBrl = journey.fixedDailyCostBrl
                 )
             )
             if (resp.isSuccessful) {
@@ -1798,7 +1858,11 @@ class DriverOperationsRepository(
                     totalPaid = fueling.totalPaid,
                     pricePerLiter = fueling.pricePerLiter,
                     odometerKm = fueling.odometerKm,
-                    timestampMillis = fueling.timestampMillis
+                    timestampMillis = fueling.timestampMillis,
+                    isElectricCharge = fueling.isElectricCharge,
+                    fuelType = fueling.fuelType,
+                    stationName = fueling.stationName,
+                    journeyLocalId = fueling.journeyId
                 )
             )
             if (resp.isSuccessful) {

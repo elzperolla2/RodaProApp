@@ -107,6 +107,7 @@ fun LoginUiState.withRememberedLogin(remembered: RememberedLogin?): LoginUiState
     if (remembered == null) return this
     return copy(
         rememberPassword = true,
+        isKeylessLogin = if (!isLicenseVerified) true else isKeylessLogin,
         identifier = identifier.ifBlank { remembered.identifier },
         password = password.ifBlank { remembered.password }
     )
@@ -282,7 +283,7 @@ class LoginViewModel(
                     _localState.update {
                         it.copy(
                             isLoading = false,
-                            password = "",
+                            password = if (snapshot.rememberPassword) snapshot.password else "",
                             errorMessage = null
                         )
                     }
@@ -360,7 +361,7 @@ class LoginViewModel(
                 deviceConflict = false,
                 deviceConflictOwner = "",
                 registrationError = null,
-                password = "",
+                password = if (it.rememberPassword) it.password else "",
                 errorMessage = null,
                 infoMessage = null
             )
@@ -372,7 +373,7 @@ class LoginViewModel(
         _localState.update {
             it.copy(
                 isKeylessLogin = false,
-                password = "",
+                password = if (it.rememberPassword) it.password else "",
                 errorMessage = null,
                 infoMessage = null
             )
@@ -429,7 +430,7 @@ class LoginViewModel(
                             registrationFullName = result.driverFullName.orEmpty(),
                             identifier = result.driverUsername ?: it.identifier,
                             registrationUsername = result.driverUsername.orEmpty(),
-                            password = "",
+                            password = if (it.rememberPassword) it.password else "",
                             registrationPassword = "",
                             registrationPasswordConfirm = "",
                             infoMessage = when {

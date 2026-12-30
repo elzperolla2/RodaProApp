@@ -1,12 +1,13 @@
 package com.example.domain.financial
 
+import com.example.core.time.RodaTime
 import com.example.data.local.NeighborhoodRuleEntity
 import com.example.data.local.RideEntity
 import com.example.data.local.RidePlatform
 import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.RideRecordState
+import com.example.domain.rides.SmartRideAdvisor
 import com.example.domain.rides.TextNormalizer
-import java.util.Calendar
 
 enum class HeatmapPeriodFilter(val label: String, val days: Int?) {
     SEMANA("Semana (7d)", 7),
@@ -91,19 +92,18 @@ class DriverHeatmapAnalyticsEngine {
         metricMode: HeatmapMetricMode = HeatmapMetricMode.PER_HOUR,
         nowMillis: Long = System.currentTimeMillis()
     ): DriverHeatmapReport {
-        val cutoffMillis = period.days?.let { days -> nowMillis - (days * 86_400_000L) } ?: Long.MIN_VALUE
+        val cutoffMillis = period.days?.let { days -> RodaTime.rollingDaysStartMillis(days, nowMillis) } ?: Long.MIN_VALUE
         val periodAll = allRides.filter { it.timestampMillis >= cutoffMillis }
         val registered = periodAll.filter { it.rideState != RideRecordState.TOCADA.name }
         val touched = periodAll.filter { it.rideState == RideRecordState.TOCADA.name }
+        val statRegistered = registered.filter { SmartRideAdvisor.isCompleteForStats(it) }
 
-        val cal = Calendar.getInstance()
         val bucketed = HashMap<Pair<Int, Int>, MutableList<RideEntity>>()
         val weekdayProfit = DoubleArray(7)
 
-        registered.forEach { ride ->
-            cal.timeInMillis = ride.timestampMillis
-            val dayIdx = calendarDayToMondayZero(cal.get(Calendar.DAY_OF_WEEK))
-            val hour = cal.get(Calendar.HOUR_OF_DAY)
+        statRegistered.forEach { ride ->
+            val dayIdx = RodaTime.dayOfWeekMondayZero(ride.timestampMillis)
+            val hour = RodaTime.hourOfDay(ride.timestampMillis)
             val slotIdx = (hour / 4).coerceIn(0, 5)
             bucketed.getOrPut(dayIdx to slotIdx) { mutableListOf() }.add(ride)
             weekdayProfit[dayIdx] += effectiveProfit(ride)
@@ -114,9 +114,11 @@ class DriverHeatmapAnalyticsEngine {
                 val items = bucketed[d to s].orEmpty()
                 val totalProfit = items.sumOf { effectiveProfit(it) }
                 val totalKm = items.sumOf { (it.distanceKm + it.pickupDistanceKm).coerceAtLeast(0.0) }
-                val totalMin = items.sumOf { it.durationMinutes.coerceAtLeast(1) }
+                val timed = items.filter { it.durationMinutes > 0 }
+                val totalMin = timed.sumOf { it.durationMinutes }
+                val timedProfit = timed.sumOf { effectiveProfit(it) }
                 val perKm = if (totalKm > 0.0) totalProfit / totalKm else 0.0
-                val perHour = if (totalMin > 0) totalProfit / (totalMin / 60.0) else 0.0
+                val perHour = if (totalMin > 0) timedProfit / (totalMin / 60.0) else 0.0
                 HeatmapCell(
                     dayIndex = d,
                     dayShort = DAY_LABELS[d],
@@ -150,21 +152,22 @@ class DriverHeatmapAnalyticsEngine {
 
         // Ranking de faixas horárias (melhores vs piores horários)
         val slotPerformances = (0 until 6).mapNotNull { slotIdx ->
-            val slotRides = registered.filter { r ->
-                cal.timeInMillis = r.timestampMillis
-                (cal.get(Calendar.HOUR_OF_DAY) / 4).coerceIn(0, 5) == slotIdx
+            val slotRides = statRegistered.filter { r ->
+                (RodaTime.hourOfDay(r.timestampMillis) / 4).coerceIn(0, 5) == slotIdx
             }
             if (slotRides.isEmpty()) return@mapNotNull null
             val profit = slotRides.sumOf { effectiveProfit(it) }
             val km = slotRides.sumOf { (it.distanceKm + it.pickupDistanceKm).coerceAtLeast(0.0) }
-            val min = slotRides.sumOf { it.durationMinutes.coerceAtLeast(1) }
+            val timed = slotRides.filter { it.durationMinutes > 0 }
+            val min = timed.sumOf { it.durationMinutes }
+            val timedProfit = timed.sumOf { effectiveProfit(it) }
             HourlySlotPerformance(
                 slotIndex = slotIdx,
                 slotLabel = SLOT_LONG_LABELS[slotIdx],
                 ridesCount = slotRides.size,
                 totalProfitBrl = profit,
                 avgPerKmBrl = if (km > 0.0) profit / km else 0.0,
-                avgPerHourBrl = if (min > 0) profit / (min / 60.0) else 0.0
+                avgPerHourBrl = if (min > 0) timedProfit / (min / 60.0) else 0.0
             )
         }
 
@@ -185,7 +188,7 @@ class DriverHeatmapAnalyticsEngine {
         val neighborhoodGroups = HashMap<String, MutableList<RideEntity>>()
         val displayNames = HashMap<String, String>()
 
-        registered.forEach { ride ->
+        statRegistered.forEach { ride ->
             val rawName = ride.destinationNeighborhood.trim()
                 .ifBlank { ride.originNeighborhood.trim() }
                 .ifBlank { extractFallbackNeighborhood(ride.destinationText) }
@@ -203,9 +206,11 @@ class DriverHeatmapAnalyticsEngine {
             val totalProfit = list.sumOf { effectiveProfit(it) }
             val avgProfit = totalProfit / list.size.coerceAtLeast(1)
             val totalKm = list.sumOf { (it.distanceKm + it.pickupDistanceKm).coerceAtLeast(0.0) }
-            val totalMin = list.sumOf { it.durationMinutes.coerceAtLeast(1) }
+            val timed = list.filter { it.durationMinutes > 0 }
+            val totalMin = timed.sumOf { it.durationMinutes }
+            val timedProfit = timed.sumOf { effectiveProfit(it) }
             val avgPerKm = if (totalKm > 0.0) totalProfit / totalKm else 0.0
-            val avgPerHour = if (totalMin > 0) totalProfit / (totalMin / 60.0) else 0.0
+            val avgPerHour = if (totalMin > 0) timedProfit / (totalMin / 60.0) else 0.0
             val ruleRisk = rulesByNormalized[key]?.riskLevel?.let {
                 runCatching { NeighborhoodRisk.valueOf(it) }.getOrNull()
             } ?: list.firstNotNullOfOrNull {
@@ -248,12 +253,17 @@ class DriverHeatmapAnalyticsEngine {
             .sortedWith(compareBy<NeighborhoodHeatStat> { it.heatScore }.thenBy { it.avgPerKmBrl })
             .take(4)
 
-        // Estatísticas complexas do motorista
-        val totalCount = registered.size
-        val avgTicket = if (totalCount > 0) registered.sumOf { it.netPlatformAmount } / totalCount else 0.0
-        val avgNetProfit = if (totalCount > 0) registered.sumOf { effectiveProfit(it) } / totalCount else 0.0
-        val avgDist = if (totalCount > 0) registered.sumOf { it.distanceKm } / totalCount else 0.0
-        val avgDur = if (totalCount > 0) registered.sumOf { it.durationMinutes }.toDouble() / totalCount else 0.0
+        // Estatísticas complexas do motorista (unificadas em km total e ticket bruto)
+        val totalCount = statRegistered.size
+        val avgTicket = if (totalCount > 0) statRegistered.sumOf { it.grossAmount } / totalCount else 0.0
+        val avgNetProfit = if (totalCount > 0) statRegistered.sumOf { effectiveProfit(it) } / totalCount else 0.0
+        val avgDist = if (totalCount > 0) {
+            statRegistered.sumOf { (it.distanceKm + it.pickupDistanceKm).coerceAtLeast(0.0) } / totalCount
+        } else 0.0
+        val timedCount = statRegistered.count { it.durationMinutes > 0 }
+        val avgDur = if (timedCount > 0) {
+            statRegistered.filter { it.durationMinutes > 0 }.sumOf { it.durationMinutes }.toDouble() / timedCount
+        } else 0.0
         val totalDetectedAndReg = registered.size + touched.size
         val acceptanceRate = if (totalDetectedAndReg > 0 && touched.isNotEmpty()) {
             (registered.size.toDouble() / totalDetectedAndReg.toDouble()) * 100.0
@@ -261,7 +271,7 @@ class DriverHeatmapAnalyticsEngine {
 
         val bestDayIdx = weekdayProfit.indices.maxByOrNull { weekdayProfit[it] }
             ?.takeIf { weekdayProfit[it] > 0.0 }
-        val platformStats = registered.groupBy { it.platform }.mapNotNull { (platKey, list) ->
+        val platformStats = statRegistered.groupBy { it.platform }.mapNotNull { (platKey, list) ->
             val km = list.sumOf { (it.distanceKm + it.pickupDistanceKm).coerceAtLeast(0.0) }
             val profit = list.sumOf { effectiveProfit(it) }
             if (km <= 0.0) return@mapNotNull null
@@ -313,17 +323,6 @@ class DriverHeatmapAnalyticsEngine {
         HeatmapMetricMode.PER_KM -> slot.avgPerKmBrl
         HeatmapMetricMode.PER_HOUR -> slot.avgPerHourBrl
         HeatmapMetricMode.PROFIT -> slot.totalProfitBrl
-    }
-
-    private fun calendarDayToMondayZero(calDayOfWeek: Int): Int = when (calDayOfWeek) {
-        Calendar.MONDAY -> 0
-        Calendar.TUESDAY -> 1
-        Calendar.WEDNESDAY -> 2
-        Calendar.THURSDAY -> 3
-        Calendar.FRIDAY -> 4
-        Calendar.SATURDAY -> 5
-        Calendar.SUNDAY -> 6
-        else -> 0
     }
 
     private fun extractFallbackNeighborhood(addressText: String): String {

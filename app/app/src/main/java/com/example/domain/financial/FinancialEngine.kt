@@ -1,5 +1,7 @@
 package com.example.domain.financial
 
+import com.example.core.time.RodaTime
+import com.example.data.local.ExpenseCategory
 import com.example.data.local.ExpenseEntity
 import com.example.data.local.FuelingEntity
 import com.example.data.local.JourneyEntity
@@ -9,7 +11,6 @@ import com.example.data.local.VehicleProfileEntity
 import com.example.data.local.VehiclePropulsionType
 import com.example.domain.journey.OdometerInput
 import com.example.domain.rides.RideEvaluationConfig
-import java.util.Calendar
 
 data class VehicleIndicators(
     val averageConsumptionKmPerL: Double?,
@@ -43,7 +44,8 @@ data class HomeFinancialSummary(
     val todayDistanceKm: Double,
     val vehicleIndicators: VehicleIndicators,
     val coverage: JourneyCoverageSnapshot,
-    val todayExpensesBrl: Double = 0.0
+    val todayExpensesBrl: Double = 0.0,
+    val overlappingExpensesSavedBrl: Double = 0.0
 )
 
 data class PlatformBreakdown(
@@ -77,7 +79,15 @@ data class PeriodMetricsSummary(
     val fixedCostsCoveragePercent: Double? = null,
     val projectedMonthFixedCoveragePercent: Double? = null,
     val platformBreakdowns: List<PlatformBreakdown> = emptyList(),
-    val extraExpensesBrl: Double = 0.0
+    val extraExpensesBrl: Double = 0.0,
+    val overlappingExpensesSavedBrl: Double = 0.0
+)
+
+data class DeduplicatedOperatingCostBreakdown(
+    val variablePlusManualTotalBrl: Double,
+    val manualExpensesTotalBrl: Double,
+    val overlappingSavedBrl: Double,
+    val effectiveVariableCostBrl: Double
 )
 
 /**
@@ -90,16 +100,8 @@ data class PeriodMetricsSummary(
  */
 class FinancialEngine {
 
-    fun startOfTodayMillis(nowMillis: Long = System.currentTimeMillis()): Long {
-        val cal = Calendar.getInstance().apply {
-            timeInMillis = nowMillis
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        return cal.timeInMillis
-    }
+    fun startOfTodayMillis(nowMillis: Long = System.currentTimeMillis()): Long =
+        RodaTime.startOfDayMillis(nowMillis)
 
     /**
      * Rede de seguranca para dados antigos gravados com odometro absurdo
@@ -249,6 +251,97 @@ class FinancialEngine {
     }
 
     /**
+     * Custo total estimado por km (variável + fixo mensal rateado pelos km mensais planejados).
+     * Útil quando a UI quiser exibir explicitamente o custo "all-in/km" sem misturar com
+     * o custo variável puro usado em [resolveCostPerKm].
+     */
+    fun resolveTotalCostPerKmAllIn(
+        indicators: VehicleIndicators,
+        vehicleProfile: VehicleProfileEntity?,
+        costConfig: RideEvaluationConfig?
+    ): Double {
+        val variablePerKm = resolveCostPerKm(indicators, costConfig)
+        if (costConfig != null && !costConfig.includeFixedCost) return variablePerKm
+        val monthlyKm = vehicleProfile?.monthlyKm?.takeIf { it > 0.0 } ?: return variablePerKm
+        val fixedMonthly = if (costConfig != null) {
+            monthlyFixedCost(vehicleProfile, costConfig)
+        } else {
+            val detailed = vehicleProfile.financingMonthlyBrl.coerceAtLeast(0.0) +
+                (vehicleProfile.insuranceYearlyBrl.coerceAtLeast(0.0) +
+                    vehicleProfile.ipvaYearlyBrl.coerceAtLeast(0.0)) / 12.0
+            if (detailed > 0.0) detailed else vehicleProfile.dailyFixedCostBrl.coerceAtLeast(0.0) * 26.0
+        }
+        return variablePerKm + (fixedMonthly / monthlyKm)
+    }
+
+    /**
+     * Evita dupla contagem entre provisão estimada por km (manutenção/pneus) e
+     * lançamentos manuais nas MESMAS categorias (`MANUTENCAO` / `PNEUS`).
+     *
+     * Regra canônica:
+     * - Quando a provisão por km da categoria está ativa (> 0) e existe gasto manual
+     *   nessa mesma categoria, aplica `maxOf(provisãoEstimada, gastoManual)`.
+     * - Outras categorias (`CAFE_LANCHE`, `AGUA_LAVAGEM`, `PEDAGIO_ESTAC`, `OUTROS`)
+     *   e categorias sem provisão por km ativa entram sempre integralmente.
+     */
+    fun calculateDeduplicatedOperatingCosts(
+        expenses: List<ExpenseEntity>,
+        distanceKm: Double,
+        indicators: VehicleIndicators,
+        costConfig: RideEvaluationConfig?
+    ): DeduplicatedOperatingCostBreakdown {
+        val km = distanceKm.coerceAtLeast(0.0)
+        val includeFuel = costConfig == null || costConfig.includeFuelCost
+        val includeMaint = costConfig == null || costConfig.includeMaintenanceCost
+
+        val fuelCost = if (includeFuel) (indicators.fuelCostPerKmBrl ?: 0.0) * km else 0.0
+        val maintProvision = if (includeMaint) indicators.maintenanceCostPerKmBrl * km else 0.0
+        val tireProvision = if (includeMaint) indicators.tireCostPerKmBrl * km else 0.0
+        val depreciationAndOtherVar = if (includeMaint) {
+            (indicators.depreciationPerKmBrl + (costConfig?.otherVariableCostPerKmBrl ?: 0.0)) * km
+        } else {
+            0.0
+        }
+
+        val manualMaint = expenses
+            .filter { it.category == ExpenseCategory.MANUTENCAO.name }
+            .sumOf { it.amountBrl.coerceAtLeast(0.0) }
+        val manualTires = expenses
+            .filter { it.category == ExpenseCategory.PNEUS.name }
+            .sumOf { it.amountBrl.coerceAtLeast(0.0) }
+        val manualOther = expenses
+            .filter {
+                it.category != ExpenseCategory.MANUTENCAO.name &&
+                    it.category != ExpenseCategory.PNEUS.name
+            }
+            .sumOf { it.amountBrl.coerceAtLeast(0.0) }
+
+        val effectiveMaint = if (maintProvision > 0.0 && manualMaint > 0.0) {
+            maxOf(maintProvision, manualMaint)
+        } else {
+            maintProvision + manualMaint
+        }
+        val effectiveTires = if (tireProvision > 0.0 && manualTires > 0.0) {
+            maxOf(tireProvision, manualTires)
+        } else {
+            tireProvision + manualTires
+        }
+
+        val rawSum = fuelCost + maintProvision + tireProvision + depreciationAndOtherVar +
+            manualMaint + manualTires + manualOther
+        val deduplicatedTotal = fuelCost + depreciationAndOtherVar + effectiveMaint + effectiveTires + manualOther
+        val saved = (rawSum - deduplicatedTotal).coerceAtLeast(0.0)
+        val rawManualTotal = manualMaint + manualTires + manualOther
+
+        return DeduplicatedOperatingCostBreakdown(
+            variablePlusManualTotalBrl = deduplicatedTotal,
+            manualExpensesTotalBrl = rawManualTotal,
+            overlappingSavedBrl = saved,
+            effectiveVariableCostBrl = fuelCost + maintProvision + tireProvision + depreciationAndOtherVar
+        )
+    }
+
+    /**
      * Custo fixo mensal do veículo. Usa os componentes detalhados quando
      * existem; senão cai no valor diário salvo por perfis antigos.
      *
@@ -282,13 +375,7 @@ class FinancialEngine {
         return monthly / (days * hours).toDouble()
     }
 
-    private fun startOfDay(millis: Long): Long = Calendar.getInstance().apply {
-        timeInMillis = millis
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
+    private fun startOfDay(millis: Long): Long = RodaTime.startOfDayMillis(millis)
 
     /**
      * Tempo efetivamente trabalhado de uma jornada dentro da janela,
@@ -297,23 +384,52 @@ class FinancialEngine {
      * Visível para o dashboard financeiro reutilizar exatamente a mesma
      * conta do custo fixo rateado (R$/h sobre o tempo ativo); a fórmula
      * não muda por causa disso.
+     * Como [JourneyEntity] armazena apenas o total agregado de pausas concluídas
+     * (`totalPausedMillis`), quando a jornada cruza os limites da janela a pausa
+     * concluída é rateada proporcionalmente ao intervalo sobreposto; já a pausa
+     * em andamento (`pausedAtMillis`) é descontada pelo overlap exato.
      */
     internal fun workedMillisOf(
         journey: JourneyEntity,
         windowStartMillis: Long,
         windowEndMillis: Long
     ): Long {
-        val journeyEnd = journey.endedAtMillis ?: windowEndMillis
+        val journeyEnd = (journey.endedAtMillis ?: windowEndMillis).coerceAtLeast(journey.startedAtMillis)
+        val fullElapsed = (journeyEnd - journey.startedAtMillis).coerceAtLeast(0L)
+        if (fullElapsed <= 0L) return 0L
+
         val start = maxOf(journey.startedAtMillis, windowStartMillis)
         val end = minOf(journeyEnd, windowEndMillis)
-        val elapsed = (end - start).coerceAtLeast(0L)
-        if (elapsed <= 0L) return 0L
-        var paused = journey.totalPausedMillis.coerceAtLeast(0L)
+        val overlapElapsed = (end - start).coerceAtLeast(0L)
+        if (overlapElapsed <= 0L) return 0L
+
         val pausedAt = journey.pausedAtMillis
-        if (pausedAt != null && journey.endedAtMillis == null) {
-            paused += (windowEndMillis - pausedAt).coerceAtLeast(0L)
+        val ongoingPauseFull = if (pausedAt != null && journey.endedAtMillis == null) {
+            (journeyEnd - pausedAt).coerceAtLeast(0L)
+        } else {
+            0L
         }
-        return (elapsed - paused).coerceAtLeast(0L)
+        val ongoingPauseOverlap = if (pausedAt != null && journey.endedAtMillis == null) {
+            val pStart = maxOf(pausedAt, windowStartMillis)
+            val pEnd = minOf(journeyEnd, windowEndMillis)
+            (pEnd - pStart).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+
+        val completedPausedTotal = journey.totalPausedMillis.coerceAtLeast(0L)
+        val nonPausedOverlapForProration = (overlapElapsed - ongoingPauseOverlap).coerceAtLeast(0L)
+        val nonPausedFullForProration = (fullElapsed - ongoingPauseFull).coerceAtLeast(1L)
+        val completedPausedOverlap = if (start == journey.startedAtMillis && end == journeyEnd) {
+            completedPausedTotal
+        } else {
+            val ratio = (nonPausedOverlapForProration.toDouble() / nonPausedFullForProration.toDouble())
+                .coerceIn(0.0, 1.0)
+            (completedPausedTotal * ratio).toLong()
+        }
+
+        val totalPausedInWindow = completedPausedOverlap + ongoingPauseOverlap
+        return (overlapElapsed - totalPausedInWindow).coerceAtLeast(0L)
     }
 
     /**
@@ -427,8 +543,12 @@ class FinancialEngine {
             vehicleProfile = vehicleProfile,
             fallbackFuelPricePerL = costConfig?.referenceFuelPriceBrl
         )
-        val effectiveCostPerKm = resolveCostPerKm(indicators, costConfig)
-        val variableCost = effectiveCostPerKm * effectiveDistanceKm
+        val operatingCosts = calculateDeduplicatedOperatingCosts(
+            expenses = todayExpenses,
+            distanceKm = effectiveDistanceKm,
+            indicators = indicators,
+            costConfig = costConfig
+        )
 
         val activeOrTodayFixedCost = when {
             costConfig != null && !costConfig.includeFixedCost -> 0.0
@@ -442,8 +562,8 @@ class FinancialEngine {
             )
         }
 
-        val expensesTotalBrl = todayExpenses.sumOf { it.amountBrl.coerceAtLeast(0.0) }
-        val accumulatedCosts = variableCost + activeOrTodayFixedCost + expensesTotalBrl
+        val expensesTotalBrl = operatingCosts.manualExpensesTotalBrl
+        val accumulatedCosts = operatingCosts.variablePlusManualTotalBrl + activeOrTodayFixedCost
         val realNetProfit = netRideEarnings - accumulatedCosts
 
         val profitMargin = if (netRideEarnings > 0.0) {
@@ -475,7 +595,8 @@ class FinancialEngine {
                 amountNeededToCoverCostsBrl = neededToCover,
                 hasCostBaseline = hasCostBaseline
             ),
-            todayExpensesBrl = expensesTotalBrl
+            todayExpensesBrl = expensesTotalBrl,
+            overlappingExpensesSavedBrl = operatingCosts.overlappingSavedBrl
         )
     }
 
@@ -520,7 +641,12 @@ class FinancialEngine {
             fallbackFuelPricePerL = costConfig?.referenceFuelPriceBrl
         )
         val effectiveCostPerKm = resolveCostPerKm(indicators, costConfig)
-        val variableCosts = effectiveCostPerKm * totalDist
+        val operatingCosts = calculateDeduplicatedOperatingCosts(
+            expenses = expenses,
+            distanceKm = totalDist,
+            indicators = indicators,
+            costConfig = costConfig
+        )
         val windowStartMillis = listOfNotNull(
             journeys.minOfOrNull { it.startedAtMillis },
             rides.minOfOrNull { it.timestampMillis }
@@ -539,8 +665,8 @@ class FinancialEngine {
             0.0
         }
 
-        val extraExpensesTotal = expenses.sumOf { it.amountBrl.coerceAtLeast(0.0) }
-        val totalCosts = variableCosts + appliedFixedCosts + extraExpensesTotal
+        val extraExpensesTotal = operatingCosts.manualExpensesTotalBrl
+        val totalCosts = operatingCosts.variablePlusManualTotalBrl + appliedFixedCosts
         val realProfit = netEarnings - totalCosts
 
         val earningsPerKm = if (totalDist > 0.0) netEarnings / totalDist else null
@@ -552,9 +678,8 @@ class FinancialEngine {
         } else {
             null
         }
-        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
-        val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
-        val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(dayOfMonth)
+        val dayOfMonth = RodaTime.dayOfMonth(nowMillis).coerceAtLeast(1)
+        val daysInMonth = RodaTime.daysInMonth(nowMillis).coerceAtLeast(dayOfMonth)
         val projectedMonthCoverage = fixedCoveragePct?.let { pct ->
             (pct / dayOfMonth) * daysInMonth
         }
@@ -604,7 +729,8 @@ class FinancialEngine {
             fixedCostsCoveragePercent = fixedCoveragePct,
             projectedMonthFixedCoveragePercent = projectedMonthCoverage,
             platformBreakdowns = breakdowns,
-            extraExpensesBrl = extraExpensesTotal
+            extraExpensesBrl = extraExpensesTotal,
+            overlappingExpensesSavedBrl = operatingCosts.overlappingSavedBrl
         )
     }
 }

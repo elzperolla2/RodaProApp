@@ -1,6 +1,6 @@
 package com.example.domain.rides
 
-import java.util.Calendar
+import com.example.core.time.RodaTime
 
 /**
  * Silêncio de notificações no estilo RodaPro: 22h–7h por padrão.
@@ -22,7 +22,7 @@ object NotificationQuietHours {
 
     fun isQuietNow(config: RideEvaluationConfig): Boolean {
         if (!config.notificationQuietEnabled) return false
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val hour = RodaTime.hourOfDay(System.currentTimeMillis())
         return isQuiet(
             hour = hour,
             startHour = config.notificationQuietStartHour,

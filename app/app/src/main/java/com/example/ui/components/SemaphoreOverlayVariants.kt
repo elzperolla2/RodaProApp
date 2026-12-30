@@ -627,27 +627,12 @@ internal fun RobotStatusRow(evaluation: RideEvaluationResult) {
 @Composable
 internal fun PlatformChip(platform: RidePlatform) {
     val packageName = PlatformCatalog.forPlatform(platform)?.packageName
-    val logo = remember(packageName) { PlatformLogoCache.bitmapFor(packageName) }
-    if (logo != null) {
-        Image(
-            bitmap = logo.asImageBitmap(),
-            contentDescription = platform.displayName,
-            modifier = Modifier
-                .size(22.dp)
-                .clip(RoundedCornerShape(6.dp))
-        )
-        return
-    }
-    val platBg = platformBadgeColor(platform)
-    val platText = if (platform == RidePlatform.NINE_NINE) MidnightBg else TextPrimary
-    Surface(shape = RoundedCornerShape(8.dp), color = platBg) {
-        Text(
-            text = platform.displayName,
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = platText,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
-    }
+    PlatformLogoAvatar(
+        platform = platform,
+        platformName = platform.displayName,
+        packageName = packageName,
+        size = 24.dp
+    )
 }
 
 @Composable

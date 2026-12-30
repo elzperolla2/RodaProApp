@@ -1,4 +1,4 @@
-﻿package com.example.domain.rides
+package com.example.domain.rides
 
 import com.example.data.local.NeighborhoodRuleEntity
 import com.example.data.local.RideEntity
@@ -502,6 +502,12 @@ data class RideEvaluationConfig(
     val overlayScalePercent: Int = 100,
     val overlayBottomSlots: List<OverlaySlot> = emptyList(),
     val overlayShowPlatformLogo: Boolean = true,
+    /** Permite empilhar cards simultâneos quando ofertas chegam seguidas. */
+    val multiOverlayEnabled: Boolean = true,
+    /** Limite de cards empilhados ao mesmo tempo (2 a 3). */
+    val maxVisibleOverlays: Int = 3,
+    /** Permite segurar e arrastar o card para salvar a posição automaticamente. */
+    val dragToRepositionEnabled: Boolean = true,
     /** Métricas exibidas no card, iguais aos interruptores do RodaPro. */
     val overlayShowPerKm: Boolean = true,
     val overlayShowPerHour: Boolean = true,

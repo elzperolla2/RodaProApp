@@ -236,9 +236,9 @@ class OverlayRobotConfigStoreTest {
             ).extraordinaryPerKmBrl,
             0.001
         )
-        // Tamanho salvo 40 lê 60 já na leitura das Preferences.
+        // Tamanho salvo 40 lê 55 (mínimo do cartão sincronizado) já na leitura.
         assertEquals(
-            60,
+            55,
             store.parsePreferences(
                 preferencesOf(intPreferencesKey("overlay_scale_percent") to 40)
             ).overlayScalePercent
@@ -254,16 +254,16 @@ class OverlayRobotConfigStoreTest {
     }
 
     @Test
-    fun `tamanho do cartao salvo abaixo de 60 le 60`() = runBlocking {
+    fun `tamanho do cartao salvo abaixo de 55 le 55`() = runBlocking {
         val store = store()
         store.update { it.copy(overlayScalePercent = 40) }
-        assertEquals(60, store.getCurrent().overlayScalePercent)
+        assertEquals(55, store.getCurrent().overlayScalePercent)
 
         store.update { it.copy(overlayScalePercent = 59) }
-        assertEquals(60, store.getCurrent().overlayScalePercent)
+        assertEquals(59, store.getCurrent().overlayScalePercent)
 
         store.update { it.copy(overlayScalePercent = 200) }
-        assertEquals(110, store.getCurrent().overlayScalePercent)
+        assertEquals(135, store.getCurrent().overlayScalePercent)
     }
 
     @Test

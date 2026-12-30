@@ -171,7 +171,10 @@ class FinanceDashboardAggregator(
         } else {
             0.0
         }
-        val variableCosts = metrics.estimatedCostsBrl - appliedFixedCosts - metrics.extraExpensesBrl
+        val variableCosts = (
+            metrics.estimatedCostsBrl - appliedFixedCosts - metrics.extraExpensesBrl +
+                metrics.overlappingExpensesSavedBrl
+            ).coerceAtLeast(0.0)
 
         val tempoAtivoMillis = if (current.journeysInWindow.isEmpty()) {
             null

@@ -1,13 +1,11 @@
 package com.example.domain.financial
 
+import com.example.core.time.RodaTime
 import com.example.data.local.JourneyEntity
 import com.example.data.local.RideEntity
+import com.example.domain.journey.OdometerInput
 import com.example.domain.rides.RideEvaluationConfig
 import com.example.domain.rides.RideRecordState
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class MonthlyPaceStatus(val label: String) {
@@ -57,32 +55,13 @@ class MonthlyGoalAndProjectionEngine {
         nowMillis: Long = System.currentTimeMillis(),
         dayStartMillis: Long = 0L
     ): MonthlyGoalAnalytics {
-        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
-        val currentMonth = cal.get(Calendar.MONTH)
-        val currentYear = cal.get(Calendar.YEAR)
-        val dayOfMonth = cal.get(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
-        val totalDaysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(dayOfMonth)
-
-        val monthStartCal = Calendar.getInstance().apply {
-            timeInMillis = nowMillis
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val monthStartMillis = monthStartCal.timeInMillis
-
-        val todayStartCal = Calendar.getInstance().apply {
-            timeInMillis = nowMillis
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
+        val dayOfMonth = RodaTime.dayOfMonth(nowMillis).coerceAtLeast(1)
+        val totalDaysInMonth = RodaTime.daysInMonth(nowMillis).coerceAtLeast(dayOfMonth)
+        val monthStartMillis = RodaTime.startOfMonthMillis(nowMillis)
+        val todayStartDefault = RodaTime.startOfDayMillis(nowMillis)
         // O fechamento do turno avança esta marca; a meta "de hoje" recomeça
         // no novo turno sem perder o histórico do mês.
-        val todayStartMillis = dayStartMillis.takeIf { it > 0L } ?: todayStartCal.timeInMillis
+        val todayStartMillis = dayStartMillis.takeIf { it > 0L } ?: todayStartDefault
 
         val monthRides = allRegisteredRides.filter {
             it.rideState != RideRecordState.TOCADA.name && it.timestampMillis >= monthStartMillis
@@ -102,8 +81,13 @@ class MonthlyGoalAndProjectionEngine {
         val earnedBeforeToday = (monthEarnedSelected - todayEarned).coerceAtLeast(0.0)
 
         val plannedDays = config.plannedWorkDaysPerMonth.coerceIn(1, totalDaysInMonth)
-        val monthlyGoal = config.monthlyGoalBrl.coerceAtLeast(1.0)
-        val baseDailyGoal = if (config.dailyGoalBrl > 0.0 && config.monthlyGoalBrl <= 0.0) {
+        val rawMonthlyGoal = config.monthlyGoalBrl
+        val monthlyGoal = if (rawMonthlyGoal > 0.0) {
+            rawMonthlyGoal
+        } else {
+            (config.dailyGoalBrl * plannedDays).coerceAtLeast(1.0)
+        }
+        val baseDailyGoal = if (config.dailyGoalBrl > 0.0 && rawMonthlyGoal <= 0.0) {
             config.dailyGoalBrl
         } else {
             monthlyGoal / plannedDays.toDouble()
@@ -148,19 +132,24 @@ class MonthlyGoalAndProjectionEngine {
         val monthAttainmentPct = (monthEarnedSelected / monthlyGoal) * 100.0
         val remainingTargetNow = (monthlyGoal - monthEarnedSelected).coerceAtLeast(0.0)
 
-        val monthRideDist = monthRides.sumOf { it.distanceKm + it.pickupDistanceKm }
-        val monthJourneyDist = monthJourneys.sumOf { it.distanceKm }
+        val monthRideDist = monthRides.sumOf {
+            plausibleDistanceKm(it.distanceKm) + plausibleDistanceKm(it.pickupDistanceKm)
+        }
+        val monthJourneyDist = monthJourneys.sumOf {
+            plausibleDistanceKm(maxOf(it.distanceKm, it.gpsDistanceKm))
+        }
         val totalDist = maxOf(monthRideDist, monthJourneyDist)
-        val totalMinutes = monthRides.sumOf { it.durationMinutes }
+        val totalMinutes = monthRides.sumOf { it.durationMinutes.coerceAtLeast(0) }
 
         val avgPerKm = if (totalDist > 0.0) monthEarnedSelected / totalDist else null
         val avgPerHour = if (totalMinutes > 0) monthEarnedSelected / (totalMinutes / 60.0) else null
 
         val bestDay = activeDayBuckets.entries
             .maxByOrNull { (_, list) -> list.sumOf { rideValue(it) } }
-            ?.let { (key, list) ->
+            ?.let { (_, list) ->
                 val sum = list.sumOf { rideValue(it) }
-                "$key (R$ ${"%.2f".format(sum).replace('.', ',')})"
+                val label = list.firstOrNull()?.let { RodaTime.formatDayMonth(it.timestampMillis) } ?: ""
+                "$label (R$ ${"%.2f".format(sum).replace('.', ',')})"
             }
 
         val paceStatus = when {
@@ -171,9 +160,7 @@ class MonthlyGoalAndProjectionEngine {
             else -> MonthlyPaceStatus.ABAIXO
         }
 
-        val monthName = SimpleDateFormat("MMMM yyyy", Locale("pt", "BR"))
-            .format(Date(nowMillis))
-            .replaceFirstChar { it.titlecase(Locale("pt", "BR")) }
+        val monthName = RodaTime.formatMonthYear(nowMillis)
 
         val todayShortfall = (adjustedToday - todayEarned).coerceAtLeast(0.0)
         val upcomingDaysAfterToday = remainingAfterTodayWorkDays
@@ -217,7 +204,12 @@ class MonthlyGoalAndProjectionEngine {
         )
     }
 
-    private fun dayKey(millis: Long): String {
-        return SimpleDateFormat("dd/MM", Locale("pt", "BR")).format(Date(millis))
+    private fun plausibleDistanceKm(value: Double): Double = when {
+        !value.isFinite() || value <= 0.0 -> 0.0
+        value > OdometerInput.MAX_PLAUSIBLE_SHIFT_DISTANCE_KM ->
+            OdometerInput.MAX_PLAUSIBLE_SHIFT_DISTANCE_KM
+        else -> value
     }
+
+    private fun dayKey(millis: Long): String = RodaTime.dayKey(millis)
 }

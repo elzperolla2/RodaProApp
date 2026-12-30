@@ -306,7 +306,7 @@ class AppSectionsViewModel(
                 val cutoffMillis = if (prefs.period == MetricsPeriod.DAILY) {
                     dayStart
                 } else {
-                    dayStart - ((prefs.period.days - 1) * 86_400_000L)
+                    com.example.core.time.RodaTime.rollingDaysStartMillis(prefs.period.days, now)
                 }
 
                 val periodRides = registeredRides.filter { it.timestampMillis >= cutoffMillis }
@@ -351,7 +351,8 @@ class AppSectionsViewModel(
                     vehicleProfile = base.vehicleProfile,
                     config = base.config,
                     useRealMode = prefs.showRealMode,
-                    nowMillis = now
+                    nowMillis = now,
+                    expenses = maint.expenses
                 )
                 val clampedDay = prefs.selectedCalendarDay.coerceIn(1, calendarReport.days.size.coerceAtLeast(1))
 
@@ -376,7 +377,7 @@ class AppSectionsViewModel(
                     journeys = base.journeys
                 )
 
-                val prevStart = cutoffMillis - (prefs.period.days * 86_400_000L)
+                val prevStart = com.example.core.time.RodaTime.addDaysMillis(cutoffMillis, -prefs.period.days)
                 val prevRides = registeredRides.filter { it.timestampMillis in prevStart until cutoffMillis }
                 val prevNet = prevRides.sumOf { it.netPlatformAmount }
                 val deltaPct = if (prevNet > 0.0 && metrics.netRideEarningsBrl > 0.0) {
@@ -387,9 +388,11 @@ class AppSectionsViewModel(
 
                 val bars = buildDailyChartBars(
                     rides = registeredRides,
+                    journeys = base.journeys,
+                    expenses = maint.expenses,
                     fuelings = base.fuelings,
                     vehicleProfile = base.vehicleProfile,
-                    fallbackFuelPricePerL = base.config.referenceFuelPriceBrl,
+                    costConfig = base.config,
                     nowMillis = now
                 )
                 val hourlyPoints = buildHourlyEarningsPoints(periodRides)
@@ -495,10 +498,8 @@ class AppSectionsViewModel(
     private fun buildHourlyEarningsPoints(rides: List<RideEntity>): List<HourlyEarningsPoint> {
         val buckets = DoubleArray(6) { 0.0 }
         val labels = listOf("00h", "04h", "08h", "12h", "16h", "20h")
-        val cal = java.util.Calendar.getInstance()
         rides.forEach { ride ->
-            cal.timeInMillis = ride.timestampMillis
-            val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+            val hour = com.example.core.time.RodaTime.hourOfDay(ride.timestampMillis)
             val idx = (hour / 4).coerceIn(0, 5)
             buckets[idx] += ride.netPlatformAmount
         }
@@ -509,33 +510,37 @@ class AppSectionsViewModel(
 
     private fun buildDailyChartBars(
         rides: List<RideEntity>,
+        journeys: List<JourneyEntity>,
+        expenses: List<ExpenseEntity>,
         fuelings: List<FuelingEntity>,
         vehicleProfile: VehicleProfileEntity?,
-        fallbackFuelPricePerL: Double? = null,
+        costConfig: RideEvaluationConfig,
         nowMillis: Long
     ): List<DailyChartBar> {
-        if (rides.isEmpty()) return emptyList()
-        val indicators = operationsRepository.financialEngine.calculateVehicleIndicators(
-            fuelings = fuelings,
-            vehicleProfile = vehicleProfile,
-            fallbackFuelPricePerL = fallbackFuelPricePerL
-        )
+        if (rides.isEmpty() && journeys.isEmpty() && expenses.isEmpty()) return emptyList()
         val todayStart = operationsRepository.financialEngine.startOfTodayMillis(nowMillis)
-        val cal = java.util.Calendar.getInstance()
-        val dayFmt = java.text.SimpleDateFormat("dd/MM", java.util.Locale("pt", "BR"))
 
         return (6 downTo 0).map { offset ->
-            val start = todayStart - (offset * 86_400_000L)
-            val end = start + 86_400_000L
+            val start = com.example.core.time.RodaTime.addDaysMillis(todayStart, -offset)
+            val end = com.example.core.time.RodaTime.addDaysMillis(start, 1)
             val dayRides = rides.filter { it.timestampMillis in start until end }
-            val net = dayRides.sumOf { it.netPlatformAmount }
-            val dist = dayRides.sumOf { it.distanceKm }
-            val cost = (indicators.costPerKmBrl ?: 0.0) * dist
-            cal.timeInMillis = start
+            val dayJourneys = journeys.filter { it.startedAtMillis in start until end }
+            val dayExpenses = expenses.filter { it.timestampMillis in start until end }
+            val dayEndRef = minOf(nowMillis, end)
+            val daySummary = operationsRepository.financialEngine.calculatePeriodMetrics(
+                label = com.example.core.time.RodaTime.formatDayMonth(start),
+                rides = dayRides,
+                journeys = dayJourneys,
+                fuelings = fuelings,
+                vehicleProfile = vehicleProfile,
+                costConfig = costConfig,
+                nowMillis = dayEndRef,
+                expenses = dayExpenses
+            )
             DailyChartBar(
-                dayLabel = dayFmt.format(cal.time),
-                netEarningsBrl = net,
-                estimatedCostBrl = cost
+                dayLabel = daySummary.label,
+                netEarningsBrl = daySummary.netRideEarningsBrl,
+                estimatedCostBrl = daySummary.estimatedCostsBrl
             )
         }
     }
@@ -562,20 +567,21 @@ class AppSectionsViewModel(
             _selectedCalendarDay.value = currentDay - 1
         } else {
             val prevOffset = _calendarMonthOffset.value - 1
-            val cal = java.util.Calendar.getInstance().apply {
-                add(java.util.Calendar.MONTH, prevOffset)
-            }
+            val prevDays = com.example.core.time.RodaTime.daysInMonth(
+                System.currentTimeMillis(),
+                prevOffset
+            )
             _calendarMonthOffset.value = prevOffset
-            _selectedCalendarDay.value = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+            _selectedCalendarDay.value = prevDays
         }
     }
 
     fun selectNextCalendarDay() {
         val offset = _calendarMonthOffset.value
         val currentDay = _selectedCalendarDay.value
-        val todayCal = java.util.Calendar.getInstance()
+        val now = System.currentTimeMillis()
         if (offset == 0) {
-            val todayDay = todayCal.get(java.util.Calendar.DAY_OF_MONTH)
+            val todayDay = com.example.core.time.RodaTime.dayOfMonth(now)
             if (currentDay < todayDay) {
                 _selectedCalendarDay.value = currentDay + 1
             }
@@ -1163,7 +1169,20 @@ class AppSectionsViewModel(
 
     fun acceptTouchedRide(rideId: Long) {
         viewModelScope.launch {
-            applyFeedback(operationsRepository.acceptTouchedRide(rideId, autoAcceptedByRobot = false))
+            val ride = uiState.value.touchedRides.firstOrNull { it.id == rideId }
+                ?: uiState.value.rides.firstOrNull { it.id == rideId }
+            val result = operationsRepository.acceptTouchedRide(rideId, autoAcceptedByRobot = false)
+            applyFeedback(result)
+            if (result is OperationFeedback.Success) {
+                robotRuntimeController.beginRide(
+                    platformId = ride?.platform?.lowercase().orEmpty(),
+                    platformName = ride?.platform ?: "App",
+                    fareBrl = ride?.grossAmount,
+                    originText = ride?.originText.orEmpty(),
+                    destinationText = ride?.destinationText.orEmpty()
+                )
+                operationsRepository.updateOverlayRobotConfig { it.copy(autoAcceptEnabled = false) }
+            }
             _latestDetectedOutcome.value = null
         }
     }

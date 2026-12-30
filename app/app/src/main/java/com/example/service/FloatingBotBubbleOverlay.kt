@@ -108,7 +108,7 @@ object BotBubblePolicy {
 
 /**
  * Bolha flutuante do bot.
- * - Toque curto: verde->desliga, cinza->liga, vermelho->destrava.
+ * - Toque curto: verde->desliga, cinza->liga, vermelho->abre confirmação de 5s para destravar.
  * - Arrastar: move a bolha. Arrastando aparece um X vermelho no rodapé;
  *   soltar em cima do X desliga o bot (substitui o antigo "segurar 3s",
  *   que movia a bolha sem querer com qualquer tremida).

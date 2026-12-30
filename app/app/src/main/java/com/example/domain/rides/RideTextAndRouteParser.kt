@@ -449,9 +449,15 @@ class RideTextAndRouteParser {
         var pickupToken: String? = null
         for (node in normalized) {
             val m = IND_TILDE_DIST_REGEX.find(node) ?: continue
-            val num = m.groupValues[1].replace(",", ".").toDoubleOrNull() ?: continue
-            pickupKm = toKm(num, m.groupValues[2].lowercase())
-            if (pickupKm > 0.0) {
+            val unit = m.groupValues[2].lowercase()
+            // Em metros, "1.200 m" é milhar; em km, "1.200 km" no card é 1,2 km.
+            val num = if (unit == "m" || unit.startsWith("metro")) {
+                parseLocalizedNumber(m.groupValues[1])
+            } else {
+                m.groupValues[1].replace(",", ".").toDoubleOrNull()
+            } ?: continue
+            pickupKm = toKm(num, unit)
+            if (pickupKm in 0.02..250.0) {
                 pickupToken = m.value
                 break
             }
@@ -467,7 +473,7 @@ class RideTextAndRouteParser {
                     continue
                 }
                 for (m in DIST_REGEX.findAll(cleaned)) {
-                    val num = m.groupValues[1].replace(",", ".").toDoubleOrNull() ?: continue
+                    val num = parseLocalizedNumber(m.groupValues[1]) ?: continue
                     val km = toKm(num, m.groupValues[2].lowercase())
                     if (km in 0.02..250.0) {
                         pickupKm = km
@@ -485,7 +491,7 @@ class RideTextAndRouteParser {
         // 3) Viagem: qualquer OUTRA distância que não seja o embarque
         // (ex.: etiqueta "9,0 km" do mapa, quando o mapa expõe texto).
         var tripKm = 0.0
-        var totalMin = 0
+        val minuteLegs = mutableListOf<Int>()
         for (node in normalized) {
             val withoutPickup = pickupToken?.let { node.replace(it, " ") } ?: node
             val cleanedForDistance = withoutPickup.replace(RATE_VALUE_REGEX, " ")
@@ -493,7 +499,7 @@ class RideTextAndRouteParser {
                 !cleanedForDistance.contains("/km", ignoreCase = true)
             ) {
                 DIST_REGEX.findAll(cleanedForDistance).forEach { m ->
-                    val num = m.groupValues[1].replace(",", ".").toDoubleOrNull() ?: return@forEach
+                    val num = parseLocalizedNumber(m.groupValues[1]) ?: return@forEach
                     val km = toKm(num, m.groupValues[2].lowercase())
                     // Igual ao embarque é eco do mesmo número (balão do mapa).
                     if (km in 0.02..250.0 && kotlin.math.abs(km - pickupKm) > 0.02) {
@@ -501,13 +507,20 @@ class RideTextAndRouteParser {
                     }
                 }
             }
-            if (!node.contains("/min", ignoreCase = true)) {
+            val lowerNode = node.lowercase()
+            val isCountdownOrRate = lowerNode.contains("/min") ||
+                lowerNode.contains("expira") ||
+                lowerNode.contains("restant")
+            if (!isCountdownOrRate) {
                 MIN_REGEX.findAll(node).forEach { m ->
                     val mins = m.groupValues[1].toIntOrNull() ?: 0
-                    if (mins in 1..360) totalMin += mins
+                    if (mins in 1..360 && !minuteLegs.contains(mins)) {
+                        minuteLegs.add(mins)
+                    }
                 }
             }
         }
+        val totalMin = minuteLegs.take(2).sum().coerceAtMost(360)
 
         val (origin, destination) = extractOriginAndDestination(normalized)
 
@@ -649,8 +662,7 @@ class RideTextAndRouteParser {
         val (origin, destination) = extractOriginAndDestination(nodes)
         val displayedRate = nodes.firstNotNullOfOrNull { node ->
             ANY_RATE_PER_KM_REGEX.find(node)?.groupValues?.getOrNull(1)
-                ?.replace(",", ".")
-                ?.toDoubleOrNull()
+                ?.let(::parseLocalizedNumber)
         }
 
         // Um único tempo no card costuma ser só o da VIAGEM: La Move e Urban66
@@ -734,7 +746,7 @@ class RideTextAndRouteParser {
             for (node in nodes) {
                 if (RATE_UNIT_REGEX.containsMatchIn(node)) continue
                 BARE_MONEY_REGEX.find(node)?.let { match ->
-                    val parsed = match.groupValues[1].replace(",", ".").toDoubleOrNull()
+                    val parsed = parseLocalizedNumber(match.groupValues[1])
                     if (parsed != null && parsed in MIN_VALID_FARE_BRL..maxCap) {
                         if (best == null || parsed > best!!) best = parsed
                     }
@@ -752,8 +764,7 @@ class RideTextAndRouteParser {
         maxCap: Double
     ): Double? {
         MONEY_REGEX.findAll(text).forEach { match ->
-            val raw = match.groupValues[1].replace(",", ".")
-            val value = raw.toDoubleOrNull()
+            val value = parseLocalizedNumber(match.groupValues[1])
             if (value != null && value in MIN_VALID_FARE_BRL..maxCap) {
                 return value
             }
@@ -762,7 +773,7 @@ class RideTextAndRouteParser {
             val trimmed = text.trim()
             val match = BARE_MONEY_REGEX.find(trimmed) ?: BARE_MONEY_INLINE_REGEX.find(trimmed)
             match?.let {
-                val value = it.groupValues[1].replace(",", ".").toDoubleOrNull()
+                val value = parseLocalizedNumber(it.groupValues[1])
                 if (value != null && value in MIN_VALID_FARE_BRL..maxCap) {
                     return value
                 }
@@ -783,7 +794,7 @@ class RideTextAndRouteParser {
                 !cleanedForDistance.contains("/km", ignoreCase = true)
             ) {
                 DIST_REGEX.findAll(cleanedForDistance).forEach { m ->
-                    val num = m.groupValues[1].replace(",", ".").toDoubleOrNull() ?: return@forEach
+                    val num = parseLocalizedNumber(m.groupValues[1]) ?: return@forEach
                     val unit = m.groupValues[2].lowercase()
                     val km = toKm(num, unit)
                     if (km in 0.02..250.0) {
@@ -847,6 +858,42 @@ class RideTextAndRouteParser {
         } else {
             value
         }
+    }
+
+    /**
+     * Converte números pt-BR/en-US preservando separador de milhar
+     * (ex.: "1.200" -> 1200.0, "1.200,50" -> 1200.5, "1,200.50" -> 1200.5, "12,50" -> 12.5).
+     */
+    internal fun parseLocalizedNumber(raw: String): Double? {
+        val cleaned = raw.trim().replace(" ", "")
+        if (cleaned.isEmpty()) return null
+        val lastDot = cleaned.lastIndexOf('.')
+        val lastComma = cleaned.lastIndexOf(',')
+        val normalized = when {
+            lastDot >= 0 && lastComma >= 0 -> {
+                val decimal = if (lastComma > lastDot) ',' else '.'
+                val thousands = if (decimal == ',') '.' else ','
+                cleaned.replace(thousands.toString(), "").replace(decimal, '.')
+            }
+            lastComma >= 0 -> normalizeSingleNumericSeparator(cleaned, ',')
+            lastDot >= 0 -> normalizeSingleNumericSeparator(cleaned, '.')
+            else -> cleaned
+        }
+        return normalized.toDoubleOrNull()?.takeIf { it.isFinite() }
+    }
+
+    private fun normalizeSingleNumericSeparator(text: String, separator: Char): String {
+        val occurrences = text.count { it == separator }
+        if (occurrences > 1) return text.replace(separator.toString(), "")
+        val parts = text.split(separator)
+        if (parts.size != 2 || parts[0].isEmpty() || parts[1].isEmpty()) return text
+        val prefix = parts[0]
+        val suffix = parts[1]
+        val looksLikeThousands = prefix.length <= 3 &&
+            suffix.length == 3 &&
+            prefix.all { it.isDigit() } &&
+            suffix.all { it.isDigit() }
+        return if (looksLikeThousands) prefix + suffix else text.replace(separator, '.')
     }
 
     private fun extractOriginAndDestination(lines: List<String>): Pair<String, String> {

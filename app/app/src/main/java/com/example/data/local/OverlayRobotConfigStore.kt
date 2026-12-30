@@ -43,6 +43,9 @@ class OverlayRobotConfigStore(private val context: Context) {
         val OVERLAY_POS_X = intPreferencesKey("overlay_pos_x_percent")
         val OVERLAY_POS_Y = intPreferencesKey("overlay_pos_y_percent")
         val OVERLAY_SCALE_PERCENT = intPreferencesKey("overlay_scale_percent")
+        val OVERLAY_MULTI_ENABLED = booleanPreferencesKey("overlay_multi_enabled")
+        val OVERLAY_MAX_VISIBLE = intPreferencesKey("overlay_max_visible")
+        val OVERLAY_DRAG_ENABLED = booleanPreferencesKey("overlay_drag_enabled")
         val OVERLAY_SHOW_PER_KM = booleanPreferencesKey("overlay_show_per_km")
         val OVERLAY_SHOW_PER_HOUR = booleanPreferencesKey("overlay_show_per_hour")
         val OVERLAY_SHOW_PROFIT = booleanPreferencesKey("overlay_show_profit")
@@ -179,8 +182,10 @@ class OverlayRobotConfigStore(private val context: Context) {
             overlayOpacityPercent = (p[Keys.OVERLAY_OPACITY_PERCENT] ?: 94).coerceIn(65, 100),
             overlayPositionXPercent = (p[Keys.OVERLAY_POS_X] ?: 50).coerceIn(0, 100),
             overlayPositionYPercent = (p[Keys.OVERLAY_POS_Y] ?: 14).coerceIn(0, 100),
-            // Tamanho mínimo real do cartão é 60%: valor salvo 40-59 lê 60.
-            overlayScalePercent = (p[Keys.OVERLAY_SCALE_PERCENT] ?: 100).coerceIn(60, 110),
+            overlayScalePercent = (p[Keys.OVERLAY_SCALE_PERCENT] ?: 100).coerceIn(55, 135),
+            multiOverlayEnabled = p[Keys.OVERLAY_MULTI_ENABLED] ?: true,
+            maxVisibleOverlays = (p[Keys.OVERLAY_MAX_VISIBLE] ?: 3).coerceIn(2, 3),
+            dragToRepositionEnabled = p[Keys.OVERLAY_DRAG_ENABLED] ?: true,
             overlayShowPerKm = p[Keys.OVERLAY_SHOW_PER_KM] ?: true,
             overlayShowPerHour = p[Keys.OVERLAY_SHOW_PER_HOUR] ?: true,
             overlayShowProfit = p[Keys.OVERLAY_SHOW_PROFIT] ?: true,
@@ -361,7 +366,10 @@ class OverlayRobotConfigStore(private val context: Context) {
             putChanged(p, Keys.OVERLAY_OPACITY_PERCENT, next.overlayOpacityPercent.coerceIn(65, 100))
             putChanged(p, Keys.OVERLAY_POS_X, next.overlayPositionXPercent.coerceIn(0, 100))
             putChanged(p, Keys.OVERLAY_POS_Y, next.overlayPositionYPercent.coerceIn(0, 100))
-            putChanged(p, Keys.OVERLAY_SCALE_PERCENT, next.overlayScalePercent.coerceIn(60, 110))
+            putChanged(p, Keys.OVERLAY_SCALE_PERCENT, next.overlayScalePercent.coerceIn(55, 135))
+            putChanged(p, Keys.OVERLAY_MULTI_ENABLED, next.multiOverlayEnabled)
+            putChanged(p, Keys.OVERLAY_MAX_VISIBLE, next.maxVisibleOverlays.coerceIn(2, 3))
+            putChanged(p, Keys.OVERLAY_DRAG_ENABLED, next.dragToRepositionEnabled)
             putChanged(p, Keys.OVERLAY_SHOW_PER_KM, next.overlayShowPerKm)
             putChanged(p, Keys.OVERLAY_SHOW_PER_HOUR, next.overlayShowPerHour)
             putChanged(p, Keys.OVERLAY_SHOW_PROFIT, next.overlayShowProfit)

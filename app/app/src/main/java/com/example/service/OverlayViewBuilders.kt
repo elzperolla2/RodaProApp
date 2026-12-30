@@ -58,7 +58,9 @@ internal data class OverlayRenderSpec(
     val etaEstimated: Boolean = false,
     val costBrl: Double = 0.0,
     val costPerKmBrl: Double = 0.0,
-    val logoBitmap: android.graphics.Bitmap? = null
+    val logoBitmap: android.graphics.Bitmap? = null,
+    val dragEnabled: Boolean = true,
+    val cardKey: String = ""
 )
 
 internal data class BuiltOverlayViews(
@@ -78,7 +80,7 @@ internal object OverlayViewBuilders {
         }
 
     private fun costLineColor(spec: OverlayRenderSpec): Int =
-        if (spec.costPerKmBrl > 0.0) Color.parseColor("#9DA2C7") else Color.parseColor("#FFB300")
+        if (spec.costPerKmBrl > 0.0) Color.parseColor("#8FA1B3") else Color.parseColor("#F2A93B")
 
     private fun rateTexts(spec: OverlayRenderSpec): List<String> = buildList {
         if (spec.showPerKm) {
@@ -101,22 +103,22 @@ internal object OverlayViewBuilders {
         onClose: () -> Unit
     ): BuiltOverlayViews {
         val accentColor = when (spec.grade) {
-            SemaphoreGrade.CATASTROFE -> Color.parseColor("#B71C1C")
-            SemaphoreGrade.EXTRAORDINARIA -> Color.parseColor("#00E5FF")
-            SemaphoreGrade.OTIMA -> Color.parseColor("#00E676")
-            SemaphoreGrade.BOA -> Color.parseColor("#4ADE80")
-            SemaphoreGrade.MEDIA -> Color.parseColor("#FFB300")
-            SemaphoreGrade.RUIM -> Color.parseColor("#FF5252")
+            SemaphoreGrade.CATASTROFE -> Color.parseColor("#D9383A")
+            SemaphoreGrade.EXTRAORDINARIA -> Color.parseColor("#38BDF8")
+            SemaphoreGrade.OTIMA -> Color.parseColor("#26D97F")
+            SemaphoreGrade.BOA -> Color.parseColor("#34D399")
+            SemaphoreGrade.MEDIA -> Color.parseColor("#F0C449")
+            SemaphoreGrade.RUIM -> Color.parseColor("#F05A5B")
         }
-        val bgColor = Color.parseColor("#0D0F29")
+        val bgColor = Color.parseColor("#101720")
         val profitStr = if (spec.profitMode == ProfitDisplayMode.PERCENTAGE) {
             "${if (spec.marginPct >= 0) "+" else ""}${"%.0f".format(spec.marginPct)}%"
         } else {
             "${if (spec.netProfitBrl >= 0) "+" else ""}R$ ${"%.2f".format(spec.netProfitBrl).replace('.', ',')}"
         }
-        val profitColor = if (spec.netProfitBrl >= 0) Color.parseColor("#00E676") else Color.parseColor("#FF5252")
+        val profitColor = if (spec.netProfitBrl >= 0) Color.parseColor("#26D97F") else Color.parseColor("#F05A5B")
 
-        return when (spec.style) {
+        val built = when (spec.style) {
             SemaphoreOverlayStyle.PILULA_COMPACTA -> buildCompactAnimated(
                 context, spec, accentColor, bgColor, profitStr, profitColor, onClose
             )
@@ -136,6 +138,23 @@ internal object OverlayViewBuilders {
                 context, spec, accentColor, bgColor, profitStr, profitColor, onClose
             )
         }
+        if (spec.dragEnabled && built.root is LinearLayout) {
+            val handleWrap = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(0, 0, 0, dp(context, 4))
+            }
+            val pill = View(context).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(context, 34), dp(context, 3))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#3B4D61"))
+                    cornerRadius = dp(context, 50).toFloat()
+                }
+            }
+            handleWrap.addView(pill)
+            built.root.addView(handleWrap, 0)
+        }
+        return built
     }
 
     /**
@@ -346,9 +365,9 @@ internal object OverlayViewBuilders {
         profitColor: Int,
         onClose: () -> Unit
     ): BuiltOverlayViews {
-        val goldAccent = Color.parseColor("#FFC800")
+        val goldAccent = Color.parseColor("#F0C449")
         val borderTint = if (spec.grade == SemaphoreGrade.RUIM || spec.grade == SemaphoreGrade.CATASTROFE) accentColor else goldAccent
-        val darkHudBg = Color.parseColor("#0A0D22")
+        val darkHudBg = Color.parseColor("#0D141C")
         // Card um pouco mais compacto que o anterior, mantendo todos os
         // elementos do preview (selo, barras de retorno, rodapé e progresso).
         val root = createContainer(ctx, darkHudBg, borderTint, cornerDp = 20, padH = 12, padV = 10)
@@ -483,7 +502,7 @@ internal object OverlayViewBuilders {
         profitColor: Int,
         onClose: () -> Unit
     ): BuiltOverlayViews {
-        val root = createContainer(ctx, bgColor, Color.parseColor("#7B61FF"), cornerDp = 22, padH = 12, padV = 11)
+        val root = createContainer(ctx, bgColor, accentColor, cornerDp = 22, padH = 12, padV = 10)
         val top = row(ctx, Gravity.CENTER_VERTICAL)
         val badge = gradeBadge(ctx, spec.grade, spec.autoAccepted, accentColor).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -531,9 +550,9 @@ internal object OverlayViewBuilders {
         if (spec.neighborhoodLabel.isNotBlank()) {
             val destPill = row(ctx, Gravity.CENTER, padTopDp = 4).apply {
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#2A225A"))
+                    setColor(Color.parseColor("#18222F"))
                     cornerRadius = dp(ctx, 50).toFloat()
-                    setStroke(dp(ctx, 1), Color.parseColor("#7B61FF"))
+                    setStroke(dp(ctx, 1), Color.parseColor("#2A3B4F"))
                 }
                 setPadding(dp(ctx, 8), dp(ctx, 5), dp(ctx, 8), dp(ctx, 5))
             }
@@ -746,12 +765,12 @@ internal object OverlayViewBuilders {
         return col(ctx).apply {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#141738"))
+                setColor(Color.parseColor("#131C26"))
                 cornerRadius = dp(ctx, 12).toFloat()
                 setStroke(dp(ctx, 1), applyOpacity(accentColor, 65))
             }
             setPadding(dp(ctx, 9), dp(ctx, 5), dp(ctx, 9), dp(ctx, 5))
-            addView(text(ctx, "Lucro", Color.parseColor("#C7C9E2"), 9.5f, false, maxLines = 1))
+            addView(text(ctx, "Lucro", Color.parseColor("#94A3B8"), 9.5f, false, maxLines = 1))
             addView(text(ctx, profitStr, profitColor, 13.5f, true, maxLines = 1))
             if (showCost && costText.isNotBlank()) {
                 addView(text(ctx, costText, costColor, 8f, false, maxLines = 1))
@@ -859,10 +878,10 @@ internal object OverlayViewBuilders {
     }
 
     private fun riskColor(risk: NeighborhoodRisk): Int = when (risk) {
-        NeighborhoodRisk.BOM -> Color.parseColor("#00E676")
-        NeighborhoodRisk.MEDIO -> Color.parseColor("#FFB300")
-        NeighborhoodRisk.RUIM -> Color.parseColor("#FF5252")
-        NeighborhoodRisk.DESCONHECIDO -> Color.parseColor("#8C90B8")
+        NeighborhoodRisk.BOM -> Color.parseColor("#26D97F")
+        NeighborhoodRisk.MEDIO -> Color.parseColor("#F0C449")
+        NeighborhoodRisk.RUIM -> Color.parseColor("#F05A5B")
+        NeighborhoodRisk.DESCONHECIDO -> Color.parseColor("#94A3B8")
     }
 
     private fun applyOpacity(color: Int, opacityPercent: Int): Int {
@@ -919,7 +938,7 @@ private class ScoreRingGaugeView(
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#2A2D4F")
+        color = Color.parseColor("#233242")
     }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE

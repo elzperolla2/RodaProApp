@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.core.network.PlatformLogoCache
+import com.example.ui.components.PlatformLogoAvatar
 import com.example.data.local.NeighborhoodRuleEntity
 import com.example.domain.rides.NeighborhoodRisk
 import com.example.domain.rides.PlatformBotMode
@@ -309,26 +310,12 @@ internal fun SettingsRobotGroupPage(
                             .heightIn(min = 56.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val logo = remember(spec.packageName) {
-                            PlatformLogoCache.bitmapFor(spec.packageName)
-                        }
-                        if (logo != null) {
-                            Image(
-                                bitmap = logo.asImageBitmap(),
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                            )
-                        } else {
-                            // Sem logo do painel: monograma compartilhado
-                            // único (mesmo de Corridas/Robô).
-                            PlatformMonogramTile(
-                                platform = spec.platform,
-                                size = 28.dp,
-                                dimmed = !monitored
-                            )
-                        }
+                        PlatformLogoAvatar(
+                            platform = spec.platform,
+                            platformName = spec.name,
+                            packageName = spec.packageName,
+                            size = 32.dp
+                        )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(

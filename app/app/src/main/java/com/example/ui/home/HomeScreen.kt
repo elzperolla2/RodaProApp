@@ -85,6 +85,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.core.location.DriverLocationHelper
+import com.example.core.location.LiveGpsTelemetry
+import com.example.core.time.RodaTime
 import com.example.data.local.ExpenseCategory
 import com.example.data.local.JourneyEntity
 import com.example.data.local.JourneyStatus
@@ -113,6 +115,15 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import java.util.Calendar
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Size
+import com.example.ui.components.QuickActionIconBadge
+import com.example.ui.components.RodaNorteCard
+import com.example.ui.theme.TextSecondary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,6 +156,7 @@ fun HomeScreen(
     onNavigateToRides: () -> Unit = {},
     onNavigateToRadar: () -> Unit = {},
     radarState: RadarUiState = RadarUiState(),
+    onRefreshWeather: () -> Unit = {},
     onRetryServerConnection: () -> Unit = {},
     onUnlockRobot: () -> Unit = {},
     onClearFeedback: () -> Unit
@@ -159,6 +171,7 @@ fun HomeScreen(
     var showFuelingDialog by remember { mutableStateOf(false) }
     var showFuelingHistorySheet by remember { mutableStateOf(false) }
     var showExpenseDialog by remember { mutableStateOf(false) }
+    var showWeatherDialog by remember { mutableStateOf(false) }
 
     var hasLocationPermission by remember {
         mutableStateOf(SystemPermissionsHelper.hasLocationPermission(context))
@@ -276,31 +289,31 @@ fun HomeScreen(
         mutableLongStateOf(System.currentTimeMillis())
     }
     LaunchedEffect(uiState.journeyStatus, uiState.currentOpenJourney?.id) {
-        while (uiState.journeyStatus == JourneyStatus.ACTIVE) {
+        while (uiState.journeyStatus == JourneyStatus.ACTIVE || uiState.journeyStatus == JourneyStatus.PAUSED) {
             liveNowMillis = System.currentTimeMillis()
             delay(1000L)
         }
     }
 
     val openJourney = uiState.currentOpenJourney
-    val openJourneyActiveMs = remember(openJourney, uiState.journeyStatus, liveNowMillis) {
+    val openJourneyTotalPausedMs = remember(openJourney, uiState.journeyStatus, liveNowMillis) {
         if (openJourney == null) 0L else {
-            val endRef = if (uiState.journeyStatus == JourneyStatus.PAUSED) {
-                openJourney.pausedAtMillis ?: liveNowMillis
-            } else {
-                liveNowMillis
-            }
-            (endRef - openJourney.startedAtMillis - openJourney.totalPausedMillis).coerceAtLeast(0L)
+            val basePaused = openJourney.totalPausedMillis.coerceAtLeast(0L)
+            val ongoingPause = if (uiState.journeyStatus == JourneyStatus.PAUSED) {
+                val pausedAt = openJourney.pausedAtMillis
+                if (pausedAt != null) (liveNowMillis - pausedAt).coerceAtLeast(0L) else 0L
+            } else 0L
+            basePaused + ongoingPause
+        }
+    }
+    val openJourneyActiveMs = remember(openJourney, openJourneyTotalPausedMs, liveNowMillis) {
+        if (openJourney == null) 0L else {
+            (liveNowMillis - openJourney.startedAtMillis - openJourneyTotalPausedMs).coerceAtLeast(0L)
         }
     }
     val todayFinishedJourneysMs = remember(uiState.journeyHistory, uiState.dayViewStartMillis) {
-        val dayStartCal = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        val dayStart = uiState.dayViewStartMillis.takeIf { it > 0L } ?: dayStartCal.timeInMillis
+        val dayStart = uiState.dayViewStartMillis.takeIf { it > 0L }
+            ?: RodaTime.startOfDayMillis(System.currentTimeMillis())
         uiState.journeyHistory
             .filter { it.endedAtMillis != null && it.startedAtMillis >= dayStart }
             .sumOf { ((it.endedAtMillis ?: it.startedAtMillis) - it.startedAtMillis - it.totalPausedMillis).coerceAtLeast(0L) }
@@ -373,299 +386,179 @@ fun HomeScreen(
         )
     )
 
-    // ------------------------------------------------------------------
-    // Início em 3 zonas que NUNCA se sobrepõem (correção da DEV 461,
-    // reprovada no aparelho real: 384x824dp, fonte 1,15, altura útil
-    // ~701dp — a fixture antiga 411x891 fonte 1,0 mentia):
-    // 1) TOPO fixo: cabeçalho + banners (Hard-Lock, primeiros passos,
-    //    pausa GPS), sempre visíveis;
-    // 2) MEIO ROLÁVEL (LazyColumn): Cockpit → Turno → atalhos rápidos →
-    //    clima → Manutenção/Financeiro, nessa ordem; ao rolar até o fim,
-    //    o último bloco fica 100% inteiro com respiro até o rodapé;
-    // 3) RODAPÉ FIXO fora do scroll: Pausar/Encerrar (ou Abrir Turno)
-    //    sobre fundo sólido, acima da navegação inferior.
-    // Rolagem do meio é aceita; sobreposição e corte, nunca. Margem
-    // lateral única de 16dp e gaps uniformes entre blocos (12dp; 8dp no
-    // compacto: fonte 1,3 ou largura de 360dp). Nenhum bloco some por
-    // falta de altura — o clima não é mais escondido.
-    // ------------------------------------------------------------------
-    val showHardLockBanner = uiState.robotRuntime.isHardLocked &&
-        uiState.driver?.robotEnabled != false
-    val showFirstStepsBar = !firstStepsDismissed &&
-        firstSteps.any { !it.done }
-    val showGpsPauseBar = uiState.gpsAutoPaused
-    val fontScale = LocalDensity.current.fontScale
-    val reducedMotion = rememberReducedMotion()
+    val pendingSetupCount = firstSteps.count { !it.done }
+    val showShiftControls = uiState.journeyStatus == JourneyStatus.ACTIVE || uiState.journeyStatus == JourneyStatus.PAUSED
+    val openJourneyGpsKm = maxOf(
+        uiState.currentOpenJourney?.gpsDistanceKm ?: 0.0,
+        uiState.liveGpsTelemetry.sessionGpsKm
+    )
+    val liveDistanceKm = maxOf(uiState.financialSummary.todayDistanceKm, openJourneyGpsKm)
+    val manualKmAdded = ((uiState.currentOpenJourney?.distanceKm ?: 0.0) - openJourneyGpsKm).coerceAtLeast(0.0)
+    val workedHours = totalTodayWorkedMs / 3_600_000.0
+    val avgPerHourToday = if (workedHours >= 0.02 && uiState.financialSummary.todayNetRideEarningsBrl > 0.0) {
+        uiState.financialSummary.coverage.realNetProfitBrl / workedHours
+    } else 0.0
 
-    // ÚNICO infiniteTransition da tela: pulso de 1600ms (800 ida + 800
-    // volta) compartilhado entre ponto do cabeçalho, glow do gauge e ponto
-    // do Ritmo. Só existe com turno vivo e sem redução de movimento; fora
-    // disso o valor é constante e nada pulsa.
-    val animatePulse = uiState.journeyStatus == JourneyStatus.ACTIVE && !reducedMotion
-    val pulse: State<Float> = if (animatePulse) {
-        val transition = rememberInfiniteTransition(label = "home_pulse")
-        transition.animateFloat(
-            initialValue = 0.45f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 800, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "home_pulse_alpha"
-        )
-    } else {
-        remember { mutableFloatStateOf(1f) }
-    }
-
-    var showFirstStepsSheet by remember { mutableStateOf(false) }
-
-    BoxWithConstraints(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MidnightBg)
     ) {
-        // Escala real do S23 (384dp, fonte 1,15) é o caso NORMAL; o
-        // compacto entra só na fonte 1,3 ou na largura de 360dp.
-        val compact = fontScale > 1.15f || maxWidth < 370.dp
-        // Modo DENSO por altura (463): pedido do Eliezer de não precisar
-        // rolar a Início. Medido na escala real: conteúdo da 462 =
-        // 857,5dp contra 597dp de viewport do meio (estouro de 260,5dp
-        // sem banner). No denso, paddings/gaps/alturas encolhem e duas
-        // linhas se fundem (timer+KM do Turno; tiles Manutenção/
-        // Financeiro horizontais) até o conteúdo caber inteiro sem
-        // rolar; a rolagem vira só rede de segurança (banner, fonte
-        // maior, tela menor). Telefones altos o bastante para o visual
-        // espaçoso da 462 (>= 900dp úteis) mantêm a 462 intacta.
-        val dense = maxHeight < 900.dp
-        val blockGap = if (dense || compact) 8.dp else 12.dp
-
+        // Topo fixo: cabeçalho minimalista + faixa fina de Hard-Lock (quando travado)
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .testTag("home_column")
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 6.dp)
+                .testTag("home_fixed_top"),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // ---- Zona 1: topo fixo -------------------------------------
+            CockpitHeader(
+                driverName = uiState.driver?.fullName?.substringBefore(" ") ?: "Motorista",
+                roleBadge = uiState.driver?.role
+                    ?.takeIf { it == com.example.core.security.UserAccountRole.ADMIN }
+                    ?.displayName,
+                cityLabel = uiState.driver?.city?.takeIf { it.isNotBlank() } ?: radarState.activeCity,
+                journeyStatus = uiState.journeyStatus,
+                unreadNotifications = uiState.unreadNotificationsCount,
+                onNotificationsClick = {
+                    onMarkNotificationsRead()
+                    onNavigateToMural()
+                }
+            )
+
+            // Faixa fina e compacta de trava do robô (somente quando realmente travado)
+            if (uiState.robotRuntime.isHardLocked && uiState.driver?.robotEnabled != false) {
+                com.example.ui.components.RobotHardLockBanner(
+                    runtime = uiState.robotRuntime,
+                    onUnlockClick = onUnlockRobot
+                )
+            }
+        }
+
+        // Meio rolável como rede de segurança (rodapé fixo no Scaffold)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 10.dp)
+                .testTag("home_column"),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+
+            // Banner discreto de pausa automática por GPS
+            if (uiState.gpsAutoPaused) {
+                GpsAutoPauseBanner(
+                    stoppedMinutes = uiState.gpsInactivityMinutes,
+                    onResumeClick = onResumeJourney
+                )
+            }
+
+            // 2. Hero Card Cockpit de Hoje com Velocímetro Radial Lucro/km e Meta
+            CockpitHeroCard(
+                uiState = uiState,
+                totalTodayWorkedMs = totalTodayWorkedMs,
+                onOpenMetrics = onNavigateToMetrics,
+                onEditGoalClick = onNavigateToGoals,
+                onCostPerKmClick = onNavigateToCarCosts
+            )
+
+            // 3. 4 KPIs compactos: Corridas | Rodados | Tempo Ativo | R$/Hora
+            CockpitKpiGridRow(
+                ridesCount = uiState.financialSummary.todayRidesCount,
+                distanceKm = liveDistanceKm,
+                activeWorkedMs = totalTodayWorkedMs,
+                avgPerHourBrl = avgPerHourToday,
+                onRidesClick = onNavigateToRides,
+                onMetricsClick = onNavigateToMetrics
+            )
+
+            // 4. Turno ao vivo (GPS + Manual) + Previsão do Tempo compacta lado a lado
+            CockpitShiftAndWeatherRow(
+                status = uiState.journeyStatus,
+                openJourney = uiState.currentOpenJourney,
+                activeElapsedMillis = openJourneyActiveMs,
+                totalPausedMillis = openJourneyTotalPausedMs,
+                gpsKm = openJourneyGpsKm,
+                manualKm = manualKmAdded,
+                radarState = radarState,
+                cityFallback = uiState.driver?.city?.takeIf { it.isNotBlank() } ?: radarState.activeCity,
+                onEditManualKmClick = { showManualOdoDialog = true },
+                onStartShiftClick = { showStartJourneyDialog = true },
+                onHistoryClick = { showJourneyHistorySheet = true },
+                onWeatherClick = {
+                    showWeatherDialog = true
+                    if (radarState.weather == null && !radarState.isLoadingWeather) {
+                        onRefreshWeather()
+                    }
+                }
+            )
+
+            // 5. Ações rápidas minimalistas (+ Gasto | Manutenção)
+            CockpitQuickActionsRow(
+                maintenanceAlertCount = maintenanceSummary.overdueCount + maintenanceSummary.warningCount,
+                onAddExpenseClick = { showExpenseDialog = true },
+                onOpenMaintenanceClick = onNavigateToMaintenance
+            )
+
+            // 7. Atalho compacto de permissões pendentes (não polui quando concluído)
+            if (!firstStepsDismissed && pendingSetupCount > 0) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = AlertAmberContainer,
+                    border = BorderStroke(1.dp, AlertAmber.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onNavigateToSettings() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "$pendingSetupCount permissões pendentes para o robô",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = AlertAmber,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            firstStepsDismissed = true
+                            firstStepsPrefs.edit().putBoolean("first_steps_dismissed", true).apply()
+                        }) {
+                            Text("Ocultar", color = TextSecondary, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        // Rodapé fixo: Pausar/Retomar | Encerrar sempre visíveis, sem
+        // depender da rolagem do meio (regra da escala real do S23).
+        if (showShiftControls) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = if (dense) 4.dp else 8.dp),
-                verticalArrangement = Arrangement.spacedBy(blockGap)
+                    .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 10.dp)
+                    .testTag("home_fixed_footer")
             ) {
-                HomeHeader(
-                    driverName = uiState.driver?.fullName ?: "Motorista",
-                    // Sem temperatura aqui: ela ja vive no card de
-                    // clima (duplicada no cabecalho era ruido).
-                    cityLabel = uiState.driver?.city?.takeIf { it.isNotBlank() }
-                        ?: radarState.activeCity,
-                    journeyStatus = uiState.journeyStatus,
-                    unreadNotifications = uiState.unreadNotificationsCount,
-                    pulse = pulse,
-                    compact = compact,
-                    dense = dense,
-                    onSettingsClick = onNavigateToSettings,
-                    // Sino abre o Mural direto (destino único de avisos).
-                    onNotificationsClick = {
-                        onMarkNotificationsRead()
-                        onNavigateToMural()
-                    }
-                )
-
-                if (showHardLockBanner) {
-                    com.example.ui.components.RobotHardLockBanner(
-                        runtime = uiState.robotRuntime,
-                        onUnlockClick = onUnlockRobot
-                    )
-                }
-
-                if (showFirstStepsBar) {
-                    HomeFirstStepsCompactBar(
-                        steps = firstSteps,
-                        onOpenChecklist = { showFirstStepsSheet = true },
-                        onDismiss = {
-                            firstStepsDismissed = true
-                            firstStepsPrefs.edit()
-                                .putBoolean("first_steps_dismissed", true)
-                                .apply()
-                        }
-                    )
-                }
-
-                if (showGpsPauseBar) {
-                    GpsAutoPauseBanner(
-                        stoppedMinutes = uiState.gpsInactivityMinutes,
-                        onResumeClick = onResumeJourney
-                    )
-                }
-            }
-
-            // ---- Zona 2: meio rolável ----------------------------------
-            // contentPadding inferior de 12dp: no fim da rolagem,
-            // Manutenção/Financeiro ficam inteiros com respiro >= 10dp
-            // até o rodapé fixo, sem passar por baixo dele.
-            // Fade na borda inferior da area rolavel (portao 462): em
-            // repouso o corte cai dissolvido num gradiente, nunca
-            // fatiando glifo de timer/km. Some no fim da rolagem para
-            // nao cobrir o ultimo bloco inteiro.
-            val homeScrollState = rememberLazyListState()
-            val showHomeScrollFade by remember {
-                derivedStateOf { homeScrollState.canScrollForward }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-            ) {
-            LazyColumn(
-                state = homeScrollState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("home_scroll"),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = blockGap,
-                    bottom = if (dense) 8.dp else 12.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(blockGap)
-            ) {
-                item(key = "home_cockpit") {
-                    HeroTodayPanelCard(
-                        uiState = uiState,
-                        totalTodayWorkedMs = totalTodayWorkedMs,
-                        pulse = pulse,
-                        reducedMotion = reducedMotion,
-                        compact = compact,
-                        dense = dense,
-                        onOpenMetrics = onNavigateToMetrics,
-                        onEditGoalClick = onNavigateToGoals,
-                        onCostPerKmClick = onNavigateToCarCosts
-                    )
-                }
-
-                item(key = "home_journey") {
-                    JourneyControlCard(
-                        status = uiState.journeyStatus,
-                        openJourney = uiState.currentOpenJourney,
-                        activeElapsedMillis = openJourneyActiveMs,
-                        gpsTrackingEnabled = uiState.useGpsJourneyTracking,
-                        gpsPermissionGranted = hasLocationPermission,
-                        isLocationProviderEnabled = isLocationProviderEnabled,
-                        liveGpsTelemetry = uiState.liveGpsTelemetry,
-                        compact = compact,
-                        dense = dense,
-                        onRequestGpsPermission = ::requestLocationPermissionsSafely,
-                        onOpenLocationSettings = {
-                            SystemPermissionsHelper.openLocationSettings(context)
-                        },
-                        onUpdateManualKmClick = { showManualOdoDialog = true }
-                    )
-                }
-
-                item(key = "home_quick_actions") {
-                    QuickActionsStrip(
-                        todayExpensesTotalBrl = uiState.todayExpenses.sumOf { it.amountBrl },
-                        compact = compact,
-                        dense = dense,
-                        onExpenseClick = { showExpenseDialog = true },
-                        onRidesClick = onNavigateToRides,
-                        onMetricsClick = onNavigateToMetrics
-                    )
-                }
-
-                item(key = "home_weather") {
-                    HomeWeatherMiniCard(
-                        radarState = radarState,
-                        compact = compact,
-                        dense = dense,
-                        onOpenRadar = onNavigateToRadar
-                    )
-                }
-
-                item(key = "home_maintenance_finance") {
-                    HomeMaintenanceFinanceRow(
-                        maintenanceSummary = maintenanceSummary,
-                        latestFuelingLabel = uiState.latestFueling?.let { latest ->
-                            "${latest.fuelType} • ${RodaFormatters.brl(latest.totalPaid)}"
-                        },
-                        latestFuelingIsElectric =
-                            uiState.latestFueling?.isElectricCharge == true,
-                        compact = compact,
-                        dense = dense,
-                        onOpenMaintenance = onNavigateToMaintenance,
-                        onOpenFinance = onNavigateToFinance,
-                        onOpenFuelingHistory = { showFuelingHistorySheet = true }
-                    )
-                }
-            }
-            if (showHomeScrollFade) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(32.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0f to MidnightBg.copy(alpha = 0f),
-                                    0.55f to MidnightBg.copy(alpha = 0.82f),
-                                    1f to MidnightBg
-                                )
-                            )
-                        )
-                        .testTag("home_scroll_bottom_fade")
-                )
-            }
-            }
-
-            // ---- Zona 3: rodapé fixo fora do scroll --------------------
-            // Fundo sólido: o conteúdo rolável nunca aparece atrás dos
-            // botões; padding de 8dp em cima e embaixo, margem de 16dp.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF0B1220))
-                    .padding(
-                        start = 16.dp, end = 16.dp,
-                        top = if (dense) 6.dp else 8.dp,
-                        bottom = if (dense) 6.dp else 8.dp
-                    )
-            ) {
-                JourneyBottomBar(
-                    dense = dense,
+                CockpitShiftControlsRow(
                     status = uiState.journeyStatus,
-                    onStartClick = { showStartJourneyDialog = true },
-                    onHistoryClick = { showJourneyHistorySheet = true },
                     onPauseClick = {
                         RodaNorteLocationService.stop(context, resetCounters = false)
                         onPauseJourney()
                     },
                     onResumeClick = {
                         onResumeJourney()
-                        if (uiState.useGpsJourneyTracking &&
-                            hasLocationPermission &&
-                            isLocationProviderEnabled
-                        ) {
+                        if (uiState.useGpsJourneyTracking && hasLocationPermission && isLocationProviderEnabled) {
                             RodaNorteLocationService.start(context)
                         }
                     },
                     onFinishClick = { showFinishJourneyDialog = true }
                 )
-            }
-        }
-    }
-
-    if (showFirstStepsSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showFirstStepsSheet = false },
-            containerColor = NightNavy,
-            contentColor = TextPrimary
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                HomeFirstStepsCard(
-                    steps = firstSteps,
-                    onDismiss = { showFirstStepsSheet = false }
-                )
-                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
@@ -777,6 +670,16 @@ fun HomeScreen(
         ) {
             FuelingHistorySheetContent(fuelings = uiState.fuelingHistory)
         }
+    }
+
+    if (showWeatherDialog) {
+        HomeWeatherForecastDialog(
+            radarState = radarState,
+            cityFallback = uiState.driver?.city?.takeIf { it.isNotBlank() } ?: radarState.activeCity,
+            onRefresh = onRefreshWeather,
+            onOpenFullRadar = onNavigateToRadar,
+            onDismiss = { showWeatherDialog = false }
+        )
     }
 
 }

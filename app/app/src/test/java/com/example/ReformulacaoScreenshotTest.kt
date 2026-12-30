@@ -447,6 +447,134 @@ class ReformulacaoScreenshotTest {
         capture("escala-real-s23-inicio")
     }
 
+    // ---------- Sincronização AI Studio (DEV 464): prints na escala real ----------
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureSync464InicioHardLockS23() {
+        setHomeEscalaRealContent(fontScale = EscalaRealS23.FONT_SCALE, hardLocked = true)
+        capture("sync464-inicio-hardlock-s23")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureSync464CorridasS23() {
+        PlatformLogoCache.clear()
+        seedPlatforms()
+        val now = System.currentTimeMillis()
+        val uiState = SettingsTestFixtures.uiState().copy(
+            touchedRides = dayRidesFixture(now).mapIndexed { index, ride ->
+                ride.copy(
+                    id = 500L + index,
+                    rideState = "TOCADA",
+                    timestampMillis = now - index * 17 * 60_000L
+                )
+            },
+            registeredRides = dayRidesFixture(now),
+            dayViewStartMillis = 0L,
+            overlayRobotConfig = robotConfig(),
+            robotRuntime = hardLockState()
+        )
+        seedPlatforms()
+        setEscalaRealContent(RodaNorteDestination.Rides) {
+            Box(Modifier.fillMaxSize().background(Color(0xFF0B0A14))) {
+                RidesScreen(
+                    uiState = uiState,
+                    snackbarHostState = remember { SnackbarHostState() },
+                    onRegisterRide = { _, _, _, _, _, _, _, _, _, _ -> },
+                    onAcceptTouchedRide = {},
+                    onDeleteRide = {},
+                    onSimulateOfferText = {},
+                    onSimulateOfferStructured = { _, _, _, _, _, _, _ -> },
+                    onDismissDetectedPreview = {},
+                    onClearFeedback = {},
+                    onUnlockRobot = {}
+                )
+            }
+        }
+        capture("sync464-corridas-s23")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureSync464MetricasGraficosS23() {
+        val now = System.currentTimeMillis()
+        val uiState = SettingsTestFixtures.uiState().copy(
+            overlayRobotConfig = robotConfig(),
+            robotRuntime = hardLockState(),
+            registeredRides = dayRidesFixture(now),
+            rides = dayRidesFixture(now),
+            periodMetrics = PeriodMetricsSummary(
+                label = "Hoje",
+                grossRevenueBrl = 246.90,
+                netRideEarningsBrl = 212.60,
+                estimatedCostsBrl = 86.40,
+                realNetProfitBrl = 108.20,
+                ridesCount = 16,
+                totalDistanceKm = 104.3,
+                totalMinutes = 278,
+                earningsPerKmBrl = 2.04,
+                earningsPerHourBrl = 45.88,
+                profitMarginPercent = 43.8,
+                averageConsumptionKmPerL = 11.5,
+                extraExpensesBrl = 18.0
+            )
+        )
+        setEscalaRealContent(RodaNorteDestination.Metrics) {
+            MetricsScreen(
+                uiState = uiState,
+                onSelectPeriod = {},
+                onToggleRealMode = {},
+                onEditGoal = {},
+                onOpenFinanceCalendar = {}
+            )
+        }
+        composeRule.onNodeWithTag("metrics_subtab_graficos").performClick()
+        composeRule.mainClock.advanceTimeBy(800)
+        capture("sync464-metricas-graficos-s23")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureSync464RoboEEditorS23() {
+        setEscalaRealContent(RodaNorteDestination.Robot) {
+            RobotScreen(
+                config = robotConfig(),
+                robotRuntimeController = RobotRuntimeController,
+                snackbarHostState = remember { SnackbarHostState() },
+                onUpdateOverlayConfig = {},
+                onToggleFloatingBubble = {},
+                onUnlockRobot = {},
+                onNavigateToPlatforms = {},
+                onNavigateToRules = {},
+                onNavigateToLog = {},
+                onClearFeedback = {}
+            )
+        }
+        capture("sync464-robo-s23")
+        composeRule.onNodeWithTag("robot_card_edit_robot_short", useUnmergedTree = true).performClick()
+        composeRule.mainClock.advanceTimeBy(800)
+        capture("sync464-robo-editor-s23")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = EscalaRealS23.QUALIFIERS)
+    fun captureSync464FinanceiroS23() {
+        val uiState = financeFixture(FinancePeriodFilter.HOJE)
+        setEscalaRealContent(RodaNorteDestination.FinanceCalendar()) {
+            Box(Modifier.fillMaxSize().background(Color(0xFF0B1021))) {
+                FinanceCalendarScreen(
+                    uiState = uiState,
+                    snackbarHostState = remember { SnackbarHostState() },
+                    onSelectCalendarDay = {},
+                    onPreviousCalendarMonth = {},
+                    onNextCalendarMonth = {}
+                )
+            }
+        }
+        capture("sync464-financeiro-s23")
+    }
+
     @Test
     @Config(sdk = [35], qualifiers = "w384dp-h824dp-xhdpi")
     fun captureInicioEscala384Fonte100() {
@@ -573,7 +701,7 @@ class ReformulacaoScreenshotTest {
         // ~24,7dp de altura a 1,3x (seriam ~21,9dp a 1,15x e 19dp a
         // 1,0x). xhdpi: 2px por dp. Textos com auto-shrink encolhem
         // de proposito e nao servem de regua.
-        val bounds = composeRule.onNodeWithText("Turno & Odômetro")
+        val bounds = composeRule.onNodeWithText("Cockpit de Hoje")
             .fetchSemanticsNode().boundsInRoot
         val heightDp = bounds.height / 2f
         println("FIXTURE-FONTSCALE tituloTurno alturaDp=$heightDp")
@@ -746,7 +874,7 @@ class ReformulacaoScreenshotTest {
                 onClearFeedback = {}
             )
         }
-        composeRule.onNodeWithText("Regras").performClick()
+        composeRule.onNodeWithText("Plataformas").performClick()
         composeRule.mainClock.advanceTimeBy(500)
         capture("robo-regras")
     }
@@ -913,7 +1041,7 @@ class ReformulacaoScreenshotTest {
     @Test
     fun captureRoboRegras() {
         setRobotContent()
-        composeRule.onNodeWithText("Regras").performClick()
+        composeRule.onNodeWithText("Plataformas").performClick()
         capture("robo-regras")
     }
 

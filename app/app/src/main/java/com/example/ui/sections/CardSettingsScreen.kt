@@ -207,6 +207,16 @@ fun CardSettingsScreen(
                 } else {
                     onNavigateToPermissions()
                 }
+            },
+            onTestMultiOverlay = {
+                if (overlayPermissionGranted) {
+                    RodaNorteOverlayService.showTestMultiOverlay(
+                        context,
+                        previewConfig
+                    )
+                } else {
+                    onNavigateToPermissions()
+                }
             }
         )
 
@@ -258,7 +268,8 @@ fun CardSettingsScreen(
                     dragAreaSize = dragAreaSize,
                     onDragAreaSizeChange = { dragAreaSize = it },
                     showFineAdjustment = showFineAdjustment,
-                    onShowFineAdjustmentChange = { showFineAdjustment = it }
+                    onShowFineAdjustmentChange = { showFineAdjustment = it },
+                    onUpdate = onUpdateConfig
                 )
             }
             item {
@@ -333,6 +344,9 @@ fun CardSettingsScreen(
                             overlayPositionXPercent = 50,
                             overlayPositionYPercent = 14,
                             overlayDurationSeconds = 25,
+                            multiOverlayEnabled = true,
+                            maxVisibleOverlays = 3,
+                            dragToRepositionEnabled = true,
                             overlayShowPerKm = true,
                             overlayShowPerHour = true,
                             overlayShowProfit = true,
@@ -368,7 +382,8 @@ private fun StickyPreviewSection(
     previewGrade: PreviewGrade,
     onGradeChange: (PreviewGrade) -> Unit,
     overlayPermissionGranted: Boolean,
-    onTestOverlay: () -> Unit
+    onTestOverlay: () -> Unit,
+    onTestMultiOverlay: () -> Unit
 ) {
     val gradeColors = mapOf(
         PreviewGrade.RECUSAR to AlertRed,
@@ -464,37 +479,60 @@ private fun StickyPreviewSection(
                 )
             }
 
-            // Botão "Testar na tela"
-            Button(
-                onClick = onTestOverlay,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("card_test_overlay_button"),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (overlayPermissionGranted) CardGreen else TextMuted.copy(alpha = 0.5f),
-                    contentColor = if (overlayPermissionGranted) Color.White else TextPrimary
-                )
+            // Botões de teste real (1 card e multi-overlay)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                Button(
+                    onClick = onTestOverlay,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("card_test_overlay_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (overlayPermissionGranted) CardGreen else TextMuted.copy(alpha = 0.5f),
+                        contentColor = if (overlayPermissionGranted) Color.White else TextPrimary
+                    )
                 ) {
                     Icon(
                         imageVector = if (overlayPermissionGranted) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
                         contentDescription = null,
-                        tint = if (overlayPermissionGranted) Color.White else TextPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (overlayPermissionGranted) "Testar na tela" else "Ativar sobreposição",
+                        text = if (overlayPermissionGranted) "Testar 1 Card" else "Ativar sobreposição",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = if (overlayPermissionGranted) Color.White else TextPrimary,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                }
+                if (overlayPermissionGranted) {
+                    OutlinedButton(
+                        onClick = onTestMultiOverlay,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("card_test_multi_overlay_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, CardAccent.copy(alpha = 0.7f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Layers,
+                            contentDescription = null,
+                            tint = CardAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Testar Multi",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = CardAccent,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -530,10 +568,10 @@ private fun AparenciaSectionContent(
             testTag = "card_opacity_slider"
         )
         CardSlider(
-            label = "Tamanho",
-            value = config.overlayScalePercent.coerceIn(60, 110),
-            min = 60,
-            max = 110,
+            label = "Tamanho do overlay",
+            value = config.overlayScalePercent.coerceIn(55, 135),
+            min = 55,
+            max = 135,
             step = 5,
             unit = "%",
             showValue = true,
@@ -541,6 +579,29 @@ private fun AparenciaSectionContent(
             onValueChangeFinished = { value -> onCommitSize(value) },
             testTag = "card_size_slider"
         )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(75 to "Pequeno", 100 to "Normal", 120 to "Grande").forEach { (pct, label) ->
+                val selected = abs(config.overlayScalePercent - pct) <= 2
+                FilterChip(
+                    selected = selected,
+                    onClick = {
+                        onPendingSizeChange(null)
+                        onCommitSize(pct)
+                    },
+                    label = { Text("$label $pct%", style = MaterialTheme.typography.labelSmall) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = CardAccent,
+                        selectedLabelColor = CardScreenBg,
+                        containerColor = CardScreenBg,
+                        labelColor = TextSecondary
+                    ),
+                    modifier = Modifier.weight(1f).testTag("card_size_preset_$pct")
+                )
+            }
+        }
 
         CardSectionTitle("O QUE MOSTRAR")
         CardToggleRow(
@@ -792,12 +853,95 @@ private fun PosicaoSectionContent(
     dragAreaSize: IntSize,
     onDragAreaSizeChange: (IntSize) -> Unit,
     showFineAdjustment: Boolean,
-    onShowFineAdjustmentChange: (Boolean) -> Unit
+    onShowFineAdjustmentChange: (Boolean) -> Unit,
+    onUpdate: ((RideEvaluationConfig) -> RideEvaluationConfig) -> Unit
 ) {
     val posX = config.overlayPositionXPercent
     val posY = config.overlayPositionYPercent
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        CardSectionTitle("MULTI-OVERLAY & ARRASTE")
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = CardCardBg,
+            border = BorderStroke(1.dp, CardCardBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CardToggleRow(
+                    title = "Multi-overlay (empilhar ofertas seguidas)",
+                    checked = config.multiOverlayEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdate { it.copy(multiOverlayEnabled = enabled) }
+                    },
+                    testTag = "card_toggle_multi_overlay"
+                )
+                AnimatedVisibility(visible = config.multiOverlayEnabled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Máximo de cards simultâneos",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(2, 3).forEach { count ->
+                                val selected = config.maxVisibleOverlays == count
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onUpdate { it.copy(maxVisibleOverlays = count) } },
+                                    label = { Text("$count cards", style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = CardAccent,
+                                        selectedLabelColor = CardScreenBg,
+                                        containerColor = CardScreenBg,
+                                        labelColor = TextSecondary
+                                    ),
+                                    modifier = Modifier.testTag("card_max_overlays_$count")
+                                )
+                            }
+                        }
+                    }
+                }
+                CardToggleRow(
+                    title = "Segurar e arrastar (lembra última posição)",
+                    checked = config.dragToRepositionEnabled,
+                    onCheckedChange = { enabled ->
+                        onUpdate { it.copy(dragToRepositionEnabled = enabled) }
+                    },
+                    testTag = "card_toggle_drag_reposition"
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Posição salva: X $posX% · Y $posY%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextMuted
+                    )
+                    TextButton(
+                        onClick = { onCommitPosition(50, 14) },
+                        modifier = Modifier.testTag("card_reset_position_button")
+                    ) {
+                        Text(
+                            text = "Restaurar posição",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = CardAccent
+                        )
+                    }
+                }
+            }
+        }
+
         CardSectionTitle("POSIÇÃO NA TELA")
         CardPresetChips(
             currentX = posX,
@@ -805,7 +949,7 @@ private fun PosicaoSectionContent(
             onSelect = onCommitPosition
         )
         Text(
-            "Arraste ou toque onde o cartão deve ficar.",
+            "Segure e arraste qualquer card na tela para mover. A última posição é salva automaticamente.",
             style = MaterialTheme.typography.labelSmall,
             color = TextMuted
         )
@@ -918,7 +1062,7 @@ private fun CardDragArea(
     var dragStartY by remember { mutableStateOf(0) }
     var dragAccX by remember { mutableStateOf(0f) }
     var dragAccY by remember { mutableStateOf(0f) }
-    val scaleFactor = config.overlayScalePercent.coerceIn(60, 110) / 100f
+    val scaleFactor = config.overlayScalePercent.coerceIn(55, 135) / 100f
 
     fun updateFromOffset(
         offsetX: Float,

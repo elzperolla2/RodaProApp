@@ -93,13 +93,22 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val HudCrimson = Color(0xFFFF4D6D)
-private val HudAmber = Color(0xFFFFB703)
-private val HudSky = Color(0xFF38BDF8)
-private val HudNeonGreen = Color(0xFF10F5A0)
-private val HudRail = Color(0xFF232E5C)
-private val HudSurfaceTop = Color(0xFF141D44)
-private val HudSurfaceBottom = Color(0xFF0A0F28)
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.minimumInteractiveComponentSize
+import com.example.ui.theme.CardNavy
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.KpiCyan
+
+private val HudCrimson = Color(0xFFF05A5B)
+private val HudAmber = RodaYellow
+private val HudSky = KpiCyan
+private val HudNeonGreen = ProfitGreen
+private val HudRail = Color(0xFF1D2936)
+private val HudSurfaceTop = Color(0xFF141E29)
+private val HudSurfaceBottom = Color(0xFF0B1117)
 
 private enum class ThermometerGaugeMode(
     val shortTitle: String,
@@ -129,7 +138,7 @@ private enum class ThermometerGaugeMode(
         shortTitle = "Eficiência",
         fullTitle = "EFICIÊNCIA DE KM RODADO",
         icon = Icons.Filled.Route,
-        accent = RodaPurple
+        accent = HudSky
     )
 }
 
@@ -146,7 +155,9 @@ internal fun computeEffectiveDayPerKmWithNegativeZone(
 ): Pair<Double, Double> {
     val costPerKm = vehicleIndicators.costPerKmBrl ?: 0.65
     val fixedAccum = metrics?.fixedCostsAccumulatedBrl ?: 0.0
-    val extraExpenses = metrics?.extraExpensesBrl ?: 0.0
+    val extraExpenses = (
+        (metrics?.extraExpensesBrl ?: 0.0) - (metrics?.overlappingExpensesSavedBrl ?: 0.0)
+        ).coerceAtLeast(0.0)
     val totalCosts = (metrics?.estimatedCostsBrl ?: 0.0).coerceAtLeast(fixedAccum + extraExpenses)
     val netEarned = metrics?.netRideEarningsBrl ?: 0.0
     val realBalance = if (metrics != null) {
@@ -201,20 +212,48 @@ fun InteractiveDriverThermometerCard(
 
     val infiniteTransition = rememberInfiniteTransition(label = "thermometer_pulse")
     val pulseGlow by infiniteTransition.animateFloat(
-        initialValue = 0.55f,
+        initialValue = 0.50f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1350, easing = FastOutSlowInEasing),
+            animation = tween(1400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "hub_pulse"
     )
+    val arcOrbitSweep by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "arc_orbit_sweep"
+    )
 
+    val pageSweep = remember(pagerState.currentPage) { Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(pagerState.currentPage) {
+        pageSweep.snapTo(0f)
+        pageSweep.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing)
+        )
+    }
+
+    val cardShape = RoundedCornerShape(20.dp)
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = HudSurfaceBottom,
-        border = BorderStroke(1.2.dp, currentMode.accent.copy(alpha = 0.35f)),
-        shadowElevation = 6.dp,
+        shape = cardShape,
+        color = CardNavy,
+        border = BorderStroke(
+            1.1.dp,
+            Brush.horizontalGradient(
+                listOf(
+                    currentMode.accent.copy(alpha = 0.55f),
+                    BorderNavy.copy(alpha = 0.65f),
+                    HudSky.copy(alpha = 0.42f)
+                )
+            )
+        ),
+        shadowElevation = 4.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("metrics_speedometer_card")
@@ -227,10 +266,10 @@ fun InteractiveDriverThermometerCard(
                         colors = listOf(HudSurfaceTop, HudSurfaceBottom)
                     )
                 )
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Cabeçalho com setas de navegação rápida
+            // Cabeçalho com setas de navegação rápida (48dp touch target)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -249,7 +288,8 @@ fun InteractiveDriverThermometerCard(
                     Icon(
                         Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "Modo anterior do velocímetro",
-                        tint = if (pagerState.currentPage > 0) TextPrimary else TextMuted.copy(alpha = 0.3f)
+                        tint = if (pagerState.currentPage > 0) TextPrimary else TextMuted.copy(alpha = 0.3f),
+                        modifier = Modifier.size(22.dp)
                     )
                 }
 
@@ -263,7 +303,8 @@ fun InteractiveDriverThermometerCard(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = currentMode.accent.copy(alpha = 0.18f),
+                            color = currentMode.accent.copy(alpha = 0.16f),
+                            border = BorderStroke(0.75.dp, currentMode.accent.copy(alpha = 0.45f)),
                             modifier = Modifier.size(24.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -271,7 +312,7 @@ fun InteractiveDriverThermometerCard(
                                     currentMode.icon,
                                     contentDescription = null,
                                     tint = currentMode.accent,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(13.dp)
                                 )
                             }
                         }
@@ -290,7 +331,7 @@ fun InteractiveDriverThermometerCard(
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Arraste para o lado para alternar medidores",
+                        text = "Arraste ou toque para alternar medidores",
                         style = MaterialTheme.typography.labelSmall,
                         fontSize = 10.sp,
                         color = TextSecondary,
@@ -313,30 +354,32 @@ fun InteractiveDriverThermometerCard(
                     Icon(
                         Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = "Próximo modo do velocímetro",
-                        tint = if (pagerState.currentPage < ThermometerGaugeMode.entries.lastIndex) TextPrimary else TextMuted.copy(alpha = 0.3f)
+                        tint = if (pagerState.currentPage < ThermometerGaugeMode.entries.lastIndex) TextPrimary else TextMuted.copy(alpha = 0.3f),
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Seletor rápido de abas/modos do velocímetro com alto contraste
+            // Seletor rápido dos 4 medidores no padrão Obsidian-Slate
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 ThermometerGaugeMode.entries.forEachIndexed { idx, mode ->
                     val active = pagerState.currentPage == idx
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (active) mode.accent.copy(alpha = 0.22f) else MidnightBg.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (active) mode.accent.copy(alpha = 0.18f) else MidnightBg.copy(alpha = 0.90f),
                         border = BorderStroke(
-                            width = if (active) 1.4.dp else 1.dp,
-                            color = if (active) mode.accent else HudRail
+                            width = if (active) 1.2.dp else 0.85.dp,
+                            color = if (active) mode.accent.copy(alpha = 0.85f) else HudRail
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable { scope.launch { pagerState.animateScrollToPage(idx) } }
                             .testTag("thermometer_mode_${mode.name.lowercase()}")
                     ) {
@@ -367,7 +410,7 @@ fun InteractiveDriverThermometerCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             HorizontalPager(
                 state = pagerState,
@@ -375,6 +418,7 @@ fun InteractiveDriverThermometerCard(
                     .fillMaxWidth()
                     .testTag("thermometer_horizontal_pager")
             ) { page ->
+                val reveal = if (pagerState.currentPage == page) pageSweep.value else 1f
                 when (ThermometerGaugeMode.entries[page]) {
                     ThermometerGaugeMode.DAY_THERMOMETER -> {
                         DayThermometerPage(
@@ -387,6 +431,7 @@ fun InteractiveDriverThermometerCard(
                             costPerKmBrl = vehicleIndicators.costPerKmBrl ?: 0.65,
                             showBalanceMode = showBalanceInsteadOfPerKm,
                             pulseGlow = pulseGlow,
+                            entryReveal = reveal,
                             onToggleSubMode = { showBalanceInsteadOfPerKm = !showBalanceInsteadOfPerKm },
                             onOpenJourneyClick = onOpenJourneyClick
                         )
@@ -397,7 +442,8 @@ fun InteractiveDriverThermometerCard(
                             metrics = metrics,
                             dailyGoalBrl = dailyGoalBrl,
                             isRealMode = isRealMode,
-                            pulseGlow = pulseGlow
+                            pulseGlow = pulseGlow,
+                            entryReveal = reveal
                         )
                     }
 
@@ -405,7 +451,9 @@ fun InteractiveDriverThermometerCard(
                         CostVsProfitGaugePage(
                             metrics = metrics,
                             hasOpenJourney = hasOpenJourney,
-                            pulseGlow = pulseGlow
+                            pulseGlow = pulseGlow,
+                            entryReveal = reveal,
+                            arcOrbitSweep = arcOrbitSweep
                         )
                     }
 
@@ -413,13 +461,14 @@ fun InteractiveDriverThermometerCard(
                         KmEfficiencyGaugePage(
                             metrics = metrics,
                             vehicleIndicators = vehicleIndicators,
-                            pulseGlow = pulseGlow
+                            pulseGlow = pulseGlow,
+                            entryReveal = reveal
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Indicadores de página
             Row(
@@ -431,8 +480,8 @@ fun InteractiveDriverThermometerCard(
                     val modeColor = ThermometerGaugeMode.entries[index].accent
                     Box(
                         modifier = Modifier
-                            .height(6.dp)
-                            .width(if (selected) 24.dp else 7.dp)
+                            .height(5.dp)
+                            .width(if (selected) 22.dp else 6.dp)
                             .clip(CircleShape)
                             .background(if (selected) modeColor else HudRail)
                     )
@@ -453,6 +502,7 @@ private fun DayThermometerPage(
     costPerKmBrl: Double,
     showBalanceMode: Boolean,
     pulseGlow: Float,
+    entryReveal: Float,
     onToggleSubMode: () -> Unit,
     onOpenJourneyClick: (() -> Unit)? = null
 ) {
@@ -470,7 +520,8 @@ private fun DayThermometerPage(
         ((effectivePerKm + 2.0) / 6.0).toFloat().coerceIn(0f, 1f)
     }
 
-    val animatedFraction by animateFloatAsState(
+    val zeroFrac = 0.3333f
+    val rawAnimatedFraction by animateFloatAsState(
         targetValue = targetFraction,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -478,6 +529,7 @@ private fun DayThermometerPage(
         ),
         label = "day_thermometer_needle"
     )
+    val animatedFraction = zeroFrac + (rawAnimatedFraction - zeroFrac) * entryReveal
 
     val isNegative = if (showBalanceMode) realDayBalance < -0.01 else effectivePerKm < -0.01
     val isTurbo = if (showBalanceMode) realDayBalance >= dailyGoalBrl * 1.2 else effectivePerKm >= targetPerKm * 1.35
@@ -526,8 +578,8 @@ private fun DayThermometerPage(
         ) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = statusColor.copy(alpha = 0.16f),
-                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.65f))
+                color = statusColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, statusColor.copy(alpha = 0.60f))
             ) {
                 Text(
                     text = badgeLabel,
@@ -547,6 +599,7 @@ private fun DayThermometerPage(
                 color = MidnightBg,
                 border = BorderStroke(1.dp, HudRail),
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(50))
                     .clickable { onToggleSubMode() }
                     .testTag("thermometer_submode_toggle")
@@ -971,7 +1024,8 @@ private fun HourlyPaceSpeedometerPage(
     metrics: PeriodMetricsSummary?,
     dailyGoalBrl: Double,
     isRealMode: Boolean,
-    pulseGlow: Float
+    pulseGlow: Float,
+    entryReveal: Float
 ) {
     val totalMinutes = metrics?.totalMinutes ?: 0
     val earned = if (isRealMode) metrics?.realNetProfitBrl ?: 0.0 else metrics?.netRideEarningsBrl ?: 0.0
@@ -980,11 +1034,12 @@ private fun HourlyPaceSpeedometerPage(
     val maxScale = (targetPerHour * 2.0).coerceAtLeast(100.0)
     val frac = (perHour / maxScale).toFloat().coerceIn(0f, 1f)
 
-    val animatedFrac by animateFloatAsState(
+    val rawAnimatedFrac by animateFloatAsState(
         targetValue = frac,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessVeryLow),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
         label = "hourly_pace_needle"
     )
+    val animatedFrac = rawAnimatedFrac * entryReveal
     val accent = when {
         perHour < 0.0 -> HudCrimson
         perHour >= targetPerHour -> HudNeonGreen
@@ -1186,7 +1241,9 @@ private fun HourlyPaceSpeedometerPage(
 private fun CostVsProfitGaugePage(
     metrics: PeriodMetricsSummary?,
     hasOpenJourney: Boolean,
-    pulseGlow: Float
+    pulseGlow: Float,
+    entryReveal: Float,
+    arcOrbitSweep: Float
 ) {
     val revenue = (metrics?.netRideEarningsBrl ?: 0.0).coerceAtLeast(0.0)
     val costs = (metrics?.estimatedCostsBrl ?: 0.0).coerceAtLeast(0.0)
@@ -1194,16 +1251,18 @@ private fun CostVsProfitGaugePage(
     val profit = metrics?.realNetProfitBrl ?: if (hasOpenJourney) -costs else 0.0
     val marginPct = if (revenue > 0.0) ((profit / revenue) * 100.0) else if (costs > 0.0) -100.0 else 0.0
 
-    val profitSweep by animateFloatAsState(
+    val rawProfitSweep by animateFloatAsState(
         targetValue = if (revenue > 0.0) (profit.coerceAtLeast(0.0) / revenue).toFloat().coerceIn(0f, 1f) else 0f,
         animationSpec = tween(700, easing = FastOutSlowInEasing),
         label = "profit_ring_sweep"
     )
-    val costSweep by animateFloatAsState(
+    val rawCostSweep by animateFloatAsState(
         targetValue = if (revenue > 0.0) (costs / revenue).toFloat().coerceIn(0f, 1f) else if (costs > 0.0) 1f else 0f,
         animationSpec = tween(700, easing = FastOutSlowInEasing),
         label = "cost_ring_sweep"
     )
+    val profitSweep = rawProfitSweep * entryReveal
+    val costSweep = rawCostSweep * entryReveal
 
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(modifier = Modifier.size(188.dp), contentAlignment = Alignment.Center) {
@@ -1218,6 +1277,15 @@ private fun CostVsProfitGaugePage(
                     sweepAngle = 360f,
                     useCenter = false,
                     style = Stroke(width = outerStroke, cap = StrokeCap.Round)
+                )
+                // Brilho orbital sutil no anel mesmo quando zerado
+                val orbitStart = -90f + arcOrbitSweep * 360f
+                drawArc(
+                    color = HudNeonGreen.copy(alpha = 0.20f * pulseGlow),
+                    startAngle = orbitStart,
+                    sweepAngle = 42f,
+                    useCenter = false,
+                    style = Stroke(width = outerStroke * 0.45f, cap = StrokeCap.Round)
                 )
                 if (profitSweep > 0.01f) {
                     drawArc(
@@ -1266,7 +1334,10 @@ private fun CostVsProfitGaugePage(
                 Text("MARGEM REAL", style = MaterialTheme.typography.labelSmall, fontSize = 10.sp, color = TextSecondary)
                 Text(
                     text = "${"%.0f".format(marginPct)}%",
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
                     color = if (marginPct >= 0.0) HudNeonGreen else HudCrimson
                 )
             }
@@ -1304,7 +1375,8 @@ private fun CostVsProfitGaugePage(
 private fun KmEfficiencyGaugePage(
     metrics: PeriodMetricsSummary?,
     vehicleIndicators: VehicleIndicators,
-    pulseGlow: Float
+    pulseGlow: Float,
+    entryReveal: Float
 ) {
     val totalKm = metrics?.totalDistanceKm ?: 0.0
     val journeyKm = (metrics?.journeyDistanceKm ?: 0.0).coerceAtLeast(0.0)
@@ -1321,13 +1393,14 @@ private fun KmEfficiencyGaugePage(
     val costPerKm = vehicleIndicators.costPerKmBrl ?: 0.65
     val emptyLossBrl = emptyKm * costPerKm
 
-    val animatedPct by animateFloatAsState(
+    val rawAnimatedPct by animateFloatAsState(
         targetValue = ((prodPct ?: 0.0) / 100.0).toFloat(),
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
         label = "km_efficiency_arc"
     )
+    val animatedPct = rawAnimatedPct * entryReveal
     val accent = when {
-        prodPct == null -> RodaPurple
+        prodPct == null -> HudSky
         prodPct >= 78.0 -> HudNeonGreen
         prodPct >= 60.0 -> HudAmber
         else -> HudCrimson
@@ -1351,7 +1424,7 @@ private fun KmEfficiencyGaugePage(
                     style = Stroke(width = stroke, cap = StrokeCap.Round)
                 )
                 drawArc(
-                    color = RodaPurple.copy(alpha = 0.25f),
+                    color = HudSky.copy(alpha = 0.22f * pulseGlow),
                     startAngle = 180f,
                     sweepAngle = 180f,
                     useCenter = false,
@@ -1370,7 +1443,7 @@ private fun KmEfficiencyGaugePage(
                         style = Stroke(width = stroke + 7.dp.toPx(), cap = StrokeCap.Round)
                     )
                     drawArc(
-                        brush = Brush.horizontalGradient(listOf(RodaPurple, HudSky, accent)),
+                        brush = Brush.horizontalGradient(listOf(HudSky, HudAmber, accent)),
                         startAngle = 180f,
                         sweepAngle = 180f * animatedPct,
                         useCenter = false,

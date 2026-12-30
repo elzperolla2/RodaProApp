@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.time.RodaTime
 import com.example.ui.theme.BorderNavy
 import com.example.ui.theme.CardNavy
 import com.example.ui.theme.PlusJakartaSansFontFamily
@@ -364,10 +365,6 @@ object RodaFormatters {
         minimumFractionDigits = 2
         maximumFractionDigits = 2
     }
-    private val dateTimeFormat = SimpleDateFormat("dd/MM/yyyy • HH:mm", brLocale)
-    private val timeOnlyFormat = SimpleDateFormat("HH:mm", brLocale)
-    private val dateOnlyFormat = SimpleDateFormat("dd/MM/yyyy", brLocale)
-
     fun brl(value: Double): String = currencyFormat.format(value)
     fun km(value: Double): String = "${numberFormat.format(value)} km"
     fun kmPerLiter(value: Double): String = "${numberFormat.format(value)} km/L"
@@ -377,9 +374,9 @@ object RodaFormatters {
     fun energyAmount(value: Double, isElectric: Boolean): String = if (isElectric) kwh(value) else liters(value)
     fun energyEfficiency(value: Double, isElectric: Boolean): String = if (isElectric) kmPerKwh(value) else kmPerLiter(value)
     fun percent(value: Double): String = "${numberFormat.format(value)}%"
-    fun dateTime(epochMillis: Long): String = dateTimeFormat.format(Date(epochMillis))
-    fun timeOnly(epochMillis: Long): String = timeOnlyFormat.format(Date(epochMillis))
-    fun dateOnly(epochMillis: Long): String = dateOnlyFormat.format(Date(epochMillis))
+    fun dateTime(epochMillis: Long): String = RodaTime.formatDateTime(epochMillis)
+    fun timeOnly(epochMillis: Long): String = RodaTime.formatTimeOnly(epochMillis)
+    fun dateOnly(epochMillis: Long): String = RodaTime.formatDateOnly(epochMillis)
 
     fun durationMinutes(totalMinutes: Int, estimated: Boolean = false): String {
         if (totalMinutes <= 0) return "—"

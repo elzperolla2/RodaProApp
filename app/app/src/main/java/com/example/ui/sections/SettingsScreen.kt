@@ -5,6 +5,13 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -173,9 +180,7 @@ fun SettingsScreen(
 
     var selectedGroup by rememberSaveable { mutableStateOf(initialGroup) }
     LaunchedEffect(initialGroup) {
-        if (initialGroup != null) {
-            selectedGroup = initialGroup
-        }
+        selectedGroup = initialGroup
     }
 
     fun openGroup(group: SettingsGroup) {
@@ -277,7 +282,16 @@ fun SettingsScreen(
             .background(SettingsScreenBg)
             .testTag("settings_screen")
     ) {
-        val group = selectedGroup
+        AnimatedContent(
+            targetState = selectedGroup,
+            transitionSpec = {
+                val forward = targetState != null
+                (fadeIn(tween(220)) + slideInHorizontally(tween(240)) { if (forward) it / 8 else -it / 8 }) togetherWith
+                    (fadeOut(tween(150)) + slideOutHorizontally(tween(180)) { if (forward) -it / 8 else it / 8 })
+            },
+            label = "settings_group_transition"
+        ) { group ->
+        Column(modifier = Modifier.fillMaxSize()) {
         if (group == null) {
             SettingsHomeHeader(onBack = onNavigateBack)
             Box(
@@ -291,12 +305,20 @@ fun SettingsScreen(
                         .fillMaxWidth(),
                     contentPadding = PaddingValues(
                         start = 16.dp,
-                        top = 12.dp,
+                        top = 10.dp,
                         end = 16.dp,
                         bottom = SettingsBottomPadding
                     ),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    item {
+                        val monitoredCount = PlatformCatalog.allSpecs.count { config.isPlatformMonitored(it.id) }
+                        val robotLabel = if (config.autoAcceptEnabled) "Robô ativo" else "Modo manual"
+                        SettingsHeroBanner(
+                            driverName = uiState.driver?.fullName.orEmpty().ifBlank { "RodaNorte Cockpit" },
+                            activeCountLabel = "$robotLabel • $monitoredCount plataformas • ${uiState.neighborhoodRules.size} bairros"
+                        )
+                    }
                     if (availableUpdate != null) {
                         item {
                             RodaNorteCard(
@@ -455,6 +477,8 @@ fun SettingsScreen(
                 }
             }
         }
+        }
+        }
     }
 }
 
@@ -525,8 +549,10 @@ private fun settingsHomeRows(
         ),
         SettingsGroupRowData(
             group = SettingsGroup.CARD,
-            subtitle = "${config.overlayStyle.shortLabel} • " +
-                "${config.overlayOpacityPercent}% de opacidade"
+            subtitle = "${config.overlayStyle.shortLabel} • ${config.overlayScalePercent}% • " +
+                if (config.multiOverlayEnabled) "Multi (${config.maxVisibleOverlays})" else "1 card",
+            badgeText = if (config.dragToRepositionEnabled) "Arrastável" else "Fixo",
+            badgeColor = if (config.dragToRepositionEnabled) RodaYellow else TextMuted
         ),
         SettingsGroupRowData(
             group = SettingsGroup.PERMISSIONS,

@@ -92,7 +92,8 @@ class AppContainer(application: Application) {
         sessionStore = sessionStore,
         networkMonitor = networkMonitor,
         httpsClientFactory = httpsClientFactory,
-        daySessionStore = daySessionStore
+        daySessionStore = daySessionStore,
+        appContext = application.applicationContext
     )
 
     /**

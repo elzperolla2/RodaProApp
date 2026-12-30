@@ -6357,13 +6357,21 @@ function requirePrintsEnabled(req: AppRequest, res: Response, next: NextFunction
       : null;
 
     db.prepare(
-      `INSERT INTO journeys (id, driver_id, local_id, status, start_odometer, end_odometer, distance_km, started_at, ended_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO journeys (
+         id, driver_id, local_id, status, start_odometer, end_odometer, distance_km,
+         started_at, ended_at, total_paused_millis, gps_distance_km, distance_source,
+         fixed_daily_cost_brl
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(driver_id, local_id) DO UPDATE SET
          status = excluded.status,
-         end_odometer = excluded.end_odometer,
-         distance_km = excluded.distance_km,
-         ended_at = excluded.ended_at`
+         end_odometer = COALESCE(excluded.end_odometer, journeys.end_odometer),
+         distance_km = COALESCE(excluded.distance_km, journeys.distance_km),
+         ended_at = COALESCE(excluded.ended_at, journeys.ended_at),
+         total_paused_millis = COALESCE(excluded.total_paused_millis, journeys.total_paused_millis),
+         gps_distance_km = COALESCE(excluded.gps_distance_km, journeys.gps_distance_km),
+         distance_source = COALESCE(excluded.distance_source, journeys.distance_source),
+         fixed_daily_cost_brl = COALESCE(excluded.fixed_daily_cost_brl, journeys.fixed_daily_cost_brl)`
     ).run(
       crypto.randomUUID(),
       driverId,
@@ -6373,7 +6381,11 @@ function requirePrintsEnabled(req: AppRequest, res: Response, next: NextFunction
       req.body?.endOdometerKm ?? null,
       req.body?.distanceKm ?? null,
       startedAt,
-      endedAt
+      endedAt,
+      req.body?.totalPausedMillis ?? null,
+      req.body?.gpsDistanceKm ?? null,
+      req.body?.distanceSource ?? null,
+      req.body?.fixedDailyCostBrl ?? null
     );
 
     res.json({ ok: true, driverId, localId });
@@ -6390,11 +6402,21 @@ function requirePrintsEnabled(req: AppRequest, res: Response, next: NextFunction
     }
 
     db.prepare(
-      `INSERT INTO fuelings (id, driver_id, local_id, liters, total_paid, price_per_liter, odometer_km, fuel_type, station_name, is_electric_charge, timestamp_millis)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO fuelings (
+         id, driver_id, local_id, liters, total_paid, price_per_liter, odometer_km,
+         fuel_type, station_name, is_electric_charge, journey_local_id, timestamp_millis
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(driver_id, local_id) DO UPDATE SET
          liters = excluded.liters,
-         total_paid = excluded.total_paid`
+         total_paid = excluded.total_paid,
+         price_per_liter = excluded.price_per_liter,
+         odometer_km = COALESCE(excluded.odometer_km, fuelings.odometer_km),
+         fuel_type = COALESCE(excluded.fuel_type, fuelings.fuel_type),
+         station_name = COALESCE(excluded.station_name, fuelings.station_name),
+         is_electric_charge = COALESCE(excluded.is_electric_charge, fuelings.is_electric_charge),
+         journey_local_id = COALESCE(excluded.journey_local_id, fuelings.journey_local_id),
+         timestamp_millis = excluded.timestamp_millis`
     ).run(
       crypto.randomUUID(),
       driverId,
@@ -6403,9 +6425,10 @@ function requirePrintsEnabled(req: AppRequest, res: Response, next: NextFunction
       req.body?.totalPaid ?? 0,
       req.body?.pricePerLiter ?? 0,
       req.body?.odometerKm ?? null,
-      req.body?.fuelType ?? 'Gasolina',
+      req.body?.fuelType ?? null,
       req.body?.stationName ?? null,
-      req.body?.isElectricCharge ? 1 : 0,
+      req.body?.isElectricCharge == null ? null : req.body.isElectricCharge ? 1 : 0,
+      req.body?.journeyLocalId ?? null,
       req.body?.timestampMillis ?? Date.now()
     );
 

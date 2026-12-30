@@ -322,6 +322,10 @@ export function createDatabase(dbPath?: string): RodaDb {
       distance_km    REAL,
       started_at     TEXT,
       ended_at       TEXT,
+      total_paused_millis INTEGER,
+      gps_distance_km REAL,
+      distance_source TEXT,
+      fixed_daily_cost_brl REAL,
       UNIQUE(driver_id, local_id)
     );
 
@@ -336,6 +340,7 @@ export function createDatabase(dbPath?: string): RodaDb {
       fuel_type          TEXT,
       station_name       TEXT,
       is_electric_charge INTEGER DEFAULT 0,
+      journey_local_id   INTEGER,
       timestamp_millis   INTEGER,
       UNIQUE(driver_id, local_id)
     );
@@ -697,6 +702,12 @@ export function createDatabase(dbPath?: string): RodaDb {
   ensureColumn('rides', 'notes', 'TEXT');
   ensureColumn('rides', 'capture_source', 'TEXT');
   ensureColumn('rides', 'ride_state', 'TEXT');
+  // Sync aditivo AI Studio/DEV 464: jornada completa e vínculo do abastecimento.
+  ensureColumn('journeys', 'total_paused_millis', 'INTEGER');
+  ensureColumn('journeys', 'gps_distance_km', 'REAL');
+  ensureColumn('journeys', 'distance_source', 'TEXT');
+  ensureColumn('journeys', 'fixed_daily_cost_brl', 'REAL');
+  ensureColumn('fuelings', 'journey_local_id', 'INTEGER');
   db.exec('CREATE INDEX IF NOT EXISTS idx_rides_driver_journey ON rides(driver_id, journey_local_id);');
   // Vinculo direto chave RA-... -> motorista (resgate da chave no app).
   ensureColumn('licenses', 'driver_id', 'TEXT REFERENCES drivers(id) ON DELETE SET NULL');

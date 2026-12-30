@@ -1,5 +1,6 @@
 package com.example.domain.rides
 
+import com.example.core.time.RodaTime
 import com.example.data.local.RideEntity
 
 data class SmartRideBaseline(
@@ -42,22 +43,54 @@ data class SmartRideMetrics(
 object SmartRideAdvisor {
 
     private const val DEFAULT_WINDOW = 30
+    private const val DEFAULT_CALENDAR_DAYS = 30
     private const val MIN_BASELINE_SAMPLES = 3
     private const val DEFAULT_REF_KM = 2.00
     private const val DEFAULT_REF_HOUR = 50.0
     private const val SHORT_MAX_KM = 5.0
     private const val LONG_MIN_KM = 15.0
+    const val MIN_COMPLETE_TRIP_KM = 0.1
+    const val MIN_COMPLETE_TOTAL_KM = 0.2
+    const val MAX_PLAUSIBLE_PER_KM_BRL = 25.0
     private val engine = RideEvaluationEngine()
 
     fun totalKm(ride: RideEntity): Double =
-        (ride.distanceKm + ride.pickupDistanceKm).coerceAtLeast(0.0)
+        (ride.distanceKm.coerceAtLeast(0.0) + ride.pickupDistanceKm.coerceAtLeast(0.0))
+
+    /**
+     * Indica se a corrida/oferta tem dados completos e plausíveis para entrar em médias,
+     * rankings, sparklines e heatmaps (mantendo-a visível na lista do motorista).
+     */
+    fun isCompleteForStats(ride: RideEntity): Boolean {
+        if (!ride.grossAmount.isFinite() || ride.grossAmount <= 0.0) return false
+        if (!ride.distanceKm.isFinite() || ride.distanceKm < MIN_COMPLETE_TRIP_KM) return false
+        val km = totalKm(ride)
+        if (!km.isFinite() || km < MIN_COMPLETE_TOTAL_KM) return false
+        val perKm = ride.grossAmount / km
+        if (!perKm.isFinite() || perKm > MAX_PLAUSIBLE_PER_KM_BRL) return false
+        return true
+    }
 
     /**
      * O parser já soma embarque + viagem em durationMinutes. Não somar o
-     * embarque de novo; isso era o que fazia o R$/h da lista divergir do card.
+     * embarque de novo; não forçar 0 -> 1 minuto para não distorcer R$/h.
      */
     fun totalMinutes(ride: RideEntity): Int =
-        ride.durationMinutes.coerceAtLeast(1)
+        ride.durationMinutes.coerceAtLeast(0)
+
+    private fun weightedPerKm(rides: List<RideEntity>): Double {
+        val sumGross = rides.sumOf { it.grossAmount }
+        val sumKm = rides.sumOf(::totalKm)
+        return if (sumKm >= MIN_COMPLETE_TOTAL_KM) sumGross / sumKm else 0.0
+    }
+
+    private fun weightedPerHour(rides: List<RideEntity>): Double {
+        val timed = rides.filter { totalMinutes(it) > 0 }
+        if (timed.isEmpty()) return 0.0
+        val sumGross = timed.sumOf { it.grossAmount }
+        val sumHours = timed.sumOf { totalMinutes(it) } / 60.0
+        return if (sumHours > 0.0) sumGross / sumHours else 0.0
+    }
 
     fun baseline(
         rides: List<RideEntity>,
@@ -68,49 +101,34 @@ object SmartRideAdvisor {
     ): SmartRideBaseline? {
         val shortLimit = shortMaxKm.coerceIn(0.1, 50.0)
         val longLimit = longMinKm.coerceAtLeast(shortLimit + 0.1)
-        val sevenDayStart = nowMillis - 7L * 24L * 60L * 60L * 1000L
-        val sevenDayValid = rides.asSequence()
-            .filter { it.grossAmount > 0.0 && totalKm(it) > 0.0 }
-            .filter { it.timestampMillis >= sevenDayStart }
-            .filter { totalMinutes(it) > 0 }
-            .toList()
-        val sevenDayPerKm = if (sevenDayValid.isNotEmpty()) {
-            sevenDayValid.sumOf { it.grossAmount / totalKm(it) } / sevenDayValid.size
-        } else {
-            null
-        }
-        val valid = rides.asSequence()
-            .filter { it.grossAmount > 0.0 }
-            .filter { totalKm(it) > 0.0 }
+        val completeRides = rides.filter(::isCompleteForStats)
+
+        val sevenDayStart = RodaTime.rollingDaysStartMillis(7, nowMillis)
+        val sevenDayValid = completeRides.filter { it.timestampMillis >= sevenDayStart }
+        val sevenDayPerKm = weightedPerKm(sevenDayValid).takeIf { sevenDayValid.isNotEmpty() && it > 0.0 }
+
+        val thirtyDayStart = RodaTime.rollingDaysStartMillis(DEFAULT_CALENDAR_DAYS, nowMillis)
+        val valid = completeRides
+            .filter { it.timestampMillis >= thirtyDayStart }
             .sortedByDescending { it.timestampMillis }
-            .take(window)
-            .filter { totalMinutes(it) > 0 }
-            .toList()
+            .let { list -> if (window != DEFAULT_WINDOW && window > 0) list.take(window) else list }
         if (valid.size < MIN_BASELINE_SAMPLES) return null
-        fun perKm(ride: RideEntity): Double = ride.grossAmount / totalKm(ride)
-        fun perHour(ride: RideEntity): Double =
-            ride.grossAmount / (totalMinutes(ride) / 60.0)
-        val avgPerKm = valid.sumOf(::perKm) / valid.size
-        val avgPerHour = valid.sumOf(::perHour) / valid.size
+
+        val avgPerKm = weightedPerKm(valid)
+        val avgPerHour = weightedPerHour(valid)
+        if (avgPerKm <= 0.0) return null
+
         val short = valid.filter { totalKm(it) <= shortLimit }
         val long = valid.filter { totalKm(it) >= longLimit }
-        val shortPerKm = if (short.size >= MIN_BASELINE_SAMPLES) {
-            short.sumOf(::perKm) / short.size
-        } else {
-            avgPerKm
-        }
-        val shortPerHour = if (short.size >= MIN_BASELINE_SAMPLES) {
-            short.sumOf(::perHour) / short.size
+        val shortPerKm = if (short.size >= MIN_BASELINE_SAMPLES) weightedPerKm(short) else avgPerKm
+        val shortPerHour = if (short.count { totalMinutes(it) > 0 } >= MIN_BASELINE_SAMPLES) {
+            weightedPerHour(short)
         } else {
             avgPerHour
         }
-        val longPerKm = if (long.size >= MIN_BASELINE_SAMPLES) {
-            long.sumOf(::perKm) / long.size
-        } else {
-            avgPerKm
-        }
-        val longPerHour = if (long.size >= MIN_BASELINE_SAMPLES) {
-            long.sumOf(::perHour) / long.size
+        val longPerKm = if (long.size >= MIN_BASELINE_SAMPLES) weightedPerKm(long) else avgPerKm
+        val longPerHour = if (long.count { totalMinutes(it) > 0 } >= MIN_BASELINE_SAMPLES) {
+            weightedPerHour(long)
         } else {
             avgPerHour
         }

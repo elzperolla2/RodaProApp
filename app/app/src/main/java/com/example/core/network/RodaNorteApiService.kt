@@ -177,7 +177,11 @@ data class JourneySyncDto(
     @Json(name = "endOdometerKm") val endOdometerKm: Double?,
     @Json(name = "startedAtMillis") val startedAtMillis: Long,
     @Json(name = "endedAtMillis") val endedAtMillis: Long?,
-    @Json(name = "distanceKm") val distanceKm: Double
+    @Json(name = "distanceKm") val distanceKm: Double,
+    @Json(name = "totalPausedMillis") val totalPausedMillis: Long? = null,
+    @Json(name = "gpsDistanceKm") val gpsDistanceKm: Double? = null,
+    @Json(name = "distanceSource") val distanceSource: String? = null,
+    @Json(name = "fixedDailyCostBrl") val fixedDailyCostBrl: Double? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -187,7 +191,11 @@ data class FuelingSyncDto(
     @Json(name = "totalPaid") val totalPaid: Double,
     @Json(name = "pricePerLiter") val pricePerLiter: Double,
     @Json(name = "odometerKm") val odometerKm: Double?,
-    @Json(name = "timestampMillis") val timestampMillis: Long
+    @Json(name = "timestampMillis") val timestampMillis: Long,
+    @Json(name = "isElectricCharge") val isElectricCharge: Boolean? = null,
+    @Json(name = "fuelType") val fuelType: String? = null,
+    @Json(name = "stationName") val stationName: String? = null,
+    @Json(name = "journeyLocalId") val journeyLocalId: Long? = null
 )
 
 @JsonClass(generateAdapter = true)

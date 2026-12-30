@@ -162,6 +162,11 @@ import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlinx.serialization.Serializable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.scale
 
 sealed interface RodaNorteDestination {
     @Serializable
@@ -289,10 +294,16 @@ val rodaNorteTopLevelDestinations = listOf(
     )
 )
 
-// Barra inferior no celular (6 abas): Início, Corridas, Robô, Métricas,
-// Financeiro, Ajustes. Radar, Manutenção, Mural e Perfil ficam no menu da
-// Home (rail no tablet, na mesma ordem das 6 primeiras).
-val rodaNorteBottomBarDestinations = rodaNorteTopLevelDestinations.take(6)
+// Barra inferior no celular (6 abas conforme nova identidade):
+// Início, Corridas, Robô (BOT), Métricas, Financeiro, Ajustes.
+val rodaNorteBottomBarDestinations = listOf(
+    rodaNorteTopLevelDestinations[0], // Início
+    rodaNorteTopLevelDestinations[1], // Corridas
+    rodaNorteTopLevelDestinations[2], // Robô
+    rodaNorteTopLevelDestinations[3], // Métricas
+    rodaNorteTopLevelDestinations[4], // Financeiro
+    rodaNorteTopLevelDestinations[5]  // Ajustes
+)
 
 private sealed interface RootUiStage {
     data object Loading : RootUiStage
@@ -574,21 +585,20 @@ fun RodaNorteMainShell(container: AppContainer) {
     fun openSettingsHome() {
         fabExpanded = false
         settingsNavNonce++
-        navController.navigate(RodaNorteDestination.Settings()) {
+        navController.navigate(RodaNorteDestination.Settings(group = null)) {
             popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
+                saveState = false
             }
             launchSingleTop = true
-            // Sem restoreState: Ajustes sempre abre na tela inicial.
+            restoreState = false
         }
     }
 
-    // Atalho exato: empilha Ajustes já no grupo sobre a tela de origem,
-    // então voltar é grupo -> inicial -> origem, nunca sai do app.
+    // Atalho exato (ex: Editar Meta -> Metas): abre Ajustes já no grupo sobre
+    // a tela de origem; tocar em qualquer aba da barra inferior limpa a pilha
+    // e navega imediatamente para a aba escolhida.
     fun openSettingsGroup(group: SettingsGroup) {
         fabExpanded = false
-        // Manutenção aberta do grupo 1: "Editar veículo" só desempilha de
-        // volta para o grupo 1 que já está logo abaixo, sem duplicar Ajustes.
         val previousIsSettings = navController.previousBackStackEntry
             ?.destination
             ?.hierarchy
@@ -605,16 +615,39 @@ fun RodaNorteMainShell(container: AppContainer) {
 
     fun navigateToTopLevel(route: RodaNorteDestination) {
         fabExpanded = false
+        val leavingSettings = currentDestination?.hierarchy?.any {
+            it.hasRoute(RodaNorteDestination.Settings::class) ||
+                it.hasRoute(RodaNorteDestination.Profile::class) ||
+                it.hasRoute(RodaNorteDestination.Maintenance::class) ||
+                it.hasRoute(RodaNorteDestination.Mural::class) ||
+                it.hasRoute(RodaNorteDestination.Radar::class)
+        } == true
+
         if (route is RodaNorteDestination.Settings) {
             openSettingsHome()
             return
         }
+
+        if (route is RodaNorteDestination.Home) {
+            val popped = navController.popBackStack(
+                route = RodaNorteDestination.Home,
+                inclusive = false
+            )
+            if (!popped) {
+                navController.navigate(RodaNorteDestination.Home) {
+                    popUpTo(0) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+            return
+        }
+
         navController.navigate(route) {
             popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
+                saveState = !leavingSettings
             }
             launchSingleTop = true
-            restoreState = true
+            restoreState = !leavingSettings
         }
     }
 
@@ -671,6 +704,7 @@ fun RodaNorteMainShell(container: AppContainer) {
                         },
                         currentDestination = currentDestination,
                         maintenanceAlertCount = maintenanceAlerts,
+                        botActive = sectionsState.overlayRobotConfig.autoAcceptEnabled,
                         onNavigate = ::navigateToTopLevel
                     )
                 }
@@ -801,6 +835,7 @@ fun RodaNorteMainShell(container: AppContainer) {
                                     navController.navigate(RodaNorteDestination.Radar) { launchSingleTop = true }
                                 },
                                 radarState = sectionsState.radarState,
+                                onRefreshWeather = { sectionsViewModel.refreshRadar() },
                                 onRetryServerConnection = homeViewModel::retryServerConnection,
                                 onUnlockRobot = homeViewModel::unlockRobot
                             )
@@ -835,12 +870,15 @@ fun RodaNorteMainShell(container: AppContainer) {
                                     sectionsViewModel.setFloatingBotBubbleEnabled(context, enabled)
                                 },
                                 onUnlockRobot = { sectionsViewModel.unlockRobot() },
-                                onNavigateToPlatforms = { openSettingsGroup(SettingsGroup.ROBOT) },
-                                onNavigateToRules = { openSettingsGroup(SettingsGroup.ROBOT) },
-                                onNavigateToLog = { openSettingsGroup(SettingsGroup.ROBOT) },
                                 onClearFeedback = sectionsViewModel::clearFeedback,
                                 onBack = { popBackOrHome() },
-                                onClearRobotLog = { sectionsViewModel.clearRobotLog() }
+                                onClearRobotLog = { sectionsViewModel.clearRobotLog() },
+                                driver = sectionsState.driver,
+                                neighborhoodRules = sectionsState.neighborhoodRules,
+                                onTogglePlatformMode = sectionsViewModel::togglePlatformBotMode,
+                                onUpsertNeighborhoodRule = sectionsViewModel::upsertNeighborhoodRule,
+                                onDeleteNeighborhoodRule = sectionsViewModel::deleteNeighborhoodRule,
+                                onOpenPermissions = { openSettingsGroup(SettingsGroup.PERMISSIONS) }
                             )
                         }
 
@@ -1055,8 +1093,8 @@ internal const val NAV_TAB_ICON_SLOT_DP = 40f
 internal const val NAV_TAB_ICON_LABEL_GAP_DP = 2f
 internal const val NAV_TAB_LABEL_INDICATOR_GAP_DP = 1f
 internal const val NAV_TAB_INDICATOR_HEIGHT_DP = 3f
-internal const val NAV_TAB_LABEL_BASE_FONT_SIZE_SP = 10.5f
-internal const val NAV_TAB_LABEL_MIN_FONT_SIZE_SP = 7f
+internal const val NAV_TAB_LABEL_BASE_FONT_SIZE_SP = 9.5f // barra sincronizada: Financeiro inteiro no S23
+internal const val NAV_TAB_LABEL_MIN_FONT_SIZE_SP = 6.5f
 internal const val NAV_TAB_LABEL_LINE_HEIGHT_SP = 12f
 
 /** Reserva de cada lado do rótulo dentro do slot da aba. */
@@ -1105,179 +1143,148 @@ private fun MenuInteligenteBottomBar(
     destinations: List<TopLevelNavItem>,
     currentDestination: androidx.navigation.NavDestination?,
     maintenanceAlertCount: Int,
+    botActive: Boolean,
     onNavigate: (RodaNorteDestination) -> Unit
 ) {
-    Box(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF0E0D18))
-            .navigationBarsPadding()
-            // Respiro lateral menor que o das 5 abas: com 6 abas em 360dp,
-            // cada aba precisa de largura para o rótulo inteiro caber.
-            // Vertical enxuto (4dp) para devolver altura útil ao conteúdo.
-            .padding(
-                horizontal = 10.dp,
-                vertical = NAV_BAR_OUTER_VERTICAL_PADDING_DP.dp
-            ),
-        contentAlignment = Alignment.Center
+            .testTag("menu_inteligente_bottom_bar"),
+        color = Color(0xFF0C1219),
+        border = BorderStroke(1.dp, BorderNavy.copy(alpha = 0.7f)),
+        tonalElevation = 8.dp
     ) {
-        Surface(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 560.dp)
-                .testTag("menu_inteligente_bottom_bar"),
-            shape = RoundedCornerShape(26.dp),
-            color = Color(0xFF0E0D18),
-            border = BorderStroke(1.dp, RodaPurpleBorder.copy(alpha = 0.48f)),
-            tonalElevation = 10.dp
+                .navigationBarsPadding()
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            // Slots iguais (weight): SpaceEvenly deixava rótulo longo
+            // roubar largura e Métricas/Financeiro colavam no S23.
+            horizontalArrangement = Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        horizontal = 4.dp,
-                        vertical = NAV_BAR_ROW_VERTICAL_PADDING_DP.dp
+            destinations.forEach { dest ->
+                val selected = currentDestination?.hierarchy?.any {
+                    it.hasRoute(dest.route::class)
+                } == true
+                val isRobot = dest.route is RodaNorteDestination.Robot
+                val hasAlertDot = dest.route is RodaNorteDestination.Maintenance && maintenanceAlertCount > 0
+
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.08f else 1.0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
                     ),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                destinations.forEach { dest ->
-                    // hasRoute casa pela classe do destino: Financeiro
-                    // empilhado (stacked=true, atalho Início/Métricas)
-                    // também marca a aba Financeiro como selecionada.
-                    val selected = currentDestination?.hierarchy?.any {
-                        it.hasRoute(dest.route::class)
-                    } == true
-                    val hasAlertDot = dest.route is RodaNorteDestination.Maintenance && maintenanceAlertCount > 0
+                    label = "nav_scale_${dest.tag}"
+                )
+                val indicatorWidth by animateDpAsState(
+                    targetValue = if (selected) 36.dp else 0.dp,
+                    animationSpec = tween(220),
+                    label = "nav_indicator_${dest.tag}"
+                )
+                val iconTint by animateColorAsState(
+                    targetValue = if (selected) RodaYellow else TextMuted,
+                    animationSpec = tween(180),
+                    label = "nav_tint_${dest.tag}"
+                )
 
-                    val indicatorWidth by animateDpAsState(
-                        targetValue = if (selected) 24.dp else 0.dp,
-                        animationSpec = tween(220),
-                        label = "nav_indicator_${dest.tag}"
-                    )
-                    // Estado ativo ÚNICO nas 6 abas: círculo amarelo
-                    // sólido, ícone preto, rótulo amarelo + indicador.
-                    val iconTint by animateColorAsState(
-                        targetValue = if (selected) Color(0xFF141005) else TextMuted,
-                        animationSpec = tween(180),
-                        label = "nav_tint_${dest.tag}"
-                    )
+                val interactionSource = remember { MutableInteractionSource() }
 
-                    val interactionSource = remember { MutableInteractionSource() }
-
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (selected) {
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        RodaYellow.copy(alpha = 0.20f),
+                                        RodaYellow.copy(alpha = 0.04f)
+                                    )
+                                )
+                            } else {
+                                Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                            }
+                        )
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = ripple(color = RodaYellow, bounded = true),
+                            onClick = { onNavigate(dest.route) }
+                        )
+                        .testTag(dest.tag),
+                    contentAlignment = Alignment.Center
+                ) {
                     Column(
                         modifier = Modifier
-                            .weight(1f)
-                            // 6 slots de peso igual; a coluna inteira é o
-                            // alvo de toque (>= 48dp nas duas dimensões:
-                            // ~55dp de largura em 360dp, 58dp+ de altura).
-                            .semantics(mergeDescendants = true) {
-                                if (dest.showBotBadge) {
-                                    contentDescription = "Robô, robô ativo"
-                                }
-                            }
-                            .clip(RoundedCornerShape(18.dp))
-                            .selectable(
-                                selected = selected,
-                                interactionSource = interactionSource,
-                                indication = ripple(color = Color(0xFFF4D014), bounded = true),
-                                role = Role.Tab,
-                                onClick = { onNavigate(dest.route) }
-                            )
-                            .testTag(dest.tag),
+                            .fillMaxWidth()
+                            .padding(top = 0.dp, bottom = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        // Slot do ícone com altura fixa nas 6 abas: os
-                        // centros dos ícones ficam alinhados e o círculo
-                        // ativo (40dp, sem scale) nunca invade o rótulo.
-                        BoxWithConstraints(
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(NAV_TAB_ICON_SLOT_DP.dp)
-                        ) {
-                            // Selo BOT ancorado no canto do círculo sem
-                            // passar do slot da aba (margem ≥ 1dp da
-                            // fronteira com a vizinha) e sem deslocar o
-                            // ícone, que fica sempre no centro do slot.
-                            val botBadgeOffsetX = minOf(
-                                6.dp,
-                                (maxWidth / 2 - (NAV_TAB_ICON_SLOT_DP / 2 + 1f).dp)
-                                    .coerceAtLeast(0.dp)
-                            )
-                            // Caixa de 40dp centrada no slot (sem clip:
-                            // o selo fica fora do círculo). Ativa:
-                            // círculo amarelo sólido 40dp. Inativa: sem
-                            // círculo fantasma (transparente).
+                                .height(2.5.dp)
+                                .width(indicatorWidth)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) RodaYellow else Color.Transparent)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(contentAlignment = Alignment.TopEnd) {
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .size(NAV_TAB_ICON_SLOT_DP.dp)
+                                    .size(28.dp)
+                                    .scale(iconScale),
+                                contentAlignment = Alignment.Center
                             ) {
+                                Icon(
+                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                    contentDescription = dest.label,
+                                    tint = iconTint,
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                            if (isRobot) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = if (botActive) Color(0xFF26D97F) else Color(0xFF334155),
+                                    modifier = Modifier.padding(start = 12.dp)
+                                ) {
+                                    Text(
+                                        text = "BOT",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = androidx.compose.ui.unit.TextUnit(
+                                                7.5f,
+                                                androidx.compose.ui.unit.TextUnitType.Sp
+                                            ),
+                                            lineHeight = androidx.compose.ui.unit.TextUnit(
+                                                9f,
+                                                androidx.compose.ui.unit.TextUnitType.Sp
+                                            )
+                                        ),
+                                        color = if (botActive) MidnightBg else TextSecondary,
+                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+                                    )
+                                }
+                            } else if (hasAlertDot) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxSize()
+                                        .size(8.dp)
                                         .clip(CircleShape)
-                                        .background(
-                                            if (selected) {
-                                                Color(0xFFF4D014)
-                                            } else {
-                                                Color.Transparent
-                                            }
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (selected) {
-                                            dest.selectedIcon
-                                        } else {
-                                            dest.unselectedIcon
-                                        },
-                                        contentDescription = null,
-                                        tint = iconTint,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                if (dest.showBotBadge) {
-                                    // Borda direita ancorada: centro do
-                                    // slot + 20dp + offset, sempre
-                                    // dentro do slot (ver cálculo acima).
-                                    BotBadgePill(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            // y=0: topo do selo dentro do slot, nunca fatiado.
-                                            .offset(x = botBadgeOffsetX, y = 0.dp)
-                                    )
-                                }
-                                if (hasAlertDot) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .size(9.dp)
-                                            .clip(CircleShape)
-                                            .background(AlertRed)
-                                    )
-                                }
+                                        .background(AlertRed)
+                                )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(NAV_TAB_ICON_LABEL_GAP_DP.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
+                        // Rótulo inteiro na escala real: shrink medido do
+                        // projeto real (Financeiro não vira "Financ...").
                         NavTabLabel(
                             label = dest.label,
                             selected = selected,
-                            color = if (selected) Color(0xFFF4D014) else TextMuted
-                        )
-                        Spacer(
-                            modifier = Modifier.height(
-                                NAV_TAB_LABEL_INDICATOR_GAP_DP.dp
-                            )
-                        )
-                        Box(
-                            modifier = Modifier
-                                .height(NAV_TAB_INDICATOR_HEIGHT_DP.dp)
-                                .width(indicatorWidth)
-                                .clip(RoundedCornerShape(50))
-                                .background(if (selected) Color(0xFFF4D014) else Color.Transparent)
+                            color = if (selected) RodaYellow else TextMuted
                         )
                     }
                 }
